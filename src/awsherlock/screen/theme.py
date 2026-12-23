@@ -39,7 +39,7 @@ Screen {{
 }}
 #log > * {{ height: auto; margin-bottom: 1; }}
 #welcome {{ height: auto; margin: 0 0 1 0; }}
-#mascot {{ width: 41; height: auto; }}
+#mascot {{ width: 42; height: auto; }}
 #intro {{ width: 1fr; height: auto; }}
 .asked {{ color: {INK}; text-style: bold; }}
 .quiet {{ color: {MUTED}; }}

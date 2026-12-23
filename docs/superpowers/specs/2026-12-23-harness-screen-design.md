@@ -38,8 +38,9 @@ purple.
 Never pure black or white, no gradients, no shadows. Muted text and hairlines are ink mixed
 into paper. Severity is always written as a word, so color is never the only signal.
 
-The mascot is the existing cat, smaller, in a sideways snapback cap with a lambda on it. The
-cap covers the left ear and its flat brim carries an orange sticker.
+The mascot is the cat redrawn as clean braille line art, the style of the original banner:
+half-closed eyes and a sideways mesh cap with a lambda. Cat and cap are one drawing. The cap
+covers the left ear and its flat brim carries an orange sticker.
 
 ## Screen
 

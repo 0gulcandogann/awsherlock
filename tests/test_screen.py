@@ -366,10 +366,9 @@ def test_long_lists_continue_with_more():
 def test_mascot_is_even_and_uses_only_brand_colors():
     art = mascot()
     assert len({len(row) for row in art.plain.splitlines()}) == 1
+    assert set(art.plain) <= {" ", "\n"} | {chr(code) for code in range(0x2801, 0x2900)}
     colors = {span.style.color.name.upper() for span in art.spans}
-    colors |= {span.style.bgcolor.name.upper() for span in art.spans}
-    cap = {theme.PURPLE, theme.PURPLE_DEEP, theme.ON_DARK, theme.ORANGE}
-    assert colors == cap | {theme.INK, theme.PAPER}
+    assert colors == {theme.INK, theme.PURPLE, theme.PURPLE_DEEP, theme.ORANGE}
 
 
 def test_only_a_person_at_a_terminal_gets_the_screen(monkeypatch):
