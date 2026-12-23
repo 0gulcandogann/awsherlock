@@ -13,7 +13,7 @@ from rich.color import Color
 from rich.style import Style
 
 from awsherlock.branding import ASCII_WORDMARK, BANNER
-from awsherlock.screen.theme import ORANGE, PAPER, PURPLE
+from awsherlock.screen.theme import NIGHT, ORANGE, PAPER, PURPLE
 
 RGB = tuple[int, int, int]
 
@@ -33,6 +33,10 @@ FRAMES_PER_SECOND = 8
 _WAVE = tuple(math.sin(2 * math.pi * step / STEPS) for step in range(STEPS))
 _FLOW = 3  # Waves that reach the S in one loop.
 _SWING = 0.55  # How strongly a wave thins and thickens the cloud.
+_NIGHT_TONES = {
+    "orange": tuple(map(_rgb, ("#5C3823", "#A85A2C", "#EE8745"))),
+    "purple": tuple(map(_rgb, ("#41295F", "#7A48BA", "#B07AFF"))),
+}
 _BAYER = ((0, 4), (6, 2), (1, 5), (7, 3))
 _BITS = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
 
@@ -272,16 +276,19 @@ def changes(before: Frame, after: Frame) -> list[tuple[int, int, int]]:
     return spans
 
 
-def _inks() -> tuple[RGB, ...]:
+def _inks(tones: dict[str, tuple[RGB, ...]], paper: RGB) -> list[RGB]:
     """A few tones per cloud. Neighbors that share one need no new color code."""
     made = []
-    for pale, middle, strong in _TONES.values():
+    for pale, middle, strong in tones.values():
         for tone in (pale, _mix(pale, middle, 0.5), middle, _mix(middle, strong, 0.5), strong):
-            made += [tone, _mix(tone, _PAPER, 0.45), _mix(tone, _PAPER, 0.62)]
-    return (*made, _ORANGE, _PURPLE, _PAPER)
+            made += [tone, _mix(tone, paper, 0.45), _mix(tone, paper, 0.62)]
+    return made
 
 
-_INKS = _inks()
+_CLOUD_INKS = _inks(_TONES, _PAPER)
+_INKS = (*_CLOUD_INKS, _ORANGE, _PURPLE, _PAPER)
+# What each cloud ink becomes at night, tone for tone.
+NIGHT_INKS = dict(zip(_CLOUD_INKS, _inks(_NIGHT_TONES, _rgb(NIGHT[PAPER]))))
 
 
 @lru_cache(maxsize=4096)

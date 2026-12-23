@@ -807,6 +807,7 @@ awsherlock
 | `/region eu-west-1,us-east-1` | Change regions |
 | `/model codex`, `kiro`, `bedrock`, `anthropic` or `none` | Choose who answers questions |
 | `/claude` | Open your Claude Code with these scans, then come back |
+| `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
 | `/help`, `/clear`, `/exit` | |
 
 Type `/` to see the commands; arrow keys and Tab choose. Page Up and Page Down scroll.

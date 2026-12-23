@@ -39,6 +39,8 @@ No AWS account at hand? Clone this repository and type these in the screen, or
 | `/report` | `awsherlock scan --output html` | One offline HTML file to share |
 | Just ask | `awsherlock agent "..."` | "Which role should I fix first, and why?" |
 
+The screen fills a wide terminal and has a light and a dark theme: type `/theme`.
+
 ## What it finds
 
 A scan lists the riskiest settings first. Type a number to see the evidence and the fix.
