@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Load charts on neighboring lines no longer touch.
+- The README opens with the moving title and shows one readable picture per topic.
+
 ## v0.10.1 — 2026-12-23
 
 Found by running the harness against a local AWS emulator:

@@ -21,8 +21,7 @@ from urllib.parse import urlsplit
 import zipfile
 
 PROJECT_LOGO_URL = (
-    "https://raw.githubusercontent.com/0gulcandogann/awsherlock/"
-    "51dbff99fed93c7c16f82a632547acb9b9afeab6/awsherlock.png"
+    "https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/hero.gif"
 )
 
 

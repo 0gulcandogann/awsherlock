@@ -1,17 +1,13 @@
-![AWSherlock](https://raw.githubusercontent.com/0gulcandogann/awsherlock/51dbff99fed93c7c16f82a632547acb9b9afeab6/awsherlock.png)
+![AWSherlock](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/hero.gif)
 
-# AWSherlock
+Scan an account, see who can start your pipelines, find the load that is about to hit a limit,
+and ask questions with the AI plan you already pay for. It only reads.
 
-**A read-only AWS security harness for your terminal.** Scan an account, see who can start your
-pipelines, find the load that is about to hit a limit, and ask questions with the AI plan you
-already pay for.
+[![PyPI](https://img.shields.io/pypi/v/awsherlock?style=flat-square&color=7B0AD1)](https://pypi.org/project/awsherlock/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1E142E?style=flat-square)](https://pypi.org/project/awsherlock/)
+[![License MIT](https://img.shields.io/badge/license-MIT-E0661B?style=flat-square)](https://github.com/0gulcandogann/awsherlock/blob/main/LICENSE)
 
-[![Release](https://img.shields.io/github/v/release/0gulcandogann/awsherlock?style=flat-square&color=7B0AD1)](https://github.com/0gulcandogann/awsherlock/releases)
-[![PyPI](https://img.shields.io/pypi/v/awsherlock?style=flat-square&color=E0661B)](https://pypi.org/project/awsherlock/)
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
-[![License MIT](https://img.shields.io/badge/license-MIT-64748B?style=flat-square)](https://github.com/0gulcandogann/awsherlock/blob/main/LICENSE)
-
-![The AWSherlock screen: the opening page and a list of findings from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/harness-screen.png)
+[Install](#install) · [What it finds](#what-it-finds) · [Load](#load-and-scaling) · [Ask](#ask-with-the-plan-you-already-have) · [Reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md)
 
 ## Install
 
@@ -20,26 +16,34 @@ pipx install awsherlock
 awsherlock
 ```
 
-That is the whole harness: the screen, the scanner, the agent and the MCP server. `pip install
-awsherlock` in a virtual environment works too. It needs Python 3.11 or newer.
+The second line opens the harness. Everything is included: the screen, the scanner, the agent
+and the MCP server. It needs Python 3.11 or newer. Already installed? `pipx upgrade awsherlock`.
 
-Coming from an older version? `pipx upgrade awsherlock`. Every command you use in scripts and
-CI still works the same way.
-
-## Security first
-
-A single finding rarely tells you what to fix today. AWSherlock joins the ones that belong
-together. This is from the demo data:
+No AWS account at hand? Clone this repository and type these in the screen, or
+[scan a local emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md):
 
 ```text
-HIGH  Lambda URL and broad execution-role policy signals are related
-
-      example-webhook-handler   its URL needs no sign-in                  AWSH-LAMBDA-001
-                                its role has a broad AWS managed policy   AWSH-LAMBDA-002
-      example-webhook-role      the role it runs as
+/open examples/demo-investigation-snapshot.json
+/load examples/demo-load.json
+/cicd examples/insecure-pipeline
 ```
 
-Each finding alone is a line in a list. Together they are the first thing to look at.
+## What you can do
+
+| In the screen | As a command | Answers |
+| --- | --- | --- |
+| `/scan` | `awsherlock scan` | What is misconfigured? |
+| `/leads` | `awsherlock leads` | Which findings belong together and come first? |
+| `/cicd` | `awsherlock cicd .` | Who can start a pipeline, and which AWS role does it enter? |
+| `/load` | `awsherlock load` | What is growing, close to a limit or unable to scale? |
+| `/report` | `awsherlock scan --output html` | One offline HTML file to share |
+| Just ask | `awsherlock agent "..."` | "Which role should I fix first, and why?" |
+
+## What it finds
+
+A scan lists the riskiest settings first. Type a number to see the evidence and the fix.
+
+![Findings from the demo account, ordered by severity](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-findings.png)
 
 | Area | What it looks for |
 | --- | --- |
@@ -52,36 +56,28 @@ Each finding alone is a line in a list. Together they are the first thing to loo
 | **AI on AWS** | Bedrock agents without a guardrail, missing invocation logs, AI workloads with broad roles |
 
 That is 48 checks across 13 AWS services, plus five for GitHub Actions. A plain scan runs 29 of
-them in seven services; the rest are [opt-in](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services). Every finding comes with its
-evidence, the risk, what to do, and what was not verified.
+them in seven services; the rest are [opt-in](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services). Every
+finding comes with its evidence, the risk, what to do, and what was not verified.
 
-## The rest of the harness
+### What to fix first
 
-| In the screen | As a command | Answers |
-| --- | --- | --- |
-| `/scan` | `awsherlock scan` | What is misconfigured? |
-| `/leads` | `awsherlock leads` | Which findings belong together and come first? |
-| `/cicd` | `awsherlock cicd .` | Who can start a pipeline, and which AWS role does it enter? |
-| `/load` | `awsherlock load` | What is growing, close to a limit or unable to scale? |
-| `/report` | `awsherlock scan --output html` | One offline HTML file to share |
-| Just ask | `awsherlock agent "..."` | "Which role should I fix first, and why?" |
-
-Load is measured with security in mind: a function that runs out of capacity is marked when it
-is also a risk.
-
-![The load page: a throttled function that is also a security risk, from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/harness-load.png)
-
-## Try it without an AWS account
-
-Clone the repository, run `awsherlock` in it and type:
+One finding rarely answers that. `/leads` joins the ones that belong together:
 
 ```text
-/open examples/demo-investigation-snapshot.json
-/load examples/demo-load.json
-/cicd examples/insecure-pipeline
+HIGH  Lambda URL and broad execution-role policy signals are related
+
+      example-webhook-handler   its URL needs no sign-in                  AWSH-LAMBDA-001
+                                its role has a broad AWS managed policy   AWSH-LAMBDA-002
+      example-webhook-role      the role it runs as
 ```
 
-To try real scans without an account, [use a local emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md).
+## Load and scaling
+
+`/load` compares two weeks of CloudWatch metrics. It finds requests that are refused, limits that
+are close and busy resources that cannot scale, and says when the same resource is also a
+security risk.
+
+![A function that refuses requests and is also a security risk, from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-load.png)
 
 ## Ask with the plan you already have
 
@@ -122,24 +118,17 @@ awsherlock load --profile production --fail-on high
 
 Piped output never opens the screen.
 
-## Permissions
+## Permissions and testing
 
-`SecurityAudit` covers most checks. `awsherlock load` also needs
-`cloudwatch:GetMetricStatistics`. The exact list per service is in
-[checks and permissions](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#checks-and-permissions).
+`SecurityAudit` covers most checks. `/load` also needs `cloudwatch:GetMetricStatistics`. The
+[reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#checks-and-permissions) lists every permission.
 
-## How far it is tested
+The tests run on Linux, Windows and macOS. Scans also ran against a local AWS emulator, and one
+real question was answered through Codex. A live AWS account and Kiro have not been tested yet, so
+please [report](https://github.com/0gulcandogann/awsherlock/issues) anything that looks wrong.
 
-The test suite runs on Linux, Windows and macOS with fake AWS answers and demo data. The agent
-answered one real question through Codex, and scans ran against a local AWS emulator. The harness
-has not yet been run against a live AWS account, and Kiro support was written from its documentation. Please
-[report](https://github.com/0gulcandogann/awsherlock/issues) anything that looks wrong.
+---
 
-## More
+[Reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md) · [Architecture](https://github.com/0gulcandogann/awsherlock/blob/main/docs/architecture.md) · [Write a check](https://github.com/0gulcandogann/awsherlock/blob/main/docs/writing-checks.md) · [Contribute](https://github.com/0gulcandogann/awsherlock/blob/main/docs/contributing.md) · [Changelog](https://github.com/0gulcandogann/awsherlock/blob/main/docs/changelog.md) · [Security policy](https://github.com/0gulcandogann/awsherlock/blob/main/SECURITY.md)
 
-[Reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md) · [Architecture](https://github.com/0gulcandogann/awsherlock/blob/main/docs/architecture.md) · [Write a check](https://github.com/0gulcandogann/awsherlock/blob/main/docs/writing-checks.md) · [Contribute](https://github.com/0gulcandogann/awsherlock/blob/main/docs/contributing.md) · [Changelog](https://github.com/0gulcandogann/awsherlock/blob/main/docs/changelog.md)
-
-## License
-
-MIT. See [LICENSE](https://github.com/0gulcandogann/awsherlock/blob/main/LICENSE). AWSherlock is
-not affiliated with or endorsed by AWS.
+MIT licensed. AWSherlock is not affiliated with or endorsed by AWS.
