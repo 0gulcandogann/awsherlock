@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.12.1 — 2026-12-23
 
 - The particles start moving as soon as the screen opens. They stood still for about two seconds.
 
