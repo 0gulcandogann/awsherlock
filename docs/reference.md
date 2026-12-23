@@ -1388,7 +1388,8 @@ encryption. IPv4/IPv6 CIDRs, port ranges, and protocol -1 are supported. SSH use
 TCP; RDP/database checks include TCP/UDP. Database ports: 1433, 1521, 3306, 5432,
 6379, 9042, 9200, 27017. Routing, NACLs, and application exposure are not assessed.
 Required reads: `ec2:DescribeSecurityGroups`, `ec2:DescribeInstances`,
-`ec2:DescribeVolumes`. Missing region or permissions are visible errors.
+`ec2:DescribeVolumes`, and `iam:GetInstanceProfile` to connect an instance to its role.
+Missing region or permissions are visible errors.
 If a discovered resource has invalid ingress, metadata, address or encryption
 data, its valid facts remain evaluable while the affected `AWSH-EC2` checks
 are marked incomplete with a RequiredFact coverage explanation. An instance's
@@ -1566,7 +1567,7 @@ attached AWS-managed policies are read; inline and custom policies need the IAM 
 | --- | --- | --- |
 | AWSH-IAM-001 | AWS AdministratorAccess directly attached | HIGH |
 | AWSH-IAM-002 | Allow statement uses wildcard actions or NotAction | MEDIUM |
-| AWSH-IAM-003 | Allow statement uses wildcard resources or NotResource | MEDIUM |
+| AWSH-IAM-003 | Allow statement uses wildcard resources or NotResource. A wildcard AWS requires below one named bucket, log group, table or secret does not count | MEDIUM |
 | AWSH-IAM-004 | Console user has no registered MFA device | HIGH |
 | AWSH-IAM-005 | Active access key is older than 90 days | MEDIUM |
 | AWSH-IAM-006 | Active access key unused for over 90 days, or never used and older than 90 days | MEDIUM |

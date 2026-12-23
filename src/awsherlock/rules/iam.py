@@ -1,9 +1,31 @@
 """IAM risk indicators, not an effective-permission simulation."""
 
 from dataclasses import dataclass
+import re
 
 from awsherlock.models import Finding, Resource, Severity
 from awsherlock.rules.identity import IDENTITY_RULES
+
+# AWS requires a wildcard below these resources, so it does not widen the policy: the objects
+# of one bucket, the streams of one log group, the indexes of one table, and the random
+# suffix of one secret. The resource itself must be named in full.
+_ONE = r"arn:[^:*?]+:{service}:[^:*?]+:[0-9]{{12}}:"
+_INSIDE_ONE_RESOURCE = re.compile(
+    "|".join(
+        (
+            r"arn:[^:*?]+:s3:::[^/:*?]+/.+",
+            _ONE.format(service="logs") + r"log-group:[^:*?]+:(\*|log-stream:.+)",
+            _ONE.format(service="dynamodb") + r"table/[^/*?]+/(index|stream)/.+",
+            _ONE.format(service="secretsmanager") + r"secret:[^:*?]+-\?{6}",
+        )
+    )
+)
+
+
+def _too_wide(item: str, key: str) -> bool:
+    if "*" not in item and "?" not in item:
+        return False
+    return key == "actions" or _INSIDE_ONE_RESOURCE.fullmatch(item) is None
 
 
 @dataclass(frozen=True)
@@ -34,8 +56,7 @@ class IAMRule:
                 for statement in value
                 if statement["effect"] == "Allow"
                 and (
-                    statement[f"not_{key}"]
-                    or any("*" in item or "?" in item for item in statement[key])
+                    statement[f"not_{key}"] or any(_too_wide(item, key) for item in statement[key])
                 )
             ]
         elif self.number == 4:

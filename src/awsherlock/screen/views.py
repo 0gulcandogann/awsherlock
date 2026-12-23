@@ -188,8 +188,8 @@ def leads_view(items: list[LeadItem]) -> RenderableType:
         return section(
             "Leads",
             Text(
-                "No leads. Leads need related services, such as iam and lambda, "
-                "in the same scan.",
+                "No findings belong together on one resource and its role. Leads need iam "
+                "in the same scan as lambda, ec2 or codebuild.",
                 style=MUTED,
             ),
         )
