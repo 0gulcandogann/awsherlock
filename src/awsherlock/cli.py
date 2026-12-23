@@ -1732,6 +1732,83 @@ def guide(
     typer.echo(terminal_text(command))
 
 
+@app.command("agent")
+def agent_command(
+    question: Annotated[
+        str | None,
+        typer.Argument(help="Question to answer. Omit it to start a conversation."),
+    ] = None,
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="AWS profile to scan with.")
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option(
+            "--regions",
+            help="Comma-separated regions the agent may scan. Default: the profile's region.",
+        ),
+    ] = None,
+    snapshot_path: Annotated[
+        Path | None,
+        typer.Option("--snapshot", help="Answer from a saved snapshot instead of scanning AWS."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
+    ] = None,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", help="Bedrock model or inference profile ID."),
+    ] = None,
+    model_profile: Annotated[
+        str | None,
+        typer.Option("--model-profile", help="AWS profile for Bedrock. Default: --profile."),
+    ] = None,
+    model_region: Annotated[
+        str | None,
+        typer.Option("--model-region", help="Bedrock region. Default: the first scanned region."),
+    ] = None,
+    max_turns: Annotated[
+        int, typer.Option("--max-turns", min=1, max=100, help="Model turns allowed per question.")
+    ] = 15,
+    color: Annotated[
+        str | None,
+        typer.Option(
+            "--color",
+            callback=color_option,
+            is_eager=True,
+            help="Terminal colors: auto, always or never.",
+        ),
+    ] = None,
+) -> None:
+    """Ask an AI agent about your scans; read-only, uses Amazon Bedrock and is billed by AWS."""
+    if question is not None and not question.strip():
+        raise typer.BadParameter("The question is empty.", param_hint="QUESTION")
+    if snapshot_path is not None and regions is not None:
+        raise typer.BadParameter("--snapshot cannot be combined with --regions.")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_region(model_region)
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.agent.command import run_agent
+
+    raise typer.Exit(
+        code=run_agent(
+            question,
+            profile=profile,
+            regions=selected_regions,
+            snapshot_path=snapshot_path,
+            expect_account=expect_account,
+            model=model,
+            model_profile=model_profile,
+            model_region=model_region,
+            max_turns=max_turns,
+        )
+    )
+
+
 @app.command("identities")
 def identities(
     snapshot_path: Annotated[
