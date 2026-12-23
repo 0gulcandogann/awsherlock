@@ -376,7 +376,7 @@ def test_changed_files_are_refused_or_empty(tmp_path, change):
 
 
 def test_sparkline_shows_shape_and_missing_days():
-    assert sparkline([0, 5, None, 10]) == "▁▅·█"
+    assert sparkline([0, 5, None, 10]) == "▁▄·▇"
     assert sparkline([0, 0]) == "▁▁"
 
 

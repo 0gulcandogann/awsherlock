@@ -369,11 +369,11 @@ def report_to_dict(measurements: Iterable[Measurement], scans: Iterable[Scan] = 
     }
 
 
-_BARS = "▁▂▃▄▅▆▇█"
+_BARS = "▁▂▃▄▅▆▇"  # Without the full block, charts on neighboring lines do not touch.
 
 
 def sparkline(days: Iterable[float | None]) -> str:
     """One bar per day, scaled to the highest day. A day without data is a dot."""
     days = list(days)
     top = max((value for value in days if value is not None), default=0) or 1
-    return "".join("·" if value is None else _BARS[round(value / top * 7)] for value in days)
+    return "".join("·" if value is None else _BARS[round(value / top * 6)] for value in days)
