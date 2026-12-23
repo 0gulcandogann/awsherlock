@@ -5,7 +5,7 @@
     "started_at": "2026-10-07T00:00:00+00:00",
     "account_id": "000000000000",
     "region": "eu-central-1",
-    "version": "0.10.1"
+    "version": "0.11.0"
   },
   "services": {
     "lambda": {
