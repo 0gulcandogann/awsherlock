@@ -55,7 +55,7 @@ after recording that baseline. Estimates exclude AWS access and reader waiting.
 
 ## Separate opt-in identity pilot
 
-Use the documented [inventory schema](../README.md#identity-governance-and-ai-attribution).
+Use the documented [inventory schema](reference.md#identity-governance-and-ai-attribution).
 Record the exact inventory revision and whether it claims completeness for the
 target account. A partial/missing list cannot establish approval. Start with:
 

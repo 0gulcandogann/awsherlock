@@ -1,6 +1,6 @@
 # Real-AWS validation matrix
 
-[README](../README.md) · [Pilot procedure](pilot.md) · [Checks and permissions](../README.md#checks-and-permissions)
+[README](../README.md) · [Pilot procedure](pilot.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
 evaluation pipeline. There are 48 registered checks: 29 default, six opt-in

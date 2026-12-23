@@ -60,8 +60,8 @@ class RootHelpGroup(TyperGroup):
             "\nPut scan options after scan; snapshot options after snapshot. "
             "Help does not contact AWS. Replace example profiles and account IDs.\n\n"
             "Clone-based pipx install unchanged? Pull the clone and reinstall.\n"
-            "https://github.com/0gulcandogann/awsherlock#update-or-remove\n\n"
-            "Full reference: https://github.com/0gulcandogann/awsherlock#command-reference",
+            "https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#update-or-remove\n\n"
+            "Full reference: https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#command-reference",
             style=YELLOW,
         )
         console.print(

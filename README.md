@@ -26,19 +26,48 @@ awsherlock` in a virtual environment works too. It needs Python 3.11 or newer.
 Coming from an older version? `pipx upgrade awsherlock`. Every command you use in scripts and
 CI still works the same way.
 
-## What it does
+## Security first
+
+A single finding rarely tells you what to fix today. AWSherlock joins the ones that belong
+together. This is from the demo data:
+
+```text
+HIGH  Lambda URL and broad execution-role policy signals are related
+
+      example-webhook-handler   its URL needs no sign-in                  AWSH-LAMBDA-001
+                                its role has a broad AWS managed policy   AWSH-LAMBDA-002
+      example-webhook-role      the role it runs as
+```
+
+Each finding alone is a line in a list. Together they are the first thing to look at.
+
+| Area | What it looks for |
+| --- | --- |
+| **Identity** | `AdministratorAccess`, wildcard policies, roles too many can assume, console users without MFA, old or unused keys |
+| **Public exposure** | Public S3 buckets, open Lambda URLs, SSH, RDP and database ports open to the internet, public RDS instances and snapshots |
+| **Pipelines** | Pull requests that run with your secrets, text that becomes a script command, stored AWS keys, unapproved builds, plaintext secrets |
+| **Workloads** | EC2 instances that allow IMDSv1, broad roles on Lambda and builds, deprecated runtimes |
+| **Data** | Missing encryption, versioning and recovery, KMS keys and secrets that never rotate or are shared too widely |
+| **Detection** | Gaps in CloudTrail, GuardDuty and S3 access logs |
+| **AI on AWS** | Bedrock agents without a guardrail, missing invocation logs, AI workloads with broad roles |
+
+That is 48 checks across 13 AWS services, plus five for GitHub Actions. A plain scan runs 29 of
+them in seven services; the rest are [opt-in](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services). Every finding comes with its
+evidence, the risk, what to do, and what was not verified.
+
+## The rest of the harness
 
 | In the screen | As a command | Answers |
 | --- | --- | --- |
-| `/scan` | `awsherlock scan` | What is misconfigured? 48 checks across 13 AWS services |
+| `/scan` | `awsherlock scan` | What is misconfigured? |
 | `/leads` | `awsherlock leads` | Which findings belong together and come first? |
 | `/cicd` | `awsherlock cicd .` | Who can start a pipeline, and which AWS role does it enter? |
 | `/load` | `awsherlock load` | What is growing, close to a limit or unable to scale? |
 | `/report` | `awsherlock scan --output html` | One offline HTML file to share |
 | Just ask | `awsherlock agent "..."` | "Which role should I fix first, and why?" |
 
-The parts work together. A function that is running out of capacity is marked when it also has
-a public URL or a role with `AdministratorAccess`.
+Load is measured with security in mind: a function that runs out of capacity is marked when it
+is also a risk.
 
 ![The load page: a throttled function that is also a security risk, from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/harness-load.png)
 
@@ -67,15 +96,19 @@ Scanning needs no AI. Questions do, and no model is called until you choose one.
 Kiro, Codex and other MCP clients can also use the tools from their own window with
 `awsherlock mcp`. See [the setup](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#in-kiro-and-codex).
 
-## What it will not do
+## Safe to point at production
 
-- **Change anything in AWS.** It only reads, with the credentials you already have.
-- **Hide gaps.** When a permission is missing, the report says what was not checked.
-- **Let a model invent findings.** Findings come from fixed checks. In AWSherlock's own answers,
-  check IDs that no scan reported are listed. In Claude Code, or your own MCP client, they are not.
-- **Send data without your choice.** When you ask a question, account IDs, ARNs, resource names
-  and evidence go to the model you chose. Secret values are never collected.
-- **Prove an attack.** Findings are configuration signals, and load forecasts are estimates.
+- **It only reads.** There is no command that changes AWS, and the AI has no tool for it either.
+- **It shows its gaps.** A missing permission is reported as "not checked", never as "fine".
+- **AI cannot invent findings.** They come from fixed checks. When AWSherlock shows an answer, it
+  lists cited check IDs that no scan reported. Claude Code and other MCP clients write their own
+  answers, so it cannot do that there.
+- **Nothing leaves without your choice.** Only when you ask a question do account IDs, ARNs,
+  resource names and evidence go to the model you picked. Secret values are never collected.
+- **It does not overclaim.** Findings are configuration signals, not proof of an attack.
+
+Found a vulnerability in AWSherlock itself? See the
+[security policy](https://github.com/0gulcandogann/awsherlock/blob/main/SECURITY.md).
 
 ## In scripts and CI
 
