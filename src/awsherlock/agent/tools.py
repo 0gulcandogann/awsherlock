@@ -113,7 +113,9 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         return _json(findings[index].to_dict())
 
     def list_leads(scan_id: str, offset: int = 0) -> str:
-        """List leads: related findings that deserve review together, not proven attacks.
+        """List what to look at first: findings joined on one workload and its role.
+
+        Leads are review priorities, not proven attacks.
 
         Args:
             scan_id: Scan ID, for example scan-1.
@@ -122,6 +124,12 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         scan = session.get(scan_id)
         rows = [
             {name: lead[name] for name in ("lead_id", "pattern_id", "title", "priority")}
+            | {
+                "resources": [
+                    f"{item['service']} {item['resource_type']} {item['resource_id']}"
+                    for item in [*lead["subjects"], *lead["related_resources"]]
+                ]
+            }
             for lead in investigation_leads(scan.snapshot, report=scan.report)["leads"]
         ]
         return _json(_page(rows, offset, "leads"))

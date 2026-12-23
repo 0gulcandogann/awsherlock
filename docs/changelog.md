@@ -5,7 +5,8 @@
 - Questions can use a plan you already pay for: `awsherlock agent --provider codex` (ChatGPT)
   or `--provider kiro`, and `/model codex` or `/model kiro` in the screen. `awsherlock claude`
   and `/claude` open your own Claude Code with the read-only tools attached. AWSherlock never
-  reads your sign-in. No plan has been used for a live question yet.
+  reads your sign-in. Tried with one real question through Codex, on demo data.
+- The agent now reads leads before it answers what is riskiest or comes first.
 - New `awsherlock cicd` command and `/cicd` page: five checks for GitHub Actions workflow
   files, read locally without a GitHub token. With an AWS profile it also shows what each
   workflow's role can do.
@@ -32,8 +33,8 @@
   other command behaves as before and no model is called.
 - Findings still come only from the existing checks. `awsherlock agent` itself compares cited IDs
   with scan results and prints coverage gaps, whether or not the model mentions them.
-- Tested with scripted model responses and demo data. It has not been run with a live
-  model or a live AWS account.
+- Tested with scripted model responses, demo data and one live question through Codex. It has
+  not been run against a live AWS account.
 - Each `awsherlock agent` question is limited to 15 model turns, 3 scans and 200,000 tokens.
 
 ## v0.6.0 — 2026-12-23

@@ -909,7 +909,8 @@ to run, reads the evidence and cites the check IDs behind its answer.
 
 > [!NOTE]
 > **New and lightly tested.** The agent has been tested with scripted model responses and
-> demo data, not yet with a live model or AWS account. Please report surprising answers.
+> demo data, and one live question through Codex, not yet with a live AWS account. Please
+> report surprising answers.
 
 ### With a subscription you already have
 
@@ -933,8 +934,8 @@ In the screen, use `/model codex`, `/model kiro` or `/claude`.
   close it to come back. AWSherlock cannot check citations in those answers.
 - AWSherlock never reads or stores your sign-in. Codex runs without your own Codex settings
   and with its shell, file, browser and web tools off; Kiro sees only AWSherlock's tools.
-- **Not tested yet:** a real question on any plan. Codex was tested with a scripted model;
-  Kiro was written from its documentation only.
+- **Lightly tested:** one real question through Codex on a ChatGPT plan, with demo data. Kiro
+  was written from its documentation only.
 
 ### In the terminal
 

@@ -43,7 +43,10 @@ when it closes. Claude Code writes the answers there, so AWSherlock cannot check
 
 The real Codex 0.179 ran the whole path against a scripted model on this computer: it offered
 the tools, called one and returned the answer. That showed `required = true` is needed;
-without it Codex sends the question before the tools are ready. No request used a plan.
+without it Codex sends the question before the tools are ready.
+
+One real question then ran on a ChatGPT plan with the demo snapshot: 15 seconds and 42,415
+tokens. The answer was accurate but skipped the leads, so the instructions now ask for them.
 
 ## Limits
 
