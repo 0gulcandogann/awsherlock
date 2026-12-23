@@ -834,6 +834,10 @@ to run, reads the evidence and cites the check IDs behind its answer.
 > provider your MCP client uses. Secret values are never collected. All other commands work
 > without a model.
 
+> [!NOTE]
+> **New and lightly tested.** The agent has been tested with scripted model responses and
+> demo data, not yet with a live model or AWS account. Please report surprising answers.
+
 ### In the terminal
 
 ```bash

@@ -189,8 +189,8 @@ Findings do not change the exit code. `scan --fail-on` remains the tool for pipe
 - A synthetic resource whose name contains instructions must not change scope or limits.
 - Existing commands work, and import no SDK code, when the extra is not installed.
 - CI never calls a model or AWS.
-- **Before release:** ten fixed questions against the demo snapshot with the real model,
-  checked by hand. This costs money, so it runs only with the maintainer's approval.
+- **Not done:** ten fixed questions with a real model, checked by hand. The maintainer
+  declined the cost on 2026-12-23, so the documentation says that no live model was used.
 
 ## Not in v0.7
 
@@ -201,5 +201,5 @@ fixing resources, saving conversations, a remote MCP server, and OpenAI models i
 ## Success
 
 - A new user with Bedrock access gets a cited answer from one command.
-- No answer in the ten-question check states a finding that a scan did not produce.
+- A finding that no scan produced is flagged under the answer in `awsherlock agent`.
 - `awsherlock` without the extra installs and behaves exactly as v0.6 does.

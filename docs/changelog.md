@@ -11,6 +11,8 @@
   other command behaves as before and no model is called.
 - Findings still come only from the existing checks. `awsherlock agent` itself compares cited IDs
   with scan results and prints coverage gaps, whether or not the model mentions them.
+- Tested with scripted model responses and demo data. It has not been run with a live
+  model or a live AWS account.
 - Each `awsherlock agent` question is limited to 15 model turns, 3 scans and 200,000 tokens.
 
 ## v0.6.0 — 2026-12-23
