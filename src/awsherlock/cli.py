@@ -1834,7 +1834,10 @@ def agent_command(
     ] = None,
     provider: Annotated[
         str,
-        typer.Option("--provider", help="Where the model runs: bedrock (default) or anthropic."),
+        typer.Option(
+            "--provider",
+            help="Who answers: bedrock (default), anthropic, codex (ChatGPT plan) or kiro.",
+        ),
     ] = "bedrock",
     model: Annotated[
         str | None,
@@ -1861,14 +1864,18 @@ def agent_command(
         ),
     ] = None,
 ) -> None:
-    """Ask an AI agent about your scans. Read-only; the model provider bills each question."""
+    """Ask an AI agent about your scans. Read-only; can use your ChatGPT or Kiro plan."""
     if question is not None and not question.strip():
         raise typer.BadParameter("The question is empty.", param_hint="QUESTION")
     if snapshot_path is not None and regions is not None:
         raise typer.BadParameter("--snapshot cannot be combined with --regions.")
-    if provider not in {"bedrock", "anthropic"}:
-        raise typer.BadParameter("Use bedrock or anthropic.", param_hint="--provider")
-    if provider == "anthropic" and (model_profile is not None or model_region is not None):
+    if provider == "claude":
+        raise typer.BadParameter(
+            "Claude plans work in Claude Code. Run awsherlock claude to open it with these tools."
+        )
+    if provider not in {"bedrock", "anthropic", "codex", "kiro"}:
+        raise typer.BadParameter("Use bedrock, anthropic, codex or kiro.", param_hint="--provider")
+    if provider != "bedrock" and (model_profile is not None or model_region is not None):
         raise typer.BadParameter("--model-profile and --model-region apply to Bedrock only.")
     try:
         selected_regions = parse_regions(regions) if regions is not None else None
@@ -1891,6 +1898,52 @@ def agent_command(
             model_profile=model_profile,
             model_region=model_region,
             max_turns=max_turns,
+        )
+    )
+
+
+@app.command("claude")
+def claude_command(
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="AWS profile to scan with.")
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option(
+            "--regions",
+            help="Comma-separated regions that may be scanned. Default: the profile's region.",
+        ),
+    ] = None,
+    snapshot_path: Annotated[
+        Path | None,
+        typer.Option("--snapshot", help="Use a saved snapshot instead of scanning AWS."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
+    ] = None,
+    workflows: Annotated[
+        Path | None,
+        typer.Option("--workflows", help="Repository folder whose workflow files may be read."),
+    ] = None,
+) -> None:
+    """Open your own Claude Code with AWSherlock's read-only tools; uses your Claude plan."""
+    if snapshot_path is not None and regions is not None:
+        raise typer.BadParameter("--snapshot cannot be combined with --regions.")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.agent.command import run_claude
+
+    raise typer.Exit(
+        code=run_claude(
+            profile=profile,
+            regions=selected_regions,
+            snapshot_path=snapshot_path,
+            expect_account=expect_account,
+            workflows=workflows,
         )
     )
 
@@ -1919,6 +1972,10 @@ def mcp_command(
         Path | None,
         typer.Option("--workflows", help="Repository folder whose workflow files may be read."),
     ] = None,
+    session_dir: Annotated[
+        Path | None, typer.Option("--session-dir", hidden=True, exists=True, file_okay=False)
+    ] = None,
+    max_scans: Annotated[int | None, typer.Option("--max-scans", hidden=True, min=1)] = None,
 ) -> None:
     """Serve read-only scan tools to Kiro, Codex and other MCP clients; they start this."""
     if snapshot_path is not None and regions is not None:
@@ -1937,6 +1994,8 @@ def mcp_command(
             snapshot_path=snapshot_path,
             expect_account=expect_account,
             workflows=workflows,
+            session_dir=session_dir,
+            max_scans=max_scans,
         )
     )
 

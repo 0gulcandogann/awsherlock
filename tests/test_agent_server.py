@@ -125,3 +125,17 @@ def test_missing_snapshot_is_reported_on_standard_error():
     pytest.importorskip("mcp")
     result = CliRunner().invoke(app, ["mcp", "--snapshot", "missing.json"])
     assert result.exit_code == 1 and result.stdout == "" and "Could not read" in result.stderr
+
+
+def test_shared_folder_carries_scans_and_used_ids(tmp_path):
+    from awsherlock.agent import exchange
+    from awsherlock.agent.session import AgentSession
+    from awsherlock.snapshot import read_snapshot
+
+    session = AgentSession(snapshot=read_snapshot(Path(DEMO)))
+    exchange.save(session, tmp_path)
+    reply = talk(["--session-dir", str(tmp_path)], [("list_findings", {"scan_id": "scan-1"})])
+    assert reply["results"][0][0] is False
+    assert session.used_scans() == []
+    exchange.load(session, tmp_path)
+    assert session.used_scans() == ["scan-1"] and list(session.scans) == ["scan-1"]

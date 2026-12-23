@@ -24,8 +24,9 @@ from textual.widgets.option_list import Option
 
 from awsherlock import __version__
 from awsherlock.agent.citations import check_citations
-from awsherlock.agent.command import open_session, tool_activity
+from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
 from awsherlock.agent.session import AgentError, AgentSession, Scan
+from awsherlock.agent.subscription import AGENTS, codex_plan, find_program, open_claude
 from awsherlock.aws.profiles import list_profiles
 from awsherlock.aws.session import SessionError
 from awsherlock.branding import terminal_text
@@ -45,7 +46,7 @@ from awsherlock.workflows.rules import scan_repository
 
 _FAILURES = (AgentError, SessionError, SnapshotError, WorkflowError, BotoCoreError, OSError)
 _NEEDS_VALUE = {"/open", "/region"}
-_INSTALL = 'pipx install --force "awsherlock[agent]"'
+_INSTALL = 'pipx install --force "awsherlock[{extra}]"'
 
 
 class Prompt(Input):
@@ -108,6 +109,7 @@ class HarnessApp(App[None]):
             "/profile": self.command_profile,
             "/region": self.command_region,
             "/model": self.command_model,
+            "/claude": self.command_claude,
             "/clear": self.command_clear,
             "/help": lambda value: self.show(views.help_view()),
             "/exit": lambda value: self.exit(),
@@ -184,8 +186,7 @@ class HarnessApp(App[None]):
     def model_name(self) -> str:
         if self.provider is None:
             return "none, commands work without one"
-        place = "Amazon Bedrock" if self.provider == "bedrock" else "Anthropic API"
-        return f"{self.model or 'default model'}, {place}"
+        return f"{self.model or 'default model'}, {DESTINATIONS[self.provider]}"
 
     def show(self, body: RenderableType | Widget) -> Widget:
         widget = body if isinstance(body, Widget) else Static(views.indented(body))
@@ -277,6 +278,11 @@ class HarnessApp(App[None]):
     def action_scroll_log(self, direction: int) -> None:
         log = self.query_one("#log")
         log.scroll_relative(y=direction * max(1, log.size.height - 2), animate=False)
+
+    def on_unmount(self) -> None:
+        close = getattr(self.agent, "close", None)
+        if close is not None:
+            close()
 
     def action_interrupt(self) -> None:
         """Copy a selection, else clear the line, else leave on the second press."""
@@ -567,24 +573,20 @@ class HarnessApp(App[None]):
     def command_model(self, value: str) -> None:
         provider, _, model = value.partition(" ")
         provider = provider.lower()
-        if provider not in {"bedrock", "anthropic", "none"}:
-            self.show(
-                views.section(
-                    "Model",
-                    views.facts([("Now", self.model_name())]),
-                    Text(
-                        "\n/model bedrock     Claude through your AWS account\n"
-                        "/model anthropic   Claude through the Anthropic API\n"
-                        "/model none        No questions, no cost\n\n"
-                        "Add a model ID to choose another model.",
-                        style=theme.MUTED,
-                    ),
-                )
-            )
+        if provider == "claude":
+            self.command_claude("")
             return
-        if provider != "none" and importlib.util.find_spec("anthropic") is None:
-            self.problem(f"Questions need an optional extra. Install it with:\n{_INSTALL}")
+        if provider not in {*DESTINATIONS, "none"}:
+            self.show(views.models_view(self.model_name()))
             return
+        if provider != "none" and not self.has_extra("mcp" if provider in AGENTS else "agent"):
+            return
+        plan = "Your provider bills each one."
+        if provider == "codex":
+            plan = f"They use your {codex_plan()}."
+        elif provider == "kiro":
+            find_program("kiro-cli")
+            plan = "They use your Kiro plan. This connection has not been tested with Kiro yet."
         self.agent = None
         self.provider = None if provider == "none" else provider
         self.model = model.strip() or None
@@ -593,9 +595,38 @@ class HarnessApp(App[None]):
             return
         self.show(
             views.notice(
-                f"Questions go to {self.model_name()}. Your provider bills each one.\n"
+                f"Questions go to {self.model_name()}. {plan}\n"
                 "Findings, account IDs, ARNs and resource names are sent with them. "
                 "Secret values are never collected."
+            )
+        )
+
+    def has_extra(self, extra: str) -> bool:
+        if importlib.util.find_spec("mcp" if extra == "mcp" else "anthropic") is not None:
+            return True
+        self.problem(
+            f"This needs an optional extra. Install it with:\n{_INSTALL.format(extra=extra)}"
+        )
+        return False
+
+    def command_claude(self, value: str) -> None:
+        """Give the terminal to Claude Code and return when the user closes it."""
+        if not self.has_extra("mcp"):
+            return
+        session = self.session
+        if session is None:
+            self.problem("No region is set. Type /region eu-west-1, or another region.")
+            return
+        find_program("claude")
+        with self.suspend():
+            print("Opening Claude Code with AWSherlock's read-only tools. Close it to return.\n")
+            open_claude(session)
+        if len(session.scans) > len(self.scans) or not self.scans:
+            self.scans = list(session.scans.values())
+        self.show(
+            views.notice(
+                "Back from Claude Code. New scans are here. Its answers were not checked by "
+                "AWSherlock."
             )
         )
 
@@ -612,10 +643,13 @@ class HarnessApp(App[None]):
             self.show(
                 views.section(
                     "No model chosen",
-                    Text("Questions need a model, and your provider bills them.", style=theme.INK),
                     Text(
-                        "\nType /model to choose one, or keep working for free with /scan, "
-                        "/findings and /leads.",
+                        "Questions need a model. Your ChatGPT, Kiro or Claude plan can answer.",
+                        style=theme.INK,
+                    ),
+                    Text(
+                        "\n/model codex uses ChatGPT, /model kiro uses Kiro and /claude opens "
+                        "Claude Code. Or keep working for free with /scan, /findings and /leads.",
                         style=theme.MUTED,
                     ),
                 )
@@ -640,14 +674,18 @@ class HarnessApp(App[None]):
                     self.show(checks)
             if answer.stopped is not None:
                 self.problem(answer.stopped)
-            turns = views.count(answer.turns, "model turn")
-            self.show(Text(f"{turns}   {answer.tokens:,} tokens", style=theme.MUTED))
+            self.show(Text(answer.usage, style=theme.MUTED))
             self.scans = self.scans or list(session.scans.values())
             self.refresh_status()
 
         self.work_on("Thinking", job, done)
 
     def create_agent(self, session: AgentSession) -> Any:
+        def show_tool(name: str, arguments: dict) -> None:
+            self.step(tool_activity(name, arguments))
+
+        if self.provider in AGENTS:
+            return AGENTS[self.provider](session, model=self.model, on_tool=show_tool)
         from awsherlock.agent import loop
 
         region = None
@@ -660,7 +698,7 @@ class HarnessApp(App[None]):
             session,
             client,
             model=self.model or loop.default_model(region),
-            on_tool=lambda name, arguments: self.step(tool_activity(name, arguments)),
+            on_tool=show_tool,
         )
 
 

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
+from awsherlock.agent.answer import Answer
 from awsherlock.agent.session import AgentError
 from awsherlock.aws.session import SessionError
 from awsherlock.cli import app
@@ -33,7 +34,7 @@ def agent(monkeypatch):
             if isinstance(reply, BaseException):
                 raise reply
             text, stopped = reply
-            return SimpleNamespace(text=text, stopped=stopped, turns=2, tokens=1234)
+            return Answer(text, stopped, turns=2, tokens=1234)
 
     def create_client(**options):
         state.client = options

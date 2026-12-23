@@ -840,7 +840,8 @@ awsherlock
 | `/open facts.json` | Read a saved snapshot, without AWS |
 | `/profile`, `/profile production` | List or change AWS profiles |
 | `/region eu-west-1,us-east-1` | Change regions |
-| `/model bedrock`, `/model anthropic`, `/model none` | Choose where questions go |
+| `/model codex`, `kiro`, `bedrock`, `anthropic` or `none` | Choose who answers questions |
+| `/claude` | Open your Claude Code with these scans, then come back |
 | `/help`, `/clear`, `/exit` | |
 
 Type `/` to see the commands; arrow keys and Tab choose. Page Up and Page Down scroll.
@@ -848,7 +849,8 @@ Ctrl+C copies selected text, and pressed twice it leaves.
 
 **It works without a model.** Scans, findings, leads and reports need only AWS access. Any
 other text is a question, which needs the `awsherlock[agent]` extra and a model you choose
-with `/model`. No model is called before that, and your provider bills each question.
+with `/model`. No model is called before that. A ChatGPT, Kiro or Claude plan works; Bedrock and the
+Anthropic API bill each question.
 
 The screen opens only in a terminal. In scripts and pipes, `awsherlock` alone still prints
 help, and every other command works as before.
@@ -892,6 +894,9 @@ to run, reads the evidence and cites the check IDs behind its answer.
 
 | You use | Command | Extra to install |
 | --- | --- | --- |
+| ChatGPT plan | `awsherlock agent --provider codex` | `awsherlock[mcp]` and Codex |
+| Kiro plan | `awsherlock agent --provider kiro` | `awsherlock[mcp]` and Kiro CLI |
+| Claude plan | `awsherlock claude` | `awsherlock[mcp]` and Claude Code |
 | Amazon Bedrock | `awsherlock agent` | `awsherlock[agent]` |
 | Anthropic API | `awsherlock agent --provider anthropic` | `awsherlock[agent]` |
 | Kiro, Codex or another MCP client | `awsherlock mcp`, started by the client | `awsherlock[mcp]` |
@@ -905,6 +910,31 @@ to run, reads the evidence and cites the check IDs behind its answer.
 > [!NOTE]
 > **New and lightly tested.** The agent has been tested with scripted model responses and
 > demo data, not yet with a live model or AWS account. Please report surprising answers.
+
+### With a subscription you already have
+
+No API key and no second bill. AWSherlock starts the official program you are signed in to,
+and the question counts toward your plan's usage limits.
+
+```bash
+pipx install "awsherlock[mcp]"      # already installed? add --force
+awsherlock agent "Which role should I fix first?" --provider codex
+awsherlock agent "Which role should I fix first?" --provider kiro
+awsherlock claude
+```
+
+In the screen, use `/model codex`, `/model kiro` or `/claude`.
+
+- **ChatGPT:** install [Codex](https://developers.openai.com/codex/cli) and run `codex login`.
+  If Codex is signed in with an API key instead, AWSherlock says that use is billed.
+- **Kiro:** install [Kiro CLI](https://kiro.dev/docs/cli/), 3.3 or later, and sign in.
+- **Claude:** Anthropic does not let other products send requests through a Claude plan, so
+  `awsherlock claude` opens your own Claude Code with the scan tools attached. Ask there, and
+  close it to come back. AWSherlock cannot check citations in those answers.
+- AWSherlock never reads or stores your sign-in. Codex runs without your own Codex settings
+  and with its shell, file, browser and web tools off; Kiro sees only AWSherlock's tools.
+- **Not tested yet:** a real question on any plan. Codex was tested with a scripted model;
+  Kiro was written from its documentation only.
 
 ### In the terminal
 
@@ -931,11 +961,11 @@ Your provider bills each question.
 | `--regions` | Profile region | Regions the agent may scan. It cannot scan others. |
 | `--snapshot` | Off | Answer from a saved snapshot. No AWS scan runs. |
 | `--expect-account` | Off | Stop unless the scan belongs to this account. |
-| `--provider` | `bedrock` | `bedrock` or `anthropic`. |
+| `--provider` | `bedrock` | `bedrock`, `anthropic`, `codex` or `kiro`. |
 | `--model` | Bedrock: Claude Opus 5.5. Anthropic: Claude Opus 5.6 | Model ID, or Bedrock inference profile ID. |
 | `--model-profile` | `--profile` | Call Bedrock from another account. |
 | `--model-region` | First scanned region | Bedrock region. By default requests stay in its geography where a regional profile exists. |
-| `--max-turns` | `15` | Model turns allowed per question. |
+| `--max-turns` | `15` | Model turns allowed per question. Not used by `codex` and `kiro`, which stop after 15 minutes. |
 
 - **Checks on the answer:** AWSherlock itself lists cited check IDs that no scan reported,
   and prints what a scan could not check. The explanation is still written by a model, so

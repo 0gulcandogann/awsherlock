@@ -28,7 +28,8 @@ COMMANDS = (
     ("/open", "Load a saved snapshot file"),
     ("/profile", "Show or change the AWS profile"),
     ("/region", "Change the regions, for example eu-west-1,us-east-1"),
-    ("/model", "Choose bedrock, anthropic or none for questions"),
+    ("/model", "Who answers: codex, kiro, bedrock, anthropic or none"),
+    ("/claude", "Open your Claude Code with these scans"),
     ("/clear", "Clear the page"),
     ("/help", "Show every command"),
     ("/exit", "Leave"),
@@ -325,6 +326,23 @@ def help_view() -> RenderableType:
         table.add_row(name, description)
     text = "\nAnything else you type is a question for the model you chose with /model."
     return section("Commands", table, Text(text, style=MUTED))
+
+
+def models_view(current: str) -> RenderableType:
+    table = Table.grid(padding=(0, 3, 0, 0))
+    table.add_column(style=f"bold {PURPLE}", no_wrap=True)
+    table.add_column(style=INK)
+    for name, description in (
+        ("/model codex", "Your ChatGPT plan, through Codex"),
+        ("/model kiro", "Your Kiro plan, through Kiro CLI"),
+        ("/claude", "Your Claude plan, in Claude Code itself"),
+        ("/model bedrock", "Claude through your AWS account, billed by use"),
+        ("/model anthropic", "Claude through the Anthropic API, billed by use"),
+        ("/model none", "No questions"),
+    ):
+        table.add_row(name, description)
+    hint = "\nAdd a model name to choose another model. AWSherlock never sees your sign-in."
+    return section("Model", facts([("Now", current)]), Text(), table, Text(hint, style=MUTED))
 
 
 def notice(text: str, *, problem: bool = False) -> Text:

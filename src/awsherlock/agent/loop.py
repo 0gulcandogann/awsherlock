@@ -4,7 +4,6 @@ This is the only module that imports the optional Anthropic SDK.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
 import functools
 import json
 import logging
@@ -22,6 +21,7 @@ from anthropic import (
 from anthropic.lib.tools import ToolError
 from botocore.exceptions import BotoCoreError
 
+from awsherlock.agent.answer import Answer
 from awsherlock.agent.prompt import SYSTEM_PROMPT
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.agent.tools import build_tools, scan_summaries
@@ -37,14 +37,6 @@ _REPLY_TOKENS = 16_000
 
 # Without a handler, Python prints the SDK's tool tracebacks to the user's terminal.
 logging.getLogger("anthropic").addHandler(logging.NullHandler())
-
-
-@dataclass(frozen=True)
-class Answer:
-    text: str
-    stopped: str | None  # Why there is no complete answer; None when answered.
-    turns: int
-    tokens: int
 
 
 def model_prefix(region: str) -> str:

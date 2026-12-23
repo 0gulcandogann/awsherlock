@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Questions can use a plan you already pay for: `awsherlock agent --provider codex` (ChatGPT)
+  or `--provider kiro`, and `/model codex` or `/model kiro` in the screen. `awsherlock claude`
+  and `/claude` open your own Claude Code with the read-only tools attached. AWSherlock never
+  reads your sign-in. No plan has been used for a live question yet.
 - New `awsherlock cicd` command and `/cicd` page: five checks for GitHub Actions workflow
   files, read locally without a GitHub token. With an AWS profile it also shows what each
   workflow's role can do.

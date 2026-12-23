@@ -11,13 +11,21 @@ from rich.markdown import Markdown
 import typer
 
 from awsherlock.agent.citations import check_citations
+from awsherlock.agent.exchange import load, save
 from awsherlock.agent.session import AgentError, AgentSession
+from awsherlock.agent.subscription import AGENTS, open_claude
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError, create_scan_context, verify_account_id
 from awsherlock.branding import terminal_banner, terminal_text
 from awsherlock.snapshot import SnapshotError, read_snapshot
 from awsherlock.terminal import CYAN, ORANGE, RED, YELLOW, Console, message
 
+DESTINATIONS = {
+    "bedrock": "Amazon Bedrock",
+    "anthropic": "the Anthropic API",
+    "codex": "OpenAI Codex",
+    "kiro": "Kiro",
+}
 _MAX_GAPS = 8
 _ACTIVITY = {
     "list_findings": "Reading findings",
@@ -105,8 +113,7 @@ def _answer(agent, session: AgentSession, question: str) -> int:
         _print_checks(answer.text, session)
     if answer.stopped is not None:
         message(terminal_text(answer.stopped), style=YELLOW, err=True)
-    turns = "1 model turn" if answer.turns == 1 else f"{answer.turns} model turns"
-    message(f"\n{turns}, {answer.tokens:,} tokens", style="dim", err=True)
+    message(f"\n{answer.usage}", style="dim", err=True)
     return 0 if answer.stopped is None else 1
 
 
@@ -149,7 +156,12 @@ def open_session(
         return create_scan_context(profile, region=selected[0], expect_account=expect_account)
 
     return AgentSession(
-        connect=connect, regions=selected, max_scans=max_scans, workflow_root=workflows
+        connect=connect,
+        regions=selected,
+        max_scans=max_scans,
+        workflow_root=workflows,
+        profile=profile,
+        expect_account=expect_account,
     )
 
 
@@ -177,9 +189,9 @@ def run_agent(
     max_turns: int = 15,
 ) -> int:
     """Answer one question, or hold a conversation, and return the exit code."""
-    if _missing_extra("anthropic", "agent"):
+    subscription = provider in AGENTS
+    if _missing_extra(*(("mcp", "mcp") if subscription else ("anthropic", "agent"))):
         return 1
-    from awsherlock.agent import loop
 
     try:
         session = open_session(
@@ -189,20 +201,24 @@ def run_agent(
             expect_account=expect_account,
             workflows=workflows,
         )
-        bedrock_profile = model_profile or profile
-        if provider == "anthropic":
-            region, destination = None, "the Anthropic API"
+        if subscription:
+            agent = AGENTS[provider](session, model=model, on_tool=_show_tool)
+            destination = f"{DESTINATIONS[provider]}, using your {agent.source}"
         else:
-            region = model_region or _model_region(session, bedrock_profile)
-            destination = f"Amazon Bedrock ({region})"
-        client = loop.create_client(profile=bedrock_profile, region=region)
-        agent = loop.AgentLoop(
-            session,
-            client,
-            model=model or loop.default_model(region),
-            max_turns=max_turns,
-            on_tool=_show_tool,
-        )
+            from awsherlock.agent import loop
+
+            bedrock_profile = model_profile or profile
+            region = None
+            if provider == "bedrock":
+                region = model_region or _model_region(session, bedrock_profile)
+            destination = DESTINATIONS[provider] + (f" ({region})" if region else "")
+            agent = loop.AgentLoop(
+                session,
+                loop.create_client(profile=bedrock_profile, region=region),
+                model=model or loop.default_model(region),
+                max_turns=max_turns,
+                on_tool=_show_tool,
+            )
         if question is None and Console(stderr=True).is_terminal:
             message(terminal_banner(), style=ORANGE, err=True)
         message(
@@ -222,7 +238,7 @@ def run_agent(
         return 1
 
 
-def run_server(
+def run_claude(
     *,
     profile: str | None = None,
     regions: Sequence[str] | None = None,
@@ -230,22 +246,59 @@ def run_server(
     expect_account: str | None = None,
     workflows: Path | None = None,
 ) -> int:
+    """Open the user's own Claude Code with the read-only tools attached."""
+    if _missing_extra("mcp", "mcp"):
+        return 1
+    try:
+        session = open_session(
+            profile=profile,
+            regions=regions,
+            snapshot_path=snapshot_path,
+            expect_account=expect_account,
+            max_scans=None,
+            workflows=workflows,
+        )
+        return open_claude(session)
+    except KeyboardInterrupt:
+        return 130
+    except (AgentError, SessionError, SnapshotError, BotoCoreError, OSError) as error:
+        _show_setup_error(error)
+        return 1
+
+
+def run_server(
+    *,
+    profile: str | None = None,
+    regions: Sequence[str] | None = None,
+    snapshot_path: Path | None = None,
+    expect_account: str | None = None,
+    workflows: Path | None = None,
+    session_dir: Path | None = None,
+    max_scans: int | None = None,
+) -> int:
     """Serve the tools over stdio until the client disconnects."""
     if _missing_extra("mcp", "mcp"):
         return 1
     from awsherlock.agent import server
 
     try:
-        # The server cannot tell questions apart, so the client's tool approval is the limit.
-        session = open_session(
-            profile=profile,
-            regions=regions,
-            snapshot_path=snapshot_path,
-            expect_account=expect_account,
-            workflows=workflows,
-            max_scans=None,
-        )
-        server.serve(session)
+        # The server cannot tell questions apart. Without a limit, tool approval is the limit.
+        if session_dir is not None and regions is None:
+            session = AgentSession(workflow_root=workflows)
+        else:
+            session = open_session(
+                profile=profile,
+                regions=regions,
+                snapshot_path=snapshot_path,
+                expect_account=expect_account,
+                workflows=workflows,
+                max_scans=max_scans,
+            )
+        if session_dir is None:
+            server.serve(session)
+        else:
+            load(session, session_dir)
+            server.serve(session, after=lambda: save(session, session_dir))
     except KeyboardInterrupt:
         return 130
     except (AgentError, SessionError, SnapshotError, BotoCoreError, OSError) as error:

@@ -48,6 +48,10 @@ scope, write files or call other AWS APIs. Collected text reaches it only as JSO
 results. A region is scanned as one scope together with IAM, because role correlation is
 scope-local. See the [design](superpowers/specs/2026-12-23-agent-core-design.md).
 
+`subscription.py` asks the user's own Codex or Kiro instead, or opens Claude Code.
+`exchange.py` shares the scans with the MCP server that program starts, through a private
+temporary folder. See the [design](superpowers/specs/2026-12-23-subscriptions-design.md).
+
 ## Interactive screen
 
 `screen/` is the default entrance for a person at a terminal. `app.py` handles input,

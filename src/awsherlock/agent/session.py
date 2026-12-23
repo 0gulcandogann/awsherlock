@@ -38,22 +38,26 @@ class AgentSession:
         max_scans: int | None = 3,
         progress: Callable[[str, int, int], None] | None = None,
         workflow_root: Path | None = None,
+        profile: str | None = None,
+        expect_account: str | None = None,
     ) -> None:
         self._connect = connect  # Called once, at the first scan.
         self._context: ScanContext | None = None
         self.regions = tuple(regions)
         self.max_scans = max_scans
+        self.profile = profile  # Kept so another process can open the same scope.
+        self.expect_account = expect_account
         self.progress = progress
         self.workflow_root = workflow_root  # The only folder the workflow tool may read.
         self.workflow_checks: set[str] = set()
-        self._workflow_gaps: list[str] = []
+        self.workflow_gaps: list[str] = []
         self.scans: dict[str, Scan] = {}
         self.explained: set[str] = set()
         self._by_scope: dict[tuple[str, tuple[str, ...]], Scan] = {}
         self._used: dict[str, Scan] = {}
         self._scan_calls = 0
         if snapshot is not None:
-            self._add(snapshot)
+            self.add_snapshot(snapshot)
 
     @property
     def can_scan(self) -> bool:
@@ -62,9 +66,12 @@ class AgentSession:
     def begin_question(self) -> None:
         self._scan_calls = 0
         self._used = {}
-        self._workflow_gaps = []
+        self.workflow_gaps = []
 
-    def _add(self, snapshot: Snapshot) -> Scan:
+    def used_scans(self) -> list[str]:
+        return list(self._used)
+
+    def add_snapshot(self, snapshot: Snapshot) -> Scan:
         scan = Scan(f"scan-{len(self.scans) + 1}", snapshot, evaluate_snapshot(snapshot))
         self.scans[scan.scan_id] = scan
         return scan
@@ -123,7 +130,7 @@ class AgentSession:
                 )
             except SnapshotError as error:
                 raise AgentError(f"The scan failed: {error}") from None
-            self._by_scope[region, selected] = self._add(snapshot)
+            self._by_scope[region, selected] = self.add_snapshot(snapshot)
         return [self.get(self._by_scope[region, selected].scan_id) for region in targets]
 
     def get(self, scan_id: str) -> Scan:
@@ -149,7 +156,7 @@ class AgentSession:
         except OSError:
             raise AgentError("The repository folder could not be read.") from None
         self.workflow_checks = {finding.check.identifier for finding in report.findings}
-        self._workflow_gaps = [
+        self.workflow_gaps = [
             f"workflow file {issue.path}: {issue.message}" for issue in report.issues
         ]
         return report
@@ -167,7 +174,7 @@ class AgentSession:
         return [
             f"{service} ({region}): {explanation}" + (f" ({count} times)" if count > 1 else "")
             for (service, region, explanation), count in sorted(counts.items())
-        ] + self._workflow_gaps
+        ] + self.workflow_gaps
 
 
 def coverage_rows(scan: Scan) -> list[dict]:

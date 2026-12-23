@@ -1,6 +1,7 @@
 """The harness screen, driven without a terminal, AWS, a model or the network."""
 
 import asyncio
+import contextlib
 from dataclasses import replace
 import functools
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 from rich.color import Color
 from typer.testing import CliRunner
 
+from awsherlock.agent.answer import Answer
 from awsherlock.agent.session import AgentError
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
@@ -309,9 +311,7 @@ async def test_chosen_model_answers_and_the_answer_is_checked(screen, monkeypatc
             screen.app.step("Reading findings")
             if question == "fail":
                 raise AgentError("Amazon Bedrock denied the request.")
-            return SimpleNamespace(
-                text="Fix it [AWSH-KMS-002]. \x1b]0;owned\x07", stopped=None, turns=2, tokens=1234
-            )
+            return Answer("Fix it [AWSH-KMS-002]. \x1b]0;owned\x07", None, turns=2, tokens=1234)
 
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
     monkeypatch.setattr(HarnessApp, "create_agent", lambda self, session: Agent())
@@ -328,6 +328,30 @@ async def test_chosen_model_answers_and_the_answer_is_checked(screen, monkeypatc
     await screen.enter("/model none")
     await screen.enter("Again?")
     assert asked == ["Keys?", "fail"]
+
+
+@screen()
+async def test_subscriptions_are_offered_and_claude_code_gets_the_terminal(screen, monkeypatch):
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+    monkeypatch.setattr("awsherlock.screen.app.codex_plan", lambda: "ChatGPT plan")
+    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    opened = []
+
+    def open_claude(session):
+        opened.append(session)
+        session.add_snapshot(read_snapshot(DEMO))
+
+    monkeypatch.setattr("awsherlock.screen.app.open_claude", open_claude)
+    monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
+    await screen.enter("/model")
+    page = screen.page()
+    assert "Your ChatGPT plan" in page and "Your Kiro plan" in page and "/claude" in page
+    await screen.enter("/model codex")
+    assert "They use your ChatGPT plan" in screen.page() and screen.app.provider == "codex"
+    await screen.enter("/model claude")
+    assert len(opened) == 1 and len(screen.app.scans) == 1
+    assert "were not checked" in " ".join(screen.page().split())
+    assert screen.app.provider == "codex"
 
 
 @screen()
