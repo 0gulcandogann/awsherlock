@@ -3,12 +3,15 @@
 ## Unreleased
 
 - New `awsherlock agent` command: ask a question about an account or a saved snapshot,
-  or hold a conversation. An AI model on Amazon Bedrock chooses read-only scans and
-  answers with check IDs. It is an optional extra, `awsherlock[agent]`; without it,
-  every other command behaves as before and no model is called.
-- Findings still come only from the existing checks. The CLI itself compares cited IDs
+  or hold a conversation. A Claude model chooses read-only scans and answers with check
+  IDs. It runs on Amazon Bedrock, or on the Anthropic API with `--provider anthropic`.
+- New `awsherlock mcp` command: Kiro, Codex and other MCP clients can use the same seven
+  read-only tools with their own model.
+- Both are optional extras, `awsherlock[agent]` and `awsherlock[mcp]`. Without them, every
+  other command behaves as before and no model is called.
+- Findings still come only from the existing checks. `awsherlock agent` itself compares cited IDs
   with scan results and prints coverage gaps, whether or not the model mentions them.
-- Each question is limited to 15 model turns, 3 scans and 200,000 tokens.
+- Each `awsherlock agent` question is limited to 15 model turns, 3 scans and 200,000 tokens.
 
 ## v0.6.0 — 2026-12-23
 

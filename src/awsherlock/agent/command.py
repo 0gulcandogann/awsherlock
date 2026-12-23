@@ -18,7 +18,6 @@ from awsherlock.branding import terminal_banner, terminal_text
 from awsherlock.snapshot import SnapshotError, read_snapshot
 from awsherlock.terminal import CYAN, ORANGE, RED, YELLOW, Console, message
 
-INSTALL_COMMAND = 'pipx install --force "awsherlock[agent]"'
 _MAX_GAPS = 8
 _ACTIVITY = {
     "list_findings": "Reading findings",
@@ -28,6 +27,24 @@ _ACTIVITY = {
     "get_coverage": "Checking coverage",
     "describe_check": "Looking up a check",
 }
+
+
+def _missing_extra(module: str, extra: str) -> bool:
+    if importlib.util.find_spec(module) is not None:
+        return False
+    message("This command is an optional extra. Install it with:", style=YELLOW, err=True)
+    message(f'  pipx install --force "awsherlock[{extra}]"', err=True)
+    return True
+
+
+def _show_setup_error(error: Exception) -> None:
+    if isinstance(error, BotoCoreError):
+        text = "Could not read the AWS profile configuration."
+    elif isinstance(error, OSError):
+        text = "Could not read the snapshot file."
+    else:
+        text = terminal_text(str(error))
+    message(f"Error: {text}", style=RED, err=True)
 
 
 def _show_tool(name: str, arguments: dict) -> None:
@@ -150,9 +167,7 @@ def run_agent(
     max_turns: int = 15,
 ) -> int:
     """Answer one question, or hold a conversation, and return the exit code."""
-    if importlib.util.find_spec("anthropic") is None:
-        message("The agent is an optional extra. Install it with:", style=YELLOW, err=True)
-        message(f"  {INSTALL_COMMAND}", err=True)
+    if _missing_extra("anthropic", "agent"):
         return 1
     from awsherlock.agent import loop
 
@@ -191,12 +206,36 @@ def run_agent(
     except KeyboardInterrupt:
         message("\nCancelled.", style=YELLOW, err=True)
         return 130
-    except (AgentError, SessionError, SnapshotError) as error:
-        message(f"Error: {terminal_text(str(error))}", style=RED, err=True)
+    except (AgentError, SessionError, SnapshotError, BotoCoreError, OSError) as error:
+        _show_setup_error(error)
         return 1
-    except BotoCoreError:
-        message("Error: Could not read the AWS profile configuration.", style=RED, err=True)
+
+
+def run_server(
+    *,
+    profile: str | None = None,
+    regions: Sequence[str] | None = None,
+    snapshot_path: Path | None = None,
+    expect_account: str | None = None,
+) -> int:
+    """Serve the tools over stdio until the client disconnects."""
+    if _missing_extra("mcp", "mcp"):
         return 1
-    except OSError:
-        message("Error: Could not read the snapshot file.", style=RED, err=True)
+    from awsherlock.agent import server
+
+    try:
+        # The server cannot tell questions apart, so the client's tool approval is the limit.
+        session = open_session(
+            profile=profile,
+            regions=regions,
+            snapshot_path=snapshot_path,
+            expect_account=expect_account,
+            max_scans=None,
+        )
+        server.serve(session)
+    except KeyboardInterrupt:
+        return 130
+    except (AgentError, SessionError, SnapshotError, BotoCoreError, OSError) as error:
+        _show_setup_error(error)
         return 1
+    return 0

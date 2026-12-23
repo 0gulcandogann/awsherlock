@@ -819,26 +819,39 @@ A failed resource listing can hide resources the scanner never learned about. Th
 
 ## Ask the agent
 
-`awsherlock agent` answers questions about an account. It chooses which read-only scans to
-run, reads the evidence and cites the check IDs behind its answer.
+Ask questions about an account in plain language. The agent chooses which read-only scans
+to run, reads the evidence and cites the check IDs behind its answer.
+
+| You use | Command | Extra to install |
+| --- | --- | --- |
+| Amazon Bedrock | `awsherlock agent` | `awsherlock[agent]` |
+| Anthropic API | `awsherlock agent --provider anthropic` | `awsherlock[agent]` |
+| Kiro, Codex or another MCP client | `awsherlock mcp`, started by the client | `awsherlock[mcp]` |
+
+> [!IMPORTANT]
+> **Findings leave the scanner.** Account IDs, ARNs, resource names and finding evidence
+> are sent to the model you choose: through Amazon Bedrock, the Anthropic API, or the
+> provider your MCP client uses. Secret values are never collected. All other commands work
+> without a model.
+
+### In the terminal
 
 ```bash
-pipx install "awsherlock[agent]"
+pipx install "awsherlock[agent]"      # already installed? add --force
 awsherlock agent "Which role should I fix first?" --profile production --regions eu-west-1
 awsherlock agent --profile production              # conversation; type exit to leave
 awsherlock agent "What is public?" --snapshot facts.json
 ```
 
-If AWSherlock is already installed, run `pipx install --force "awsherlock[agent]"`.
+**Amazon Bedrock** is the default and uses your AWS credentials. You need access to the
+model and the `bedrock:InvokeModel` permission.
 
-The agent uses a Claude model in Amazon Bedrock with your AWS credentials. You need access
-to the model and the `bedrock:InvokeModel` permission. AWS bills each question to the
-account that calls Bedrock.
+**Anthropic API:** run `ant auth login`, or set `ANTHROPIC_API_KEY`, then add
+`--provider anthropic`. The `ant` CLI is described in the
+[Claude documentation](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
+AWSherlock never switches provider on its own because it finds a key.
 
-> [!IMPORTANT]
-> **Findings leave the scanner.** Account IDs, ARNs, resource names and finding evidence
-> are sent to the model in Amazon Bedrock. Secret values are never collected. All other
-> commands work without a model.
+Your provider bills each question.
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -846,14 +859,12 @@ account that calls Bedrock.
 | `--regions` | Profile region | Regions the agent may scan. It cannot scan others. |
 | `--snapshot` | Off | Answer from a saved snapshot. No AWS scan runs. |
 | `--expect-account` | Off | Stop unless the scan belongs to this account. |
-| `--model` | Claude Opus 5.5 | Bedrock model or inference profile ID. |
+| `--provider` | `bedrock` | `bedrock` or `anthropic`. |
+| `--model` | Bedrock: Claude Opus 5.5. Anthropic: Claude Opus 5.6 | Model ID, or Bedrock inference profile ID. |
 | `--model-profile` | `--profile` | Call Bedrock from another account. |
 | `--model-region` | First scanned region | Bedrock region. By default requests stay in its geography where a regional profile exists. |
 | `--max-turns` | `15` | Model turns allowed per question. |
 
-- **What it can do:** read. It has no tool to change AWS, run commands or write files.
-- **What it cannot do:** prove that something is reachable or exploitable. Findings are
-  configuration indicators, as in every other command.
 - **Checks on the answer:** AWSherlock itself lists cited check IDs that no scan reported,
   and prints what a scan could not check. The explanation is still written by a model, so
   review it before you act.
@@ -861,8 +872,55 @@ account that calls Bedrock.
 - **Exit codes:** `0` answered, `1` not answered, `130` cancelled. Findings do not change
   the exit code; use `scan --fail-on` in pipelines.
 - `AWS_BEARER_TOKEN_BEDROCK`, if set, is used for Bedrock instead of a profile.
-- Claude Opus 5.6 works with `--model`, but Bedrock requires 30-day prompt retention to be
-  turned on for the account first.
+- Claude Opus 5.6 needs 30-day data retention. On Bedrock you must turn that on for the
+  account first, which is why Opus 5.5 is the default there.
+
+### In Kiro and Codex
+
+Install the MCP extra, then register AWSherlock once. The client starts it when needed.
+
+```bash
+pipx install "awsherlock[mcp]"      # already installed? add --force
+```
+
+**Kiro** (IDE and CLI): add this to `~/.kiro/settings/mcp.json`, or to
+`.kiro/settings/mcp.json` for one workspace.
+
+```json
+{
+  "mcpServers": {
+    "awsherlock": {
+      "command": "awsherlock",
+      "args": ["mcp", "--profile", "production", "--regions", "eu-west-1"]
+    }
+  }
+}
+```
+
+**Codex:** add this to `~/.codex/config.toml`. The longer tool timeout matters because Codex
+stops a tool after 60 seconds by default, and a scan can take longer.
+
+```toml
+[mcp_servers.awsherlock]
+command = "awsherlock"
+args = ["mcp", "--profile", "production", "--regions", "eu-west-1"]
+tool_timeout_sec = 600
+```
+
+Then ask, for example, "Use awsherlock to find which role I should fix first."
+
+- `awsherlock mcp` accepts `--profile`, `--regions`, `--snapshot` and `--expect-account`.
+- If your AWS sign-in has expired, the first scan says so. Sign in and ask again; the client
+  does not need a restart.
+- Your client's model writes the answer. AWSherlock cannot check its citations there, and
+  coverage gaps appear in the tool results rather than under the answer. Use
+  `awsherlock agent` when you want those checks.
+
+### What the agent can and cannot do
+
+It can read. It has no tool to change AWS, run commands or write files, and it cannot leave
+the regions you allow. It cannot prove that something is reachable or exploitable: findings
+are configuration indicators, as in every other command.
 
 ## Reports
 

@@ -101,6 +101,7 @@ def artifacts(dist: Path) -> tuple[str, dict[str, str]]:
         "/templates/contextual_report.html",
         "/agent/command.py",
         "/agent/loop.py",
+        "/agent/server.py",
         "/LICENSE",
     }
     for members in (names, source_names):

@@ -1818,6 +1818,47 @@ def agent_command(
     )
 
 
+@app.command("mcp")
+def mcp_command(
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="AWS profile to scan with.")
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option(
+            "--regions",
+            help="Comma-separated regions that may be scanned. Default: the profile's region.",
+        ),
+    ] = None,
+    snapshot_path: Annotated[
+        Path | None,
+        typer.Option("--snapshot", help="Serve a saved snapshot instead of scanning AWS."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
+    ] = None,
+) -> None:
+    """Serve read-only scan tools to Kiro, Codex and other MCP clients; they start this."""
+    if snapshot_path is not None and regions is not None:
+        raise typer.BadParameter("--snapshot cannot be combined with --regions.")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.agent.command import run_server
+
+    raise typer.Exit(
+        code=run_server(
+            profile=profile,
+            regions=selected_regions,
+            snapshot_path=snapshot_path,
+            expect_account=expect_account,
+        )
+    )
+
+
 @app.command("identities")
 def identities(
     snapshot_path: Annotated[

@@ -37,9 +37,11 @@ Lead Delta contracts remain unchanged. Contextual output is a separate artifact.
 
 `agent/` answers questions with the pipeline above. `session.py` owns in-memory scans,
 the allowed regions and the scan limit. `tools.py` wraps collection, findings, leads,
-investigations and coverage as read-only JSON functions. `loop.py` runs a model on Amazon
-Bedrock and is the only module that imports the optional Anthropic SDK. `citations.py`
-compares cited IDs with reports, and `command.py` prints citations and gaps itself.
+investigations and coverage as read-only JSON functions. `loop.py` runs Claude on Amazon
+Bedrock or the Anthropic API and is the only module that imports the optional Anthropic
+SDK. `server.py` offers the same tools over MCP and is the only module that imports the MCP
+SDK. `citations.py` compares cited IDs with reports, and `command.py` prints citations and
+gaps itself. Neither SDK is loaded by any other command.
 
 The model selects and explains; it cannot create findings, change severities, widen the
 scope, write files or call other AWS APIs. Collected text reaches it only as JSON tool
