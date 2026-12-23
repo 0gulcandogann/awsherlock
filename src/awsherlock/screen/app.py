@@ -274,7 +274,8 @@ class HarnessApp(App[None]):
             if codes:
                 x, y = self.cursor_position
                 self._display(self.screen, Raw(f"{codes}\x1b[{y + 1};{x + 1}H"))
-        self._rest = 4 * (monotonic() - now) - 1 / FRAMES_PER_SECOND
+        # One heavy frame, such as the first, must not hold the motion for long.
+        self._rest = min(0.15, 4 * (monotonic() - now) - 1 / FRAMES_PER_SECOND)
 
     def set_mood(self) -> None:
         """Bright at home, lively while something runs, faint and slow while somebody reads."""

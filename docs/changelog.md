@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The particles start moving as soon as the screen opens. They stood still for about two seconds.
+
 ## v0.12.0 — 2026-12-23
 
 - The screen is redesigned after the way other terminal harnesses work. The bar at the top is
