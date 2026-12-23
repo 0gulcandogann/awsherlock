@@ -1,4 +1,4 @@
-![AWSherlock: the title crumbles into flowing particles and a list of findings appears](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/hero.gif)
+![AWSherlock](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/hero.gif)
 
 Scan an account, see who can start your pipelines, find the load that is about to hit a limit,
 and ask questions with the AI plan you already pay for. It only reads.
