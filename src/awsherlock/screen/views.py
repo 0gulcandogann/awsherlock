@@ -1,0 +1,275 @@
+"""Turn scan data into styled text. No Textual import; AWS text is never markup."""
+
+from collections import Counter
+from dataclasses import dataclass
+import json
+
+from rich.console import Group, RenderableType
+from rich.padding import Padding
+from rich.rule import Rule
+from rich.table import Table
+from rich.text import Text
+
+from awsherlock.agent.citations import Citations
+from awsherlock.agent.session import Scan, coverage_rows
+from awsherlock.branding import terminal_text
+from awsherlock.models import Finding, Severity
+from awsherlock.screen.theme import HAIRLINE, INK, MUTED, ON_DARK, RUST, RUST_TEXT
+
+COMMANDS = (
+    ("/scan", "Scan the account, read-only"),
+    ("/findings", "Findings by severity; add high, medium or a service"),
+    ("/leads", "Related findings worth reviewing together"),
+    ("/coverage", "What could not be checked"),
+    ("/report", "Save the HTML report"),
+    ("/open", "Load a saved snapshot file"),
+    ("/profile", "Show or change the AWS profile"),
+    ("/region", "Change the regions, for example eu-west-1,us-east-1"),
+    ("/model", "Choose bedrock, anthropic or none for questions"),
+    ("/clear", "Clear the page"),
+    ("/help", "Show every command"),
+    ("/exit", "Leave"),
+)
+_ORDER = {severity: index for index, severity in enumerate(Severity)}
+_STYLES = {
+    Severity.CRITICAL: f"bold {ON_DARK} on {RUST}",
+    Severity.HIGH: f"bold {RUST_TEXT}",
+    Severity.MEDIUM: f"bold {INK}",
+    Severity.LOW: MUTED,
+    Severity.INFO: MUTED,
+}
+PAGE = 20
+
+
+@dataclass(frozen=True)
+class FindingItem:
+    scan: Scan
+    finding: Finding
+
+
+@dataclass(frozen=True)
+class LeadItem:
+    scan: Scan
+    lead: dict
+
+
+def safe(value: object) -> str:
+    return terminal_text(str(value))
+
+
+def section(title: str, *body: RenderableType) -> Group:
+    """A small label over a hairline, as on a printed reference sheet."""
+    return Group(Text(title.upper(), style=MUTED), Rule(style=HAIRLINE), *body)
+
+
+def facts(rows: list[tuple[str, str]]) -> Table:
+    table = Table.grid(padding=(0, 3, 0, 0))
+    table.add_column(style=MUTED, no_wrap=True)
+    table.add_column(style=INK, overflow="fold")
+    for name, value in rows:
+        table.add_row(Text(safe(name)), Text(safe(value)))  # A plain string would be markup.
+    return table
+
+
+def count(number: int, name: str) -> str:
+    return f"{number} {name}" if number == 1 else f"{number} {name}s"
+
+
+def ordered_findings(scans: list[Scan], word: str | None = None) -> list[FindingItem]:
+    """Most severe first. A global finding repeated in several regions appears once."""
+    items, seen = [], set()
+    for scan in scans:
+        for finding in scan.report.findings:
+            key = json.dumps(finding.to_dict(), sort_keys=True)
+            if key in seen:
+                continue
+            seen.add(key)
+            if word in (None, finding.severity.value.lower(), finding.service):
+                items.append(FindingItem(scan, finding))
+    return sorted(items, key=lambda item: _ORDER[item.finding.severity])
+
+
+def tally(items: list[FindingItem]) -> Text:
+    counts = Counter(item.finding.severity for item in items)
+    text = Text()
+    for severity in Severity:
+        if counts[severity] or severity in (Severity.HIGH, Severity.MEDIUM, Severity.LOW):
+            text.append(f"{counts[severity]}", style=f"bold {INK if counts[severity] else MUTED}")
+            text.append(f" {severity.value.lower()}     ", style=MUTED)
+    return text
+
+
+def findings_view(items: list[FindingItem], title: str, *, start: int = 0) -> RenderableType:
+    if not items:
+        return section(
+            title, Text("No findings. This does not mean the account is secure.", style=MUTED)
+        )
+    table = Table.grid(padding=(0, 2, 0, 0), expand=True)
+    table.add_column(justify="right", style=MUTED, width=3)
+    table.add_column(width=10)
+    table.add_column(ratio=1, overflow="fold")
+    for number, item in enumerate(items[start : start + PAGE], start + 1):
+        finding = item.finding
+        body = Text(safe(finding.title), style=INK)
+        body.append(f"\n{safe(finding.resource_id)}  {safe(finding.id)}", style=MUTED)
+        severity = Text(f" {finding.severity.value} ", style=_STYLES[finding.severity])
+        table.add_row(str(number), severity, body)
+    parts: list[RenderableType] = [tally(items), Text(), table]
+    left = len(items) - start - PAGE
+    hint = "Type a number to open a finding."
+    if left > 0:
+        hint = f"{left} more. Type /more to continue, or a number to open a finding."
+    return section(title, *parts, Text(f"\n{hint}", style=MUTED))
+
+
+def finding_view(item: FindingItem) -> RenderableType:
+    finding = item.finding
+    evidence = json.dumps(finding.evidence, indent=2, sort_keys=True, ensure_ascii=False)
+    return section(
+        "Finding",
+        Text(safe(finding.title), style=f"bold {INK}"),
+        Text(),
+        facts(
+            [
+                ("Severity", finding.severity.value),
+                ("Check", finding.id),
+                ("Resource", finding.resource_id),
+                ("Service", finding.service),
+                ("Region", finding.region or "global"),
+                ("Account", finding.account_id),
+            ]
+        ),
+        *_paragraph("Risk", finding.risk),
+        *_paragraph("What to do", finding.remediation),
+        *_paragraph("Evidence", evidence),
+        *_paragraph("References", "\n".join(finding.references)),
+    )
+
+
+def _paragraph(title: str, body: str) -> list[RenderableType]:
+    if not body:
+        return []
+    text = Text(terminal_text(body, multiline=True), style=INK, overflow="fold")
+    return [Text(f"\n{title}", style=MUTED), text]
+
+
+def _list(title: str, entries: list[str]) -> list[RenderableType]:
+    if not entries:
+        return []
+    table = Table.grid(padding=(0, 1, 0, 0))
+    table.add_column(style=MUTED, width=1)
+    table.add_column(style=INK, overflow="fold")
+    for entry in entries:
+        table.add_row("–", Text(safe(entry)))
+    return [Text(f"\n{title}", style=MUTED), table]
+
+
+def leads_view(items: list[LeadItem]) -> RenderableType:
+    if not items:
+        return section(
+            "Leads",
+            Text(
+                "No leads. Leads need related services, such as iam and lambda, "
+                "in the same scan.",
+                style=MUTED,
+            ),
+        )
+    table = Table.grid(padding=(0, 2, 0, 0), expand=True)
+    table.add_column(justify="right", style=MUTED, width=3)
+    table.add_column(width=10)
+    table.add_column(ratio=1, overflow="fold")
+    for number, item in enumerate(items, 1):
+        priority = item.lead["priority"]
+        style = _STYLES[Severity.HIGH if priority == "HIGH" else Severity.MEDIUM]
+        body = Text(safe(item.lead["title"]), style=INK)
+        body.append(f"\n{safe(item.lead['pattern_id'])}", style=MUTED)
+        table.add_row(str(number), Text(f" {priority} ", style=style), body)
+    hint = "A lead is a reason to look, not a proven attack. Type a number to open one."
+    return section("Leads", table, Text(f"\n{hint}", style=MUTED))
+
+
+def lead_view(item: LeadItem, investigation: dict) -> RenderableType:
+    def texts(name: str) -> list[str]:
+        return [entry["text"] for entry in investigation[name]]
+
+    resources = ", ".join(entry["resource_id"] for entry in investigation["resources"])
+    return section(
+        "Lead",
+        Text(safe(investigation["title"]), style=f"bold {INK}"),
+        Text(),
+        facts(
+            [
+                ("Priority", f"{investigation['priority']}, {investigation['priority_status']}"),
+                ("Pattern", investigation["pattern_id"]),
+                ("Resources", resources),
+            ]
+        ),
+        *_list("Observed", texts("observed")),
+        *_list("Inferred", texts("inferred")),
+        *_list("Unknown", texts("unknown")),
+        *_list("What to do", texts("recommended_actions")),
+    )
+
+
+def coverage_view(scans: list[Scan]) -> RenderableType:
+    table = Table.grid(padding=(0, 3, 0, 0), expand=True)
+    table.add_column(style=INK, no_wrap=True)
+    table.add_column(style=MUTED, no_wrap=True)
+    table.add_column(no_wrap=True)
+    table.add_column(ratio=1, style=MUTED, overflow="fold")
+    for scan in scans:
+        region = scan.snapshot.metadata.region or "global"
+        for row in coverage_rows(scan):
+            reasons = Counter(issue["explanation"] for issue in row["issues"])
+            detail = "\n".join(
+                safe(reason) + (f" ({number} times)" if number > 1 else "")
+                for reason, number in reasons.items()
+            )
+            complete = row["status"] == "COMPLETE"
+            status = Text(row["status"].replace("_", " ").lower())
+            status.stylize(MUTED if complete else f"bold {RUST_TEXT}")
+            table.add_row(Text(safe(row["service"])), Text(safe(region)), status, Text(detail))
+    note = "Complete means the supported checks ran. It does not mean the service is secure."
+    return section("Coverage", table, Text(f"\n{note}", style=MUTED))
+
+
+def checks_view(citations: Citations, gaps: list[str]) -> Text | None:
+    """What AWSherlock itself found when it checked a model's answer."""
+    lines = Text()
+    if citations.unbacked:
+        lines.append("Not backed by a scan  ", style=f"bold {RUST_TEXT}")
+        lines.append(", ".join(citations.unbacked) + "\n", style=INK)
+    if citations.explained_only:
+        lines.append("Explained, not found  ", style=MUTED)
+        lines.append(", ".join(citations.explained_only) + "\n", style=INK)
+    if gaps:
+        services = sorted({gap.split(":", 1)[0] for gap in gaps})
+        lines.append("Not fully checked  ", style=MUTED)
+        lines.append(safe(", ".join(services)), style=INK)
+        lines.append("  /coverage explains why", style=MUTED)
+    lines.rstrip()
+    return lines if lines.plain else None
+
+
+def help_view() -> RenderableType:
+    table = Table.grid(padding=(0, 3, 0, 0))
+    table.add_column(style=f"bold {INK}", no_wrap=True)
+    table.add_column(style=MUTED)
+    for name, description in COMMANDS:
+        table.add_row(name, description)
+    text = "\nAnything else you type is a question for the model you chose with /model."
+    return section("Commands", table, Text(text, style=MUTED))
+
+
+def notice(text: str, *, problem: bool = False) -> Text:
+    """A one-line result. Problems carry a word, not only a color."""
+    line = Text()
+    line.append(
+        "Problem  " if problem else "Done  ", style=f"bold {RUST_TEXT}" if problem else MUTED
+    )
+    line.append(terminal_text(text, multiline=True), style=INK)
+    return line
+
+
+def indented(body: RenderableType) -> Padding:
+    return Padding(body, (0, 0, 0, 2))

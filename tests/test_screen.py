@@ -1,0 +1,402 @@
+"""The harness screen, driven without a terminal, AWS, a model or the network."""
+
+import asyncio
+from dataclasses import replace
+import functools
+from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+from typer.testing import CliRunner
+
+from awsherlock.agent.session import AgentError
+from awsherlock.aws.context import ScanContext
+from awsherlock.aws.session import SessionError
+from awsherlock.cli import app as cli
+from awsherlock.collectors.common import CollectionResult
+from awsherlock.screen import theme, views
+from awsherlock.screen.app import HarnessApp, Prompt
+from awsherlock.screen.mascot import mascot
+from awsherlock.snapshot import Snapshot, read_snapshot
+
+DEMO = Path(__file__).resolve().parents[1] / "examples/demo-investigation-snapshot.json"
+# Windows event loops connect a local socket pair when created; conftest blocks that in tests.
+LOOP = asyncio.new_event_loop()
+
+
+class Driver:
+    def __init__(self, app, pilot):
+        self.app, self.pilot = app, pilot
+
+    async def enter(self, line):
+        self.app.set_prompt(line)
+        await self.pilot.pause()
+        self.app.action_dismiss_menu()
+        await self.pilot.press("enter")
+        await self.app.workers.wait_for_complete()
+        await self.pilot.pause()
+
+    def page(self):
+        """Everything on the page as plain text, including parts scrolled out of view."""
+        from rich.console import Console
+
+        console = Console(width=100, color_system=None)
+        parts = []
+        for widget in self.app.query("#log Static, #log Markdown, #scope, #totals"):
+            source = getattr(widget, "source", None)
+            content = source if isinstance(source, str) else widget.content
+            with console.capture() as capture:
+                console.print(content)
+            parts.append(capture.get())
+        return "\n".join(parts)
+
+
+@pytest.fixture(autouse=True)
+def aws(monkeypatch, tmp_path):
+    """No real AWS configuration; scans return the demo snapshot's resources."""
+    config = tmp_path / "config"
+    config.write_text(
+        "[default]\nregion = eu-west-1\n[profile production]\nregion = us-east-1\n"
+        "[profile bare]\noutput = json\n"
+    )
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "none"))
+    for name in ("AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "NO_COLOR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    source = read_snapshot(DEMO)
+    state = SimpleNamespace(scans=[], sign_in=[])
+
+    def connect(profile, **options):
+        state.sign_in.append((profile, options["region"]))
+        return ScanContext("000000000000", "arn", "aws", profile, options["region"], session=None)
+
+    def capture(context, services, progress=None, *, max_workers=1):
+        state.scans.append((context.region, list(services)))
+        progress("Scanning IAM", 0, len(services))
+        return Snapshot(
+            replace(source.metadata, region=context.region),
+            {name: source.services.get(name, CollectionResult()) for name in services},
+            source.relationships,
+            source.schema_version,
+        )
+
+    monkeypatch.setattr("awsherlock.agent.command.create_scan_context", connect)
+    monkeypatch.setattr("awsherlock.agent.session.capture_snapshot", capture)
+    return state
+
+
+def screen(size=(100, 34)):
+    def wrap(test):
+        # Keep fixtures visible to pytest while running the coroutine on the module's loop.
+        @functools.wraps(test)
+        def run(*args, **kwargs):
+            async def main():
+                app = HarnessApp()
+                async with app.run_test(size=size) as pilot:
+                    await pilot.pause()
+                    await test(Driver(app, pilot), *args, **kwargs)
+
+            LOOP.run_until_complete(main())
+
+        import inspect
+
+        parameters = list(inspect.signature(test).parameters.values())[1:]
+        run.__signature__ = inspect.Signature(parameters)
+        del run.__wrapped__
+        return run
+
+    return wrap
+
+
+@screen()
+async def test_opening_shows_the_scope_and_contacts_nothing(screen, aws):
+    page = screen.page()
+    assert "Find AWS misconfigurations" in page and "eu-west-1" in page
+    assert "none, commands work without one" in page and "no scan yet" in page
+    assert isinstance(screen.app.focused, Prompt)
+    assert aws.sign_in == [] and aws.scans == []
+
+
+@pytest.mark.parametrize("size", [(60, 20), (80, 24), (100, 34), (160, 50)])
+def test_page_is_paper_and_the_prompt_stays_visible(size):
+    async def check(screen):
+        assert screen.app.screen.styles.background.hex == theme.PAPER
+        entry = screen.app.query_one("#entry").region
+        assert entry.height == 3 and entry.bottom <= size[1]
+        assert entry.right <= size[0]
+
+    globals()["screen"](size)(check)()
+
+
+@screen()
+async def test_slash_lists_commands_and_keys_choose(screen):
+    menu = screen.app.query_one("#menu")
+    await screen.pilot.press("/")
+    assert menu.has_class("open") and menu.option_count == len(views.COMMANDS)
+    await screen.pilot.press("c", "o")
+    assert menu.option_count == 1
+    await screen.pilot.press("tab")
+    assert screen.app.query_one(Prompt).value == "/coverage "
+    await screen.pilot.press("escape", "ctrl+c", "/", "down", "enter")
+    await screen.pilot.pause()
+    assert screen.app.history == ["/findings"]
+
+
+@screen()
+async def test_scan_finds_sorts_and_opens_by_number(screen, aws):
+    await screen.enter("/scan")
+    assert aws.sign_in == [(None, "eu-west-1")]
+    assert aws.scans[0][1][:3] == ["iam", "s3", "ec2"]
+    page = screen.page()
+    assert "4 high" in page and "8 findings" in page and "2 leads" in page
+    assert "/coverage explains why" in page
+    severities = [item.finding.severity.value for item in screen.app.items]
+    assert severities == ["HIGH"] * 4 + ["MEDIUM"] * 4
+    title = screen.app.items[0].finding.title
+    listed = page.count(title)
+    await screen.enter("1")
+    assert screen.page().count(title) == listed + 1 and "What to do" in screen.page()
+    await screen.enter("99")
+    assert "No item has that number" in screen.page()
+
+
+@screen()
+async def test_each_scan_is_fresh_and_services_can_be_chosen(screen, aws):
+    for _ in range(5):
+        await screen.enter("/scan iam,lambda")
+    assert [services for _, services in aws.scans] == [["iam", "lambda"]] * 5
+    await screen.enter("/scan nothing")
+    assert "Unknown service" in screen.page() and len(aws.scans) == 5
+
+
+@screen()
+async def test_filters_leads_and_coverage(screen):
+    await screen.enter("/findings")
+    assert "Nothing scanned yet" in screen.page()
+    await screen.enter(f"/open {DEMO}")
+    await screen.enter("/findings high")
+    assert len(screen.app.items) == 4
+    await screen.enter("/findings s3")
+    assert {item.finding.service for item in screen.app.items} == {"s3"}
+    await screen.enter("/leads")
+    await screen.enter("1")
+    page = screen.page()
+    assert "Anonymous reachability is not proven." in page and "Observed" in page
+    await screen.enter("/coverage")
+    assert "partial" in screen.page()
+
+
+@screen()
+async def test_open_snapshot_replaces_the_aws_scope(screen, aws):
+    await screen.enter(f"/open {DEMO}")
+    scope = str(screen.app.query_one("#scope").content)
+    assert "demo-investigation-snapshot.json" in scope and "default profile" not in scope
+    await screen.enter("/scan")
+    assert "A saved snapshot is open" in screen.page() and aws.scans == []
+    await screen.enter("/profile production")
+    assert screen.app.regions == ["us-east-1"] and screen.app.scans == []
+    await screen.enter("/scan iam")
+    assert aws.sign_in == [("production", "us-east-1")]
+
+
+@screen()
+async def test_profile_and_region_problems_keep_the_page_working(screen):
+    await screen.enter("/profile")
+    assert "production" in screen.page() and "bare" in screen.page()
+    await screen.enter("/profile missing")
+    assert "Could not read that AWS profile" in screen.page()
+    assert screen.app.profile is None and screen.app.regions == ["eu-west-1"]
+    await screen.enter("/profile bare")
+    await screen.enter("/scan")
+    assert "No region is set" in screen.page()
+    await screen.enter("/region not/valid")
+    assert "Problem" in screen.page()
+    await screen.enter("/region eu-west-1, us-east-1")
+    assert screen.app.regions == ["eu-west-1", "us-east-1"]
+
+
+@screen()
+async def test_report_is_saved_once_and_never_overwritten(screen, tmp_path):
+    await screen.enter(f"/open {DEMO}")
+    await screen.enter("/report out.html")
+    assert "AWS security report" in (tmp_path / "out.html").read_text(encoding="utf-8")
+    await screen.enter("/report out.html")
+    assert "already exists" in screen.page()
+
+
+@screen()
+async def test_several_regions_save_one_report_each(screen, tmp_path):
+    await screen.enter("/region eu-west-1,us-east-1")
+    await screen.enter("/scan iam,lambda")
+    # A global finding seen in both regions is listed once.
+    assert len(screen.app.scans) == 2 and len(screen.app.items) == 4
+    await screen.enter("/report r.html")
+    names = sorted(path.name for path in tmp_path.glob("r-*.html"))
+    assert names == ["r-eu-west-1.html", "r-us-east-1.html"]
+
+
+@screen()
+async def test_expired_sign_in_is_a_short_problem(screen, monkeypatch):
+    def expired(*args, **kwargs):
+        raise SessionError("AWS SSO session expired.")
+
+    monkeypatch.setattr("awsherlock.agent.command.create_scan_context", expired)
+    await screen.enter("/scan")
+    assert "SSO session expired" in screen.page() and screen.app.busy is None
+
+
+@screen()
+async def test_question_without_a_model_costs_nothing(screen):
+    await screen.enter("What should I fix first?")
+    page = screen.page()
+    assert "Questions need a model" in " ".join(page.split()) and screen.app.agent is None
+
+
+@screen()
+async def test_model_choice_needs_the_extra(screen, monkeypatch):
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+    await screen.enter("/model bedrock")
+    assert "awsherlock[agent]" in screen.page() and screen.app.provider is None
+
+
+@screen()
+async def test_chosen_model_answers_and_the_answer_is_checked(screen, monkeypatch):
+    asked = []
+
+    class Agent:
+        def ask(self, question):
+            asked.append(question)
+            screen.app.session.begin_question()
+            screen.app.session.get("scan-1")
+            screen.app.step("Reading findings")
+            if question == "fail":
+                raise AgentError("Amazon Bedrock denied the request.")
+            return SimpleNamespace(
+                text="Fix it [AWSH-KMS-002]. \x1b]0;owned\x07", stopped=None, turns=2, tokens=1234
+            )
+
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+    monkeypatch.setattr(HarnessApp, "create_agent", lambda self, session: Agent())
+    await screen.enter(f"/open {DEMO}")
+    await screen.enter("/model bedrock")
+    page = " ".join(screen.page().split())
+    assert "Your provider bills each one" in page and "Secret values are never collected" in page
+    await screen.enter("Keys?")
+    page = screen.page()
+    assert "Fix it" in page and "\x1b]" not in page and "\x07" not in page
+    assert "Not backed by a scan" in page and "Not fully checked" in page and "1,234" in page
+    await screen.enter("fail")
+    assert "Bedrock denied" in screen.page()
+    await screen.enter("/model none")
+    await screen.enter("Again?")
+    assert asked == ["Keys?", "fail"]
+
+
+@screen()
+async def test_unknown_command_history_and_clear(screen):
+    await screen.enter("/nope")
+    assert "Unknown command /nope" in screen.page()
+    await screen.enter("/help")
+    await screen.pilot.press("up", "up")
+    assert screen.app.query_one(Prompt).value == "/nope"
+    await screen.enter("/region us-east-1")
+    await screen.enter("/clear")
+    page = screen.page()
+    assert "/nope" not in page and "Find AWS misconfigurations" in page and "us-east-1" in page
+
+
+@screen()
+async def test_unexpected_failure_keeps_the_screen_open(screen, monkeypatch):
+    def broken(value):
+        raise ValueError("internal detail")
+
+    screen.app.commands["/coverage"] = broken
+    await screen.enter("/coverage")
+    assert "Unexpected failure (ValueError)" in screen.page()
+    assert "internal detail" not in screen.page() and screen.app.is_running
+
+
+@screen()
+async def test_markup_and_control_codes_from_aws_stay_text(screen):
+    await screen.enter(f"/open {DEMO}")
+    finding = screen.app.items[0].finding
+    object.__setattr__(finding, "resource_id", "[red]x[/red]\x1b[2J")
+    await screen.enter("1")
+    page = screen.page()
+    assert "[red]x[/red]" in page and "\x1b[2J" not in page
+
+
+@screen()
+async def test_ctrl_c_clears_first_and_leaves_on_the_second_press(screen):
+    screen.app.set_prompt("half")
+    await screen.pilot.press("ctrl+c")
+    assert screen.app.query_one(Prompt).value == ""
+    await screen.pilot.press("ctrl+c")
+    assert screen.app.is_running
+    assert "Ctrl+C again" in str(screen.app.query_one("#totals").content)
+    await screen.pilot.press("ctrl+c")
+    assert screen.app._exit
+
+
+def test_long_lists_continue_with_more():
+    async def check(screen):
+        await screen.enter(f"/open {DEMO}")
+        report = screen.app.scans[0].report
+        first = report.findings[0]
+        for number in range(30):
+            clone = type(first)(**{**first.__dict__, "resource_id": f"copy-{number}"})
+            report.findings.append(clone)
+        await screen.enter("/findings")
+        assert "18 more" in screen.page()
+        await screen.enter("/more")
+        assert "copy-29" in screen.page()
+        await screen.enter("/more")
+        assert "end of the list" in screen.page()
+
+    globals()["screen"]()(check)()
+
+
+def test_mascot_is_even_and_uses_only_brand_colors():
+    art = mascot()
+    assert len({len(row) for row in art.plain.splitlines()}) == 1
+    colors = {span.style.color.name.upper() for span in art.spans}
+    colors |= {span.style.bgcolor.name.upper() for span in art.spans}
+    assert colors <= {theme.INK, theme.RUST, theme.ON_DARK, theme.PAPER}
+
+
+def test_only_a_person_at_a_terminal_gets_the_screen(monkeypatch):
+    from awsherlock.cli import opens_screen
+
+    terminal, pipe = (SimpleNamespace(isatty=lambda value=value: value) for value in (True, False))
+    monkeypatch.setenv("TERM", "xterm")
+    for stdin, stdout, expected in (
+        (terminal, terminal, True),
+        (pipe, terminal, False),
+        (terminal, pipe, False),
+    ):
+        monkeypatch.setattr(sys, "stdin", stdin)
+        monkeypatch.setattr(sys, "stdout", stdout)
+        assert opens_screen() is expected
+    monkeypatch.setattr(sys, "stdout", terminal)
+    monkeypatch.setenv("TERM", "dumb")
+    assert opens_screen() is False
+
+
+def test_bare_command_opens_the_screen_or_prints_help(monkeypatch):
+    opened = []
+    monkeypatch.setattr("awsherlock.screen.app.run_screen", lambda: opened.append(True))
+    assert "Usage" in CliRunner().invoke(cli, []).output and opened == []
+    monkeypatch.setattr("awsherlock.cli.opens_screen", lambda: True)
+    result = CliRunner().invoke(cli, [])
+    assert result.exit_code == 0 and opened == [True] and result.output == ""
+
+
+def test_other_commands_do_not_load_the_screen():
+    code = (
+        "import sys; import awsherlock.cli; "
+        "sys.exit(any(name.split('.')[0] == 'textual' for name in sys.modules))"
+    )
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0

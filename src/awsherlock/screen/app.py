@@ -1,0 +1,616 @@
+"""The harness screen: one page, one prompt, read-only scans and optional questions."""
+
+from collections.abc import Callable
+from datetime import datetime
+import importlib.util
+from pathlib import Path
+from time import monotonic
+from typing import Any
+
+import boto3
+from botocore.exceptions import BotoCoreError
+from rich.console import RenderableType
+from rich.rule import Rule
+from rich.text import Text
+from textual import on
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.theme import Theme
+from textual.widget import Widget
+from textual.widgets import Input, Markdown, OptionList, Static
+from textual.widgets.option_list import Option
+
+from awsherlock import __version__
+from awsherlock.agent.citations import check_citations
+from awsherlock.agent.command import open_session, tool_activity
+from awsherlock.agent.session import AgentError, AgentSession, Scan
+from awsherlock.aws.profiles import list_profiles
+from awsherlock.aws.session import SessionError
+from awsherlock.branding import terminal_text
+from awsherlock.html_report import HtmlScope
+from awsherlock.investigation_engine import build_investigations
+from awsherlock.leads import investigation_leads
+from awsherlock.regional import parse_regions
+from awsherlock.reporting import render_html, write_report
+from awsherlock.scanner import DEFAULT_SERVICES, parse_services
+from awsherlock.screen import theme, views
+from awsherlock.screen.mascot import mascot
+from awsherlock.snapshot import SnapshotError
+
+_FAILURES = (AgentError, SessionError, SnapshotError, BotoCoreError, OSError)
+_NEEDS_VALUE = {"/open", "/region"}
+_INSTALL = 'pipx install --force "awsherlock[agent]"'
+
+
+class Prompt(Input):
+    """The input line. The app decides what the arrow keys mean."""
+
+    BINDINGS = [
+        Binding("up", "app.move(-1)", show=False),
+        Binding("down", "app.move(1)", show=False),
+        Binding("tab", "app.complete", show=False),
+        Binding("escape", "app.dismiss_menu", show=False),
+        Binding("ctrl+c", "app.interrupt", show=False),
+    ]
+
+
+class HarnessApp(App[None]):
+    CSS = theme.CSS
+    TITLE = "AWSherlock"
+    ENABLE_COMMAND_PALETTE = False
+    BINDINGS = [
+        Binding("pageup", "scroll_log(-1)", show=False),
+        Binding("pagedown", "scroll_log(1)", show=False),
+        Binding("ctrl+c", "interrupt", show=False),
+    ]
+
+    def __init__(self, *, profile: str | None = None) -> None:
+        super().__init__()
+        self.profile = profile
+        self.regions: list[str] = []
+        self.session: AgentSession | None = None
+        self.scans: list[Scan] = []
+        self.items: list[views.FindingItem] | list[views.LeadItem] = []
+        self.shown = 0
+        self.provider: str | None = None
+        self.model: str | None = None
+        self.snapshot_name: str | None = None
+        self.agent: Any = None
+        self.busy: Static | None = None
+        self.history: list[str] = []
+        self.position = 0
+        self._interrupted = -10.0
+        self.commands: dict[str, Callable[[str], None]] = {
+            "/scan": self.command_scan,
+            "/findings": self.command_findings,
+            "/more": self.command_more,
+            "/leads": self.command_leads,
+            "/coverage": self.command_coverage,
+            "/report": self.command_report,
+            "/open": self.command_open,
+            "/profile": self.command_profile,
+            "/region": self.command_region,
+            "/model": self.command_model,
+            "/clear": self.command_clear,
+            "/help": lambda value: self.show(views.help_view()),
+            "/exit": lambda value: self.exit(),
+            "/quit": lambda value: self.exit(),
+        }
+
+    # Layout
+
+    def compose(self) -> ComposeResult:
+        wordmark = Text.assemble(("aws", f"bold {theme.INK}"), ("herlock", f"bold {theme.RUST}"))
+        with Vertical(id="page"):
+            with Horizontal(id="head"):
+                yield Static(wordmark, id="wordmark")
+                yield Static(f"READ-ONLY  {__version__}", id="edition", markup=False)
+            yield Static(Rule(characters="━", style=theme.INK), id="rule")
+            log = VerticalScroll(id="log")
+            log.can_focus = False
+            yield log
+            yield OptionList(id="menu")
+            with Horizontal(id="entry"):
+                yield Static("›", id="mark")
+                yield Prompt(placeholder="Ask a question, or type / for commands", id="prompt")
+            with Horizontal(id="status"):
+                yield Static(id="scope", markup=False)
+                yield Static(id="totals", markup=False)
+
+    def on_mount(self) -> None:
+        self.register_theme(
+            Theme(
+                name="paper",
+                primary=theme.RUST,
+                secondary=theme.INK,
+                accent=theme.RUST,
+                foreground=theme.INK,
+                background=theme.PAPER,
+                surface=theme.PAPER,
+                panel=theme.RAISED,
+                dark=False,
+            )
+        )
+        self.theme = "paper"
+        self.query_one("#menu").can_focus = False
+        self.use_scope(self.profile, None)
+        self.welcome()
+        self.query_one(Prompt).focus()
+
+    def welcome(self) -> None:
+        intro = Static(id="intro")
+        intro.update(self.introduction())
+        self.query_one("#log").mount(Horizontal(Static(mascot(), id="mascot"), intro, id="welcome"))
+
+    def introduction(self) -> RenderableType:
+        from rich.console import Group
+
+        return Group(
+            Text(""),
+            Text("Find AWS misconfigurations", style=f"bold {theme.INK}"),
+            Text("before they become incidents.", style=f"bold {theme.INK}"),
+            Text(""),
+            views.facts(
+                [
+                    ("Profile", self.profile or "default"),
+                    ("Region", ", ".join(self.regions) or "not set, use /region"),
+                    ("Model", self.model_name()),
+                ]
+            ),
+            Text(""),
+            Text.assemble(
+                ("/scan", f"bold {theme.RUST_TEXT}"),
+                (" to begin. Scans never change AWS.", theme.MUTED),
+            ),
+        )
+
+    def model_name(self) -> str:
+        if self.provider is None:
+            return "none, commands work without one"
+        place = "Amazon Bedrock" if self.provider == "bedrock" else "Anthropic API"
+        return f"{self.model or 'default model'}, {place}"
+
+    def show(self, body: RenderableType | Widget) -> Widget:
+        widget = body if isinstance(body, Widget) else Static(views.indented(body))
+        self.query_one("#log").mount(widget)
+        self.refresh_status()
+        return widget
+
+    def problem(self, text: str) -> None:
+        self.show(views.notice(text, problem=True))
+
+    def refresh_status(self) -> None:
+        if self.snapshot_name is not None:
+            region = self.scans[0].snapshot.metadata.region or "global" if self.scans else ""
+            scope = [f"snapshot {self.snapshot_name}", region]
+        else:
+            scope = [self.profile or "default profile", ", ".join(self.regions) or "no region"]
+        if self.scans:
+            scope.append(self.scans[0].snapshot.metadata.account_id)
+        totals = "no scan yet"
+        if self.scans:
+            leads = sum(len(self.leads(scan)) for scan in self.scans)
+            findings = len(views.ordered_findings(self.scans))
+            totals = f"{views.count(findings, 'finding')}   {views.count(leads, 'lead')}"
+        self.query_one("#scope", Static).update(views.safe("   ".join(scope)))
+        self.query_one("#totals", Static).update(totals)
+
+    # Input
+
+    @on(Input.Changed, "#prompt")
+    def filter_menu(self, event: Input.Changed) -> None:
+        menu = self.query_one("#menu", OptionList)
+        menu.clear_options()
+        value = event.value
+        matches = (
+            [entry for entry in views.COMMANDS if entry[0].startswith(value.lower())]
+            if value.startswith("/") and " " not in value
+            else []
+        )
+        for name, description in matches:
+            menu.add_option(Option(Text(f"{name:<12}{description}"), id=name))
+        menu.set_class(bool(matches), "open")
+        if matches:
+            menu.highlighted = 0
+
+    def highlighted_command(self) -> str | None:
+        menu = self.query_one("#menu", OptionList)
+        if not menu.has_class("open") or menu.highlighted is None:
+            return None
+        return menu.get_option_at_index(menu.highlighted).id
+
+    def action_move(self, step: int) -> None:
+        menu = self.query_one("#menu", OptionList)
+        if menu.has_class("open"):
+            menu.highlighted = ((menu.highlighted or 0) + step) % menu.option_count
+        elif self.history:
+            self.position = max(0, min(len(self.history), self.position + step))
+            old = self.history[self.position] if self.position < len(self.history) else ""
+            with self.query_one(Prompt).prevent(Input.Changed):  # Keep the menu closed.
+                self.set_prompt(old)
+
+    def set_prompt(self, value: str) -> None:
+        prompt = self.query_one(Prompt)
+        prompt.value = value
+        prompt.cursor_position = len(value)
+
+    def action_complete(self) -> None:
+        command = self.highlighted_command()
+        if command:
+            self.set_prompt(f"{command} ")
+
+    def action_dismiss_menu(self) -> None:
+        self.query_one("#menu").remove_class("open")
+
+    def action_scroll_log(self, direction: int) -> None:
+        log = self.query_one("#log")
+        log.scroll_relative(y=direction * max(1, log.size.height - 2), animate=False)
+
+    def action_interrupt(self) -> None:
+        """Copy a selection, else clear the line, else leave on the second press."""
+        selected = self.screen.get_selected_text()
+        if selected:
+            self.copy_to_clipboard(selected)
+            self.screen.clear_selection()
+        elif self.query_one(Prompt).value:
+            self.set_prompt("")
+        elif monotonic() - self._interrupted < 2:
+            self.exit()
+        else:
+            self._interrupted = monotonic()
+            self.query_one("#totals", Static).update("Press Ctrl+C again to leave")
+            self.set_timer(2, self.refresh_status)
+
+    @on(OptionList.OptionSelected, "#menu")
+    def choose(self, event: OptionList.OptionSelected) -> None:
+        self.submit(event.option_id or "")
+
+    @on(Input.Submitted, "#prompt")
+    def enter(self, event: Input.Submitted) -> None:
+        self.submit(self.highlighted_command() or event.value)
+
+    def submit(self, line: str) -> None:
+        line = line.strip()
+        self.action_dismiss_menu()
+        if line in _NEEDS_VALUE and self.query_one(Prompt).value.strip() != line:
+            self.set_prompt(f"{line} ")
+            return
+        self.set_prompt("")
+        if not line:
+            return
+        self.history.append(line)
+        self.position = len(self.history)
+        if line.lower() in {"/exit", "/quit", "exit", "quit"}:
+            self.exit()
+            return
+        asked = Text.assemble(("›  ", f"bold {theme.RUST}"), terminal_text(line))
+        widget = self.show(Static(asked, classes="asked"))
+        if self.busy is not None:
+            self.problem("Still working. Wait for the current step to finish.")
+        else:
+            self.dispatch_line(line)
+        self.call_after_refresh(
+            self.query_one("#log").scroll_to_widget, widget, top=True, animate=False
+        )
+
+    def dispatch_line(self, line: str) -> None:
+        if line.isdecimal():
+            self.open_item(int(line))
+        elif line.startswith("/"):
+            name, _, value = line.partition(" ")
+            command = self.commands.get(name.lower())
+            if command is None:
+                self.problem(f"Unknown command {name}. Type /help to see every command.")
+            else:
+                try:
+                    command(value.strip())
+                except Exception as error:  # One bad command must not close the page.
+                    self.problem(self.explain(error))
+        else:
+            self.ask(line)
+
+    @staticmethod
+    def explain(error: Exception) -> str:
+        if isinstance(error, FileExistsError):
+            return "That file already exists. Choose another name."
+        if isinstance(error, BotoCoreError):
+            return "Could not read that AWS profile. Type /profile to see the available ones."
+        if isinstance(error, OSError):
+            return "Could not read or write that file."
+        if isinstance(error, _FAILURES):
+            return str(error)
+        return f"Unexpected failure ({type(error).__name__})."
+
+    # Background work
+
+    def work_on(self, text: str, job: Callable[[], Any], done: Callable[[Any], None]) -> None:
+        """Run a slow job in a thread; only the app thread touches the page."""
+        busy = Static(views.indented(Text(text, style=theme.MUTED)))
+        self.busy = busy
+        self.show(busy)
+
+        def finish(result: Any, failure: Exception | None) -> None:
+            self.busy = None
+            busy.remove()
+            if failure is None:
+                done(result)
+            else:
+                self.problem(self.explain(failure))
+
+        def run() -> None:
+            result, failure = None, None
+            try:
+                result = job()
+            except Exception as error:
+                failure = error
+            if self.is_running:
+                self.call_from_thread(finish, result, failure)
+
+        self.run_worker(run, thread=True, exit_on_error=False)
+
+    def step(self, text: str) -> None:
+        """Update the activity line from the worker thread."""
+
+        def update() -> None:
+            if self.busy is not None:
+                self.busy.update(views.indented(Text(terminal_text(text), style=theme.MUTED)))
+
+        if self.is_running:
+            self.call_from_thread(update)
+
+    # Scope
+
+    def use_scope(self, profile: str | None, regions: list[str] | None) -> None:
+        """Start a new session. Nothing contacts AWS until the first scan."""
+        if regions is None:
+            try:
+                configured = boto3.Session(profile_name=profile).region_name
+            except BotoCoreError:
+                if profile != self.profile:
+                    raise
+                configured = None
+            regions = [configured] if configured else []
+        self.profile, self.regions, self.snapshot_name = profile, regions, None
+        self.set_session(
+            open_session(profile=profile, regions=regions, snapshot_path=None, expect_account=None)
+            if regions
+            else None
+        )
+
+    def set_session(self, session: AgentSession | None) -> None:
+        self.session, self.agent = session, None
+        self.scans, self.items, self.shown = [], [], 0
+        if session is not None:
+            session.progress = lambda stage, completed, total: self.step(
+                f"{stage}   {completed} of {total}"
+            )
+            self.scans = list(session.scans.values())
+        self.refresh_status()
+
+    def need_scans(self) -> bool:
+        if self.scans:
+            return True
+        self.problem("Nothing scanned yet. Type /scan, or /open a saved snapshot.")
+        return False
+
+    @staticmethod
+    def leads(scan: Scan) -> list[dict]:
+        return investigation_leads(scan.snapshot, report=scan.report)["leads"]
+
+    # Commands
+
+    def command_scan(self, value: str) -> None:
+        if self.session is None:
+            self.problem("No region is set. Type /region eu-west-1, or another region.")
+            return
+        if not self.session.can_scan:
+            self.problem("A saved snapshot is open. Type /profile to return to AWS.")
+            return
+        try:
+            services = parse_services(value) if value else list(DEFAULT_SERVICES)
+        except ValueError:
+            self.problem("Unknown service. Example: /scan iam,lambda,s3")
+            return
+        session = self.session
+        session.begin_question()
+
+        def done(scans: list[Scan]) -> None:
+            self.scans = scans
+            self.show_findings(None)
+            if any(scan.report.incomplete for scan in scans):
+                self.show(
+                    Text("Some checks could not finish. /coverage explains why.", style=theme.MUTED)
+                )
+
+        self.work_on(
+            f"Scanning {', '.join(services)}",
+            lambda: session.run_scan(services, refresh=True),
+            done,
+        )
+
+    def show_findings(self, word: str | None) -> None:
+        self.items, self.shown = views.ordered_findings(self.scans, word), views.PAGE
+        title = f"Findings, {word}" if word else "Findings"
+        self.show(views.findings_view(self.items, title))
+
+    def command_findings(self, value: str) -> None:
+        if self.need_scans():
+            self.show_findings(value.lower() or None)
+
+    def command_more(self, value: str) -> None:
+        if not self.items or isinstance(self.items[0], views.LeadItem):
+            self.problem("There is no longer list to continue. Type /findings.")
+        elif self.shown >= len(self.items):
+            self.problem("That was the end of the list.")
+        else:
+            self.show(views.findings_view(self.items, "Findings, continued", start=self.shown))
+            self.shown += views.PAGE
+
+    def command_leads(self, value: str) -> None:
+        if self.need_scans():
+            self.items = [
+                views.LeadItem(scan, lead) for scan in self.scans for lead in self.leads(scan)
+            ]
+            self.show(views.leads_view(self.items))
+
+    def open_item(self, number: int) -> None:
+        if not 1 <= number <= len(self.items):
+            self.problem("No item has that number. Type /findings or /leads first.")
+            return
+        item = self.items[number - 1]
+        if isinstance(item, views.FindingItem):
+            self.show(views.finding_view(item))
+            return
+        result = build_investigations(item.scan.snapshot, report=item.scan.report)
+        lead_id = item.lead["lead_id"]
+        match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
+        self.show(views.lead_view(item, match.to_dict()))
+
+    def command_coverage(self, value: str) -> None:
+        if self.need_scans():
+            self.show(views.coverage_view(self.scans))
+
+    def command_report(self, value: str) -> None:
+        if not self.need_scans():
+            return
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        target = Path(value or f"awsherlock-report-{stamp}.html").expanduser()
+        for scan in self.scans:
+            path = target
+            if len(self.scans) > 1:
+                path = target.with_stem(f"{target.stem}-{scan.snapshot.metadata.region}")
+            write_report(
+                render_html(scan.report, scopes=[HtmlScope(scan.snapshot, scan.report)]), path
+            )
+            self.show(views.notice(f"Report saved: {path.resolve()}"))
+
+    def command_open(self, value: str) -> None:
+        if not value:
+            self.problem("Name a snapshot file, for example /open facts.json")
+            return
+        path = Path(value.strip("\"'")).expanduser()
+        session = open_session(profile=None, regions=None, snapshot_path=path, expect_account=None)
+        self.snapshot_name = path.name
+        self.set_session(session)
+        self.show_findings(None)
+
+    def command_profile(self, value: str) -> None:
+        if value:
+            self.use_scope(value, None)
+            self.show(views.notice(f"Using profile {value}. Type /scan to begin."))
+            return
+        rows = [(entry.name, entry.region or "no region") for entry in list_profiles()]
+        body = views.facts(rows) if rows else Text("No profiles found.", style=theme.MUTED)
+        hint = Text("\nType /profile and a name to switch.", style=theme.MUTED)
+        self.show(views.section("Profiles", body, hint))
+
+    def command_region(self, value: str) -> None:
+        if not value:
+            self.problem("Name one or more regions, for example /region eu-west-1,us-east-1")
+            return
+        self.use_scope(self.profile, parse_regions(value.replace(" ", "")))
+        self.show(views.notice(f"Using {', '.join(self.regions)}. Type /scan to begin."))
+
+    def command_model(self, value: str) -> None:
+        provider, _, model = value.partition(" ")
+        provider = provider.lower()
+        if provider not in {"bedrock", "anthropic", "none"}:
+            self.show(
+                views.section(
+                    "Model",
+                    views.facts([("Now", self.model_name())]),
+                    Text(
+                        "\n/model bedrock     Claude through your AWS account\n"
+                        "/model anthropic   Claude through the Anthropic API\n"
+                        "/model none        No questions, no cost\n\n"
+                        "Add a model ID to choose another model.",
+                        style=theme.MUTED,
+                    ),
+                )
+            )
+            return
+        if provider != "none" and importlib.util.find_spec("anthropic") is None:
+            self.problem(f"Questions need an optional extra. Install it with:\n{_INSTALL}")
+            return
+        self.agent = None
+        self.provider = None if provider == "none" else provider
+        self.model = model.strip() or None
+        if self.provider is None:
+            self.show(views.notice("No model. Every command still works."))
+            return
+        self.show(
+            views.notice(
+                f"Questions go to {self.model_name()}. Your provider bills each one.\n"
+                "Findings, account IDs, ARNs and resource names are sent with them. "
+                "Secret values are never collected."
+            )
+        )
+
+    def command_clear(self, value: str) -> None:
+        for block in list(self.query_one("#log").children):
+            if block.id != "welcome":
+                block.remove()
+        self.query_one("#intro", Static).update(self.introduction())
+
+    # Questions
+
+    def ask(self, question: str) -> None:
+        if self.provider is None:
+            self.show(
+                views.section(
+                    "No model chosen",
+                    Text("Questions need a model, and your provider bills them.", style=theme.INK),
+                    Text(
+                        "\nType /model to choose one, or keep working for free with /scan, "
+                        "/findings and /leads.",
+                        style=theme.MUTED,
+                    ),
+                )
+            )
+            return
+        session = self.session
+        if session is None:
+            self.problem("No region is set. Type /region eu-west-1, or another region.")
+            return
+
+        def job() -> Any:
+            if self.agent is None:
+                self.agent = self.create_agent(session)
+            return self.agent.ask(question)
+
+        def done(answer: Any) -> None:
+            if answer.text:
+                safe = terminal_text(answer.text, multiline=True)
+                self.show(Markdown(safe, open_links=False))
+                checks = views.checks_view(check_citations(answer.text, session), session.gaps())
+                if checks is not None:
+                    self.show(checks)
+            if answer.stopped is not None:
+                self.problem(answer.stopped)
+            turns = views.count(answer.turns, "model turn")
+            self.show(Text(f"{turns}   {answer.tokens:,} tokens", style=theme.MUTED))
+            self.scans = self.scans or list(session.scans.values())
+            self.refresh_status()
+
+        self.work_on("Thinking", job, done)
+
+    def create_agent(self, session: AgentSession) -> Any:
+        from awsherlock.agent import loop
+
+        region = None
+        if self.provider == "bedrock":
+            region = (self.regions or [boto3.Session(profile_name=self.profile).region_name])[0]
+            if not region:
+                raise AgentError("Amazon Bedrock needs a region. Type /region eu-west-1.")
+        client = loop.create_client(profile=self.profile, region=region)
+        return loop.AgentLoop(
+            session,
+            client,
+            model=self.model or loop.default_model(region),
+            on_tool=lambda name, arguments: self.step(tool_activity(name, arguments)),
+        )
+
+
+def run_screen(profile: str | None = None) -> None:
+    HarnessApp(profile=profile).run()

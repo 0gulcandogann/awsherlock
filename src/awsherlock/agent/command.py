@@ -47,7 +47,8 @@ def _show_setup_error(error: Exception) -> None:
     message(f"Error: {text}", style=RED, err=True)
 
 
-def _show_tool(name: str, arguments: dict) -> None:
+def tool_activity(name: str, arguments: dict) -> str:
+    """Describe a tool call in a few safe words."""
     if name == "run_scan":
         parts = [arguments.get("services"), arguments.get("regions")]
         services, regions = (
@@ -56,7 +57,11 @@ def _show_tool(name: str, arguments: dict) -> None:
         text = f"Scanning {services}" + (f" in {regions}" if regions else "")
     else:
         text = _ACTIVITY.get(name, "Working")
-    message(f"  {terminal_text(text)} ...", style=CYAN, err=True)
+    return terminal_text(text)
+
+
+def _show_tool(name: str, arguments: dict) -> None:
+    message(f"  {tool_activity(name, arguments)} ...", style=CYAN, err=True)
 
 
 def _print_answer(text: str) -> None:

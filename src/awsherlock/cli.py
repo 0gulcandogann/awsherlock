@@ -5,6 +5,7 @@ from pathlib import Path
 from contextlib import nullcontext
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -571,6 +572,16 @@ def request_options(
     return options
 
 
+def opens_screen() -> bool:
+    """Open the harness only for a person at a terminal, never inside a script or pipe."""
+    return (
+        sys.stdin is not None
+        and sys.stdin.isatty()
+        and sys.stdout.isatty()
+        and os.environ.get("TERM") != "dumb"
+    )
+
+
 def show_version(value: bool) -> None:
     """Print the version before processing commands."""
     if value:
@@ -738,6 +749,11 @@ def main(
         update_installation()
         raise typer.Exit()
     if ctx.invoked_subcommand is None:
+        if opens_screen():
+            from awsherlock.screen.app import run_screen
+
+            run_screen()
+            raise typer.Exit()
         message(terminal_banner(), style=ORANGE)
         typer.echo(ctx.get_help())
 
