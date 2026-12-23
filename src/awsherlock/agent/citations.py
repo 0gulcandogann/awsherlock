@@ -21,6 +21,7 @@ def check_citations(answer: str, session: AgentSession) -> Citations:
     cited = {match.upper() for match in _CHECK_ID.findall(answer)}
     patterns = {pattern for pattern in _PATTERNS if pattern in upper}
     reported = {finding.id for scan in session.scans.values() for finding in scan.report.findings}
+    reported |= session.workflow_checks
     if patterns:
         reported |= {
             lead["pattern_id"]

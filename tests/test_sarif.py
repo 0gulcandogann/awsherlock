@@ -21,7 +21,7 @@ def test_sarif_findings_rules_and_full_coverage(snapshot):
     assert len(document["runs"]) == 1
     run = document["runs"][0]
     assert run["tool"]["driver"]["name"] == "AWSherlock"
-    assert len(run["tool"]["driver"]["rules"]) == 42
+    assert len(run["tool"]["driver"]["rules"]) == 48
     assert run["properties"]["coverage"] == report.coverage
     assert run["properties"]["incomplete"] is True
     assert len(run["results"]) == len(report.findings)

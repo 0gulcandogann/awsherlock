@@ -8,7 +8,7 @@ adds no dependencies or AWS API calls.
 
 1. `aws/session.py` verifies the caller/expected account and creates `ScanContext`.
    Collectors receive that context and use its cached SDK clients.
-2. `registry.py` describes 11 services, seven default selections, 42 checks and
+2. `registry.py` describes 13 services, seven default selections, 48 checks and
    normalized fact allowlists. Collectors retain valid facts alongside sanitized
    `CollectionIssue` failures. No secret-value retrieval occurs.
 3. `snapshot.py` saves normalized Resources and positive Relationships as schema
@@ -56,6 +56,18 @@ and `hero.py` hold the look. It reuses `agent/session.py`, so scans, limits and 
 checks match `awsherlock agent`. AWS text is always passed as literal text, never markup.
 Textual is imported only here. See the
 [design](superpowers/specs/2026-12-23-harness-screen-design.md).
+
+## Pipelines
+
+CodeBuild and CodePipeline are ordinary registered services. `BatchGetProjects` returns
+plaintext variable values and webhook secrets, so `collectors/codebuild.py` turns the
+response into facts immediately and keeps names only.
+
+`workflows/` reads GitHub Actions files from one local folder: `reader.py` parses bounded,
+untrusted YAML, `rules.py` holds the five AWSH-GHA checks, and `links.py` joins a job to a
+role in an existing scan by exact ARN. Workflow findings are not `Finding` objects, because
+a file has no AWS account, and they are never saved in snapshots. See the
+[design](superpowers/specs/2026-12-23-cicd-design.md).
 
 ## Evidence boundaries
 

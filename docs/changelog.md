@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New `awsherlock cicd` command and `/cicd` page: five checks for GitHub Actions workflow
+  files, read locally without a GitHub token. With an AWS profile it also shows what each
+  workflow's role can do.
+- New opt-in services `codebuild` (four checks) and `codepipeline` (two checks), and the Lead
+  `PIPELINE-ENTRY-BROAD-ROLE` for builds a pull request can start with a broad role.
+- CodeBuild returns plaintext variable values. AWSherlock keeps only names; a test plants a
+  value and checks every output for it.
+- `agent` and `mcp` accept `--workflows FOLDER`.
+- New dependency: PyYAML 6.
 - Typing `awsherlock` alone in a terminal now opens an interactive screen with slash
   commands, numbered findings and leads, saved snapshots, HTML reports and optional
   questions. Scans and reading need no model. In scripts and pipes the help text is

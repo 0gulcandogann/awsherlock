@@ -21,6 +21,7 @@ from awsherlock.screen import theme, views
 from awsherlock.screen.app import HarnessApp, Prompt
 from awsherlock.screen.hero import hero
 from awsherlock.snapshot import Snapshot, read_snapshot
+from test_workflows import ENTRY, ROLE, steps, write
 
 DEMO = Path(__file__).resolve().parents[1] / "examples/demo-investigation-snapshot.json"
 # Windows event loops connect a local socket pair when created; conftest blocks that in tests.
@@ -192,6 +193,35 @@ async def test_filters_leads_and_coverage(screen):
     assert "Anonymous reachability is not proven." in page and "Observed" in page
     await screen.enter("/coverage")
     assert "partial" in screen.page()
+
+
+@screen()
+async def test_cicd_reads_files_then_joins_scanned_roles(screen, tmp_path, aws):
+    repository = tmp_path / "repo"
+    write(repository, ENTRY.replace("ROLE", ROLE), "deploy.yml")
+    await screen.enter("/cicd")
+    assert "No .github/workflows folder here." in screen.page()
+    await screen.enter(f"/cicd {repository}")
+    page = " ".join(screen.page().split())
+    assert "deploy.yml:8" in page and "not in an AWS scan yet" in page and aws.scans == []
+    assert "/scan iam,codebuild,codepipeline" in page
+    await screen.enter("/scan iam")
+    await screen.enter(f"/cicd {repository}")
+    assert "which has AdministratorAccess" in " ".join(screen.page().split())
+    await screen.enter("1")
+    assert "This job enters AWS role example-webhook-role" in " ".join(screen.page().split())
+    assert screen.app.session.workflow_root == repository.resolve()
+
+
+@screen()
+async def test_long_workflow_lists_continue(screen, tmp_path):
+    lines = [f"- uses: some/action{number}@v1" for number in range(25)]
+    write(tmp_path, steps("push", *lines))
+    await screen.enter("/cicd")
+    assert "5 more" in screen.page()
+    await screen.enter("/more")
+    await screen.enter("25")
+    assert "some/action24" in screen.page()
 
 
 @screen()

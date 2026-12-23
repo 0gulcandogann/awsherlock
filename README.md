@@ -9,11 +9,11 @@ views, Architecture and Review paths.
 [![Release v0.6.0](https://img.shields.io/badge/release-v0.6.0-FF9900?style=flat-square)](https://github.com/0gulcandogann/awsherlock/releases/tag/v0.6.0)
 [![PyPI v0.6.0](https://img.shields.io/badge/PyPI-v0.6.0-FF9900?style=flat-square)](https://pypi.org/project/awsherlock/0.6.0/)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
-[![42 security checks](https://img.shields.io/badge/security_checks-42-7C3AED?style=flat-square)](#checks)
-[![11 supported AWS services](https://img.shields.io/badge/AWS_services-11_supported-FF9900?style=flat-square)](#checks)
+[![53 security checks](https://img.shields.io/badge/security_checks-53-7C3AED?style=flat-square)](#checks)
+[![13 supported AWS services](https://img.shields.io/badge/AWS_services-13_supported-FF9900?style=flat-square)](#checks)
 [![License MIT](https://img.shields.io/badge/license-MIT-64748B?style=flat-square)](https://github.com/0gulcandogann/awsherlock/blob/main/LICENSE)
 
-AWSherlock is a command-line scanner for AWS security configuration. It has 42 registered checks across 11 supported services: 29 default configuration checks across seven services, six opt-in IAM identity governance checks, three opt-in RDS checks, one opt-in GuardDuty check, one opt-in DynamoDB check and two opt-in Amazon Bedrock checks. Reports appear in your terminal, as JSON, or as a standalone investigation-oriented HTML file. Snapshot schema v2 records positive workload relationships, and five conservative Lead patterns connect exact supporting findings and relationships without claiming effective access or an attack path.
+AWSherlock is a command-line scanner for AWS security configuration. It has 48 registered checks across 13 supported services, plus five checks for GitHub Actions workflow files: 29 default configuration checks across seven services, six opt-in IAM identity governance checks, three opt-in RDS checks, one opt-in GuardDuty check, one opt-in DynamoDB check, two opt-in Amazon Bedrock checks, four opt-in CodeBuild checks and two opt-in CodePipeline checks. Reports appear in your terminal, as JSON, or as a standalone investigation-oriented HTML file. Snapshot schema v2 records positive workload relationships, and six conservative Lead patterns connect exact supporting findings and relationships without claiming effective access or an attack path.
 
 Since version 0.5.1, evidence-aware contextual investigations cover those same
 five patterns: separate observed, inferred and unknown conditions, explained
@@ -37,7 +37,7 @@ has not yet been validated against a live AWS account.
 awsherlock scan --profile production
 ```
 
-[Installation](#installation) · [First scan](#first-scan) · [All CLI options](#command-reference) · [Interactive screen](#the-interactive-screen) · [Ask the agent](#ask-the-agent) · [Reports](#reports) · [Checks and permissions](#checks-and-permissions) · [Troubleshooting](#troubleshooting)
+[Installation](#installation) · [First scan](#first-scan) · [All CLI options](#command-reference) · [Interactive screen](#the-interactive-screen) · [Pipelines](#check-your-pipelines) · [Ask the agent](#ask-the-agent) · [Reports](#reports) · [Checks and permissions](#checks-and-permissions) · [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -421,7 +421,7 @@ awsherlock snapshot --help
 | `--version` | Off | Print the installed version and exit without AWS calls. |
 | `--update` | Off | Update the installation from GitHub main; requires network access. See [updates](#update-or-remove). |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
-| `--list-checks` | Off | List all 42 registered check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check and two Bedrock checks are opt-in. |
+| `--list-checks` | Off | List all 48 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks and two CodePipeline checks are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
 | `--describe-check ID` | Not selected | Explain a supported check, required fact, remediation and scope; IDs are case-insensitive. Example: `AWSH-CT-001`. No AWS calls. |
 | `--color MODE` | `auto` | `auto`, `always` or `never`; honors `NO_COLOR`. Place before eager `--help`/`--version` to style them. |
@@ -691,7 +691,7 @@ option name in full.
 | `--role ARN` | No assumed role | Assume an IAM role for a single-account scan, or for organization discovery/source authentication. |
 | `--role-session-name NAME` | `AWSherlock` | Name the assumed-role session; requires `--role` in a single-account scan. In organization mode, applies to member-account roles. |
 | `--external-id ID` | Not supplied | External ID for the assumed role; requires `--role` in a single-account scan. In organization mode, applies to member-account roles. |
-| `--services LIST` | Seven default services | Comma-separated supported service names; RDS, GuardDuty, DynamoDB and Bedrock are opt-in. Offline selection must exist in the snapshot. |
+| `--services LIST` | Seven default services | Comma-separated supported service names; RDS, GuardDuty, DynamoDB, Bedrock, CodeBuild and CodePipeline are opt-in. Offline selection must exist in the snapshot. |
 | `--checks LIST` | All checks | Evaluate comma-separated registered IDs, such as `AWSH-S3-001,AWSH-S3-003`. Collection is unchanged; IDs must belong to the selected services/snapshot. Excluded checks remain visible in coverage. |
 | `--accounts LIST` | All discovered accounts | Organization-only: scan comma-separated 12-digit IDs. Discovery still lists all accounts; excluded and undiscovered requested accounts are `NOT_SCANNED`. |
 | `--ous LIST` | No OU restriction | Organization-only: comma-separated OU IDs and all descendants; intersects `--accounts`. Requires paginated `organizations:ListChildren`. Failed membership discovery prevents role assumption for uncertain accounts. |
@@ -768,7 +768,7 @@ it is different from scan's `--output FORMAT`.
 | --- | --- | --- |
 | `--help` | Off | Show snapshot help without contacting AWS. |
 | `--output PATH` | Required | Write a new normalized JSON snapshot file; existing files are not overwritten. |
-| `--services LIST` | Seven default services | Select supported services using a comma-separated list; RDS, GuardDuty, DynamoDB and Bedrock are opt-in. |
+| `--services LIST` | Seven default services | Select supported services using a comma-separated list; RDS, GuardDuty, DynamoDB, Bedrock, CodeBuild and CodePipeline are opt-in. |
 | `--profile NAME` | SDK credential chain | Authenticate with a named AWS profile. |
 | `--role ARN` | No assumed role | Assume this IAM role before collecting facts. |
 | `--role-session-name NAME` | `AWSherlock` | Set the role session name; requires `--role`. |
@@ -835,6 +835,7 @@ awsherlock
 | `/leads` | List related findings worth reviewing together |
 | A number | Open that item from the last list |
 | `/coverage` | See what could not be checked |
+| `/cicd`, or `/cicd path/to/repo` | Check GitHub Actions files |
 | `/report`, or `/report name.html` | Save the HTML report. Existing files are never replaced. |
 | `/open facts.json` | Read a saved snapshot, without AWS |
 | `/profile`, `/profile production` | List or change AWS profiles |
@@ -851,6 +852,38 @@ with `/model`. No model is called before that, and your provider bills each ques
 
 The screen opens only in a terminal. In scripts and pipes, `awsherlock` alone still prints
 help, and every other command works as before.
+
+## Check your pipelines
+
+A delivery pipeline is a way into an AWS account that needs no AWS password. `cicd` shows
+who can start your pipelines and which AWS roles they enter.
+
+```bash
+awsherlock cicd .                                             # workflow files only
+awsherlock cicd . --profile production --regions eu-west-1    # and the roles behind them
+awsherlock cicd . --fail-on high                              # exit 3 in a pull request check
+```
+
+The first form reads `.github/workflows` in a local folder. It needs no AWS account, GitHub
+token or network. With `--profile` or `--regions` it also scans IAM, CodeBuild and
+CodePipeline and says what each role can do.
+
+| Check | Finding | Severity |
+| --- | --- | --- |
+| AWSH-GHA-001 | Workflow signs in to AWS with long-lived access keys | HIGH |
+| AWSH-GHA-002 | Workflow runs a pull request's code with its own secrets | HIGH |
+| AWSH-GHA-003 | Text from outside, such as a title or branch name, goes straight into a script | HIGH, or MEDIUM when the trigger does not give outsiders the workflow's secrets |
+| AWSH-GHA-004 | Third-party action is not pinned to a commit | MEDIUM |
+| AWSH-GHA-005 | Workflow token has `write-all` permission | MEDIUM |
+
+- **What stays unknown:** branch protection, environment approvals, repository visibility
+  and job conditions. They are not evaluated, so a finding is a reason to look.
+- A role is linked only when the workflow names its exact ARN. An ARN kept in a GitHub
+  secret or variable is reported as unknown.
+- **Options:** `--output json`, `--fail-on high` or `medium`, `--expect-account`, `--color`.
+- **Exit codes:** `0` done, `1` a file or AWS read failed, `3` `--fail-on` matched.
+- **With the agent:** add `--workflows .` to `awsherlock agent` or `awsherlock mcp`. The model
+  can then read workflow findings from that folder only.
 
 ## Ask the agent
 
@@ -1092,12 +1125,15 @@ Snapshots reflect the time of collection. They contain account IDs, resource nam
 | GuardDuty (opt-in) | 1 | Regional detector enabled status |
 | DynamoDB (opt-in) | 1 | Table point-in-time recovery status |
 | Bedrock (opt-in) | 2 | Agents Classic DRAFT Guardrail association; Bedrock Runtime model invocation logging configuration |
+| CodeBuild (opt-in) | 4 | Pull request triggers, secret-like plaintext variable names, public results, broad build role |
+| CodePipeline (opt-in) | 2 | Older GitHub OAuth source, broad pipeline role |
+| GitHub Actions files | 5 | [Local workflow files](#check-your-pipelines), no AWS access needed |
 
 [Checks and permissions](#checks-and-permissions) lists the check IDs, finding triggers, required AWS actions, and service-specific limits.
 
 AWSherlock evaluates configuration indicators. It does not prove effective access or simulate policy conditions, explicit denies, permissions boundaries, or SCPs. Investigation Leads correlate exact normalized evidence but do not prove exploitability or an attack path. Unknown Lambda runtimes and container-image runtimes leave runtime coverage incomplete. OU analysis, automatic remediation, and compliance certification are not included.
 
-The scanner does not retrieve secret values, Lambda code or environment values, EC2 user data, or KMS key material. Validation includes mocked AWS APIs, local browser checks, and LocalStack integration scenarios; live AWS-account validation is not claimed.
+CodeBuild's API returns plaintext environment variables with their values. AWSherlock keeps only the names and discards the values at once. Apart from that, the scanner does not retrieve secret values, Lambda code or environment values, EC2 user data, or KMS key material. Validation includes mocked AWS APIs, local browser checks, and LocalStack integration scenarios; live AWS-account validation is not claimed.
 
 ## Checks and permissions
 
@@ -1478,6 +1514,26 @@ inputs/outputs, bucket names, prefixes or log-group names. Logging content can
 contain request/response data, so enable and govern it according to applicable
 security, privacy and retention requirements. Bedrock is not part of the
 seven-service default scan.
+
+### CodeBuild and CodePipeline (opt-in)
+
+Run `awsherlock scan --services iam,codebuild,codepipeline --region eu-west-1`.
+
+| Check | Finding | Severity |
+| --- | --- | --- |
+| AWSH-CB-001 | Pull requests start a build with no contributor filter and no comment approval | HIGH |
+| AWSH-CB-002 | Plaintext environment variable whose name looks like a secret | HIGH |
+| AWSH-CB-003 | Build results, logs and artifacts are public | MEDIUM |
+| AWSH-CB-004 | Build role has AdministratorAccess or PowerUserAccess | HIGH |
+| AWSH-CP-001 | Source uses the older GitHub OAuth connection | MEDIUM |
+| AWSH-CP-002 | Pipeline role has AdministratorAccess or PowerUserAccess | HIGH |
+
+Required reads are `codebuild:ListProjects`, `codebuild:BatchGetProjects`,
+`codepipeline:ListPipelines`, `codepipeline:GetPipeline` and
+`iam:ListAttachedRolePolicies`. A contributor filter counts only when every account ID is
+anchored, as in `^(123|456)$`; an unanchored ID also matches longer IDs. The Lead
+`PIPELINE-ENTRY-BROAD-ROLE` joins AWSH-CB-001 and AWSH-CB-004 on the same project. Only
+attached AWS-managed policies are read; inline and custom policies need the IAM scan.
 
 ### Check IDs for the remaining services
 

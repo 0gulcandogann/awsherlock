@@ -1748,6 +1748,62 @@ def guide(
     typer.echo(terminal_text(command))
 
 
+@app.command("cicd")
+def cicd_command(
+    folder: Annotated[
+        Path, typer.Argument(help="Repository folder that contains .github/workflows.")
+    ] = Path("."),
+    profile: Annotated[
+        str | None,
+        typer.Option("--profile", help="Also scan AWS pipelines and roles with this profile."),
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option("--regions", help="Also scan AWS in these comma-separated regions."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
+    ] = None,
+    output: Annotated[str, typer.Option("--output", help="console (default) or json.")] = "console",
+    fail_on: Annotated[
+        str | None,
+        typer.Option("--fail-on", help="Exit 3 for findings at or above: high or medium."),
+    ] = None,
+    color: Annotated[
+        str | None,
+        typer.Option(
+            "--color",
+            callback=color_option,
+            is_eager=True,
+            help="Terminal colors: auto, always or never.",
+        ),
+    ] = None,
+) -> None:
+    """Find who can start your pipelines and which AWS roles they enter. Files stay local."""
+    if output not in {"console", "json"}:
+        raise typer.BadParameter("Use console or json.", param_hint="--output")
+    if fail_on not in {None, "high", "medium"}:
+        raise typer.BadParameter("Use high or medium.", param_hint="--fail-on")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.workflows.command import run_cicd
+
+    raise typer.Exit(
+        code=run_cicd(
+            folder,
+            profile=profile,
+            regions=selected_regions,
+            expect_account=expect_account,
+            output=output,
+            fail_on=fail_on,
+        )
+    )
+
+
 @app.command("agent")
 def agent_command(
     question: Annotated[
@@ -1771,6 +1827,10 @@ def agent_command(
     expect_account: Annotated[
         str | None,
         typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
+    ] = None,
+    workflows: Annotated[
+        Path | None,
+        typer.Option("--workflows", help="Repository folder whose workflow files may be read."),
     ] = None,
     provider: Annotated[
         str,
@@ -1825,6 +1885,7 @@ def agent_command(
             regions=selected_regions,
             snapshot_path=snapshot_path,
             expect_account=expect_account,
+            workflows=workflows,
             provider=provider,
             model=model,
             model_profile=model_profile,
@@ -1854,6 +1915,10 @@ def mcp_command(
         str | None,
         typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
     ] = None,
+    workflows: Annotated[
+        Path | None,
+        typer.Option("--workflows", help="Repository folder whose workflow files may be read."),
+    ] = None,
 ) -> None:
     """Serve read-only scan tools to Kiro, Codex and other MCP clients; they start this."""
     if snapshot_path is not None and regions is not None:
@@ -1871,6 +1936,7 @@ def mcp_command(
             regions=selected_regions,
             snapshot_path=snapshot_path,
             expect_account=expect_account,
+            workflows=workflows,
         )
     )
 

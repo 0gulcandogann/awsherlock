@@ -1,6 +1,6 @@
 # AWSherlock CI/CD scanning (v0.9) design
 
-Status: waiting for the maintainer's approval. No code exists yet.
+Status: approved by the maintainer on 2026-12-23 and implemented.
 
 ## Why
 
@@ -44,7 +44,7 @@ PIPELINES
 | --- | --- | --- |
 | AWSH-GHA-001 | Workflow signs in to AWS with long-lived access keys instead of a role | HIGH |
 | AWSH-GHA-002 | `pull_request_target` or `workflow_run` checks out the pull request's code | HIGH |
-| AWSH-GHA-003 | Text an outsider controls, such as a pull request title, goes straight into a script | HIGH |
+| AWSH-GHA-003 | Text an outsider controls, such as a pull request title, goes straight into a script | HIGH, or MEDIUM without a privileged trigger |
 | AWSH-GHA-004 | Third-party action is not pinned to a full commit SHA | MEDIUM |
 | AWSH-GHA-005 | Workflow token has `write-all` permission | MEDIUM |
 | AWSH-CB-001 | Pull requests start a build with no contributor filter and no comment approval | HIGH |

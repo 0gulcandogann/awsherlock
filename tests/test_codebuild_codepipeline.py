@@ -2,6 +2,7 @@
 
 import json
 import logging
+from types import SimpleNamespace
 
 import pytest
 from botocore.exceptions import ClientError
@@ -143,9 +144,8 @@ class Client:
 
 
 def context(client):
-    scan = ScanContext(ACCOUNT, "arn", "aws", None, REGION, session=None)
-    object.__setattr__(scan, "client", lambda service, **options: client)
-    return scan
+    session = SimpleNamespace(client=lambda service, **options: client)
+    return ScanContext(ACCOUNT, "arn", "aws", None, REGION, session=session)
 
 
 def scan(client, services=("codebuild", "codepipeline")):

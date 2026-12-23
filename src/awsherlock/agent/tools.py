@@ -61,7 +61,7 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
 
         Args:
             services: Any of iam, s3, ec2, lambda, secretsmanager, cloudtrail, kms, rds,
-                guardduty, dynamodb, bedrock.
+                guardduty, dynamodb, bedrock, codebuild, codepipeline.
             regions: Allowed regions to scan. Omit to scan every allowed region.
             refresh: Scan again even if this scope was scanned before. Use it when the
                 configuration may have changed, for example after a fix.
@@ -185,6 +185,19 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         session.explained.add(details["Check"])
         return _json(details)
 
+    def scan_workflows(offset: int = 0) -> str:
+        """Check the repository's GitHub Actions files: who can start them, which AWS role they
+        enter. Scan iam first to learn what the roles can do. Branch protection, approvals and
+        repository visibility are unknown.
+
+        Args:
+            offset: Start position; use next_offset from the previous page.
+        """
+        from awsherlock.workflows.links import report_to_dict
+
+        document = report_to_dict(session.workflows(), session.scans.values())
+        return _json({**document, **_page(document["findings"], offset, "findings")})
+
     tools = [
         list_findings,
         get_finding,
@@ -193,4 +206,6 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         get_coverage,
         describe_check,
     ]
+    if session.workflow_root is not None:
+        tools.append(scan_workflows)
     return [run_scan, *tools] if session.can_scan else tools

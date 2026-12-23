@@ -30,3 +30,17 @@ awsherlock scan examples/demo-investigation-snapshot.json --output html --report
 
 `demo-investigation-report.html` is the generated example. Rebuild the snapshot
 with `python scripts/build_investigation_demo.py examples/demo-investigation-snapshot.json`.
+
+## Pipeline demo
+
+`insecure-pipeline/` is a repository folder with one deliberately insecure GitHub Actions
+file. GitHub does not run it, because only the top-level `.github/workflows` folder counts.
+Its role is in `demo-investigation-snapshot.json`, so the screen can join the two:
+
+```text
+awsherlock
+/open examples/demo-investigation-snapshot.json
+/cicd examples/insecure-pipeline
+```
+
+`awsherlock cicd examples/insecure-pipeline` reads the file alone.

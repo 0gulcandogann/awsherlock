@@ -38,8 +38,12 @@ from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import theme, views
 from awsherlock.screen.hero import hero
 from awsherlock.snapshot import SnapshotError
+from awsherlock.workflows.links import link_roles
+from awsherlock.workflows.models import WorkflowReport
+from awsherlock.workflows.reader import WorkflowError
+from awsherlock.workflows.rules import scan_repository
 
-_FAILURES = (AgentError, SessionError, SnapshotError, BotoCoreError, OSError)
+_FAILURES = (AgentError, SessionError, SnapshotError, WorkflowError, BotoCoreError, OSError)
 _NEEDS_VALUE = {"/open", "/region"}
 _INSTALL = 'pipx install --force "awsherlock[agent]"'
 
@@ -80,7 +84,9 @@ class HarnessApp(App[None]):
         self.regions: list[str] = []
         self.session: AgentSession | None = None
         self.scans: list[Scan] = []
-        self.items: list[views.FindingItem] | list[views.LeadItem] = []
+        self.items: list[views.FindingItem | views.LeadItem | views.WorkflowItem] = []
+        self.workflows: WorkflowReport | None = None
+        self.workflow_root: Path | None = None
         self.shown = 0
         self.provider: str | None = None
         self.model: str | None = None
@@ -96,6 +102,7 @@ class HarnessApp(App[None]):
             "/more": self.command_more,
             "/leads": self.command_leads,
             "/coverage": self.command_coverage,
+            "/cicd": self.command_cicd,
             "/report": self.command_report,
             "/open": self.command_open,
             "/profile": self.command_profile,
@@ -410,6 +417,7 @@ class HarnessApp(App[None]):
                 f"{stage}   {completed} of {total}"
             )
             self.scans = list(session.scans.values())
+            session.workflow_root = self.workflow_root
         self.refresh_status()
 
     def need_scans(self) -> bool:
@@ -468,7 +476,11 @@ class HarnessApp(App[None]):
         elif self.shown >= len(self.items):
             self.problem("That was the end of the list.")
         else:
-            self.show(views.findings_view(self.items, "Findings, continued", start=self.shown))
+            if isinstance(self.items[0], views.WorkflowItem):
+                body = views.workflows_view(self.workflows, self.items, start=self.shown)
+            else:
+                body = views.findings_view(self.items, "Findings, continued", start=self.shown)
+            self.show(body)
             self.shown += views.PAGE
 
     def command_leads(self, value: str) -> None:
@@ -486,6 +498,9 @@ class HarnessApp(App[None]):
         if isinstance(item, views.FindingItem):
             self.show(views.finding_view(item))
             return
+        if isinstance(item, views.WorkflowItem):
+            self.show(views.workflow_view(item))
+            return
         result = build_investigations(item.scan.snapshot, report=item.scan.report)
         lead_id = item.lead["lead_id"]
         match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
@@ -494,6 +509,19 @@ class HarnessApp(App[None]):
     def command_coverage(self, value: str) -> None:
         if self.need_scans():
             self.show(views.coverage_view(self.scans))
+
+    def command_cicd(self, value: str) -> None:
+        """Read workflow files only. AWS roles come from scans already on the page."""
+        folder = Path(value.strip("\"'") or ".").expanduser()
+        self.workflows = scan_repository(folder)
+        links = tuple(link_roles(self.workflows, self.scans))
+        self.items = [views.WorkflowItem(item, links) for item in self.workflows.findings]
+        self.shown = views.PAGE
+        if self.workflow_root != folder.resolve():
+            self.workflow_root, self.agent = folder.resolve(), None
+            if self.session is not None:
+                self.session.workflow_root = self.workflow_root
+        self.show(views.workflows_view(self.workflows, self.items))
 
     def command_report(self, value: str) -> None:
         if not self.need_scans():

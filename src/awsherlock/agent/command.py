@@ -26,6 +26,7 @@ _ACTIVITY = {
     "get_investigation": "Reading a lead's evidence",
     "get_coverage": "Checking coverage",
     "describe_check": "Looking up a check",
+    "scan_workflows": "Reading workflow files",
 }
 
 
@@ -129,13 +130,14 @@ def open_session(
     snapshot_path: Path | None,
     expect_account: str | None,
     max_scans: int | None = 3,
+    workflows: Path | None = None,
 ) -> AgentSession:
     """Choose the allowed scope without contacting AWS; sign-in waits for the first scan."""
     if snapshot_path is not None:
         snapshot = read_snapshot(snapshot_path)
         if expect_account is not None:
             verify_account_id(snapshot.metadata.account_id, expect_account)
-        return AgentSession(snapshot=snapshot)
+        return AgentSession(snapshot=snapshot, workflow_root=workflows)
     selected = list(regions or [])
     if not selected:
         configured = boto3.Session(profile_name=profile).region_name
@@ -146,7 +148,9 @@ def open_session(
     def connect() -> ScanContext:
         return create_scan_context(profile, region=selected[0], expect_account=expect_account)
 
-    return AgentSession(connect=connect, regions=selected, max_scans=max_scans)
+    return AgentSession(
+        connect=connect, regions=selected, max_scans=max_scans, workflow_root=workflows
+    )
 
 
 def _model_region(session: AgentSession, profile: str | None) -> str:
@@ -165,6 +169,7 @@ def run_agent(
     regions: Sequence[str] | None = None,
     snapshot_path: Path | None = None,
     expect_account: str | None = None,
+    workflows: Path | None = None,
     provider: str = "bedrock",
     model: str | None = None,
     model_profile: str | None = None,
@@ -182,6 +187,7 @@ def run_agent(
             regions=regions,
             snapshot_path=snapshot_path,
             expect_account=expect_account,
+            workflows=workflows,
         )
         bedrock_profile = model_profile or profile
         if provider == "anthropic":
@@ -222,6 +228,7 @@ def run_server(
     regions: Sequence[str] | None = None,
     snapshot_path: Path | None = None,
     expect_account: str | None = None,
+    workflows: Path | None = None,
 ) -> int:
     """Serve the tools over stdio until the client disconnects."""
     if _missing_extra("mcp", "mcp"):
@@ -235,6 +242,7 @@ def run_server(
             regions=regions,
             snapshot_path=snapshot_path,
             expect_account=expect_account,
+            workflows=workflows,
             max_scans=None,
         )
         server.serve(session)

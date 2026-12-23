@@ -183,6 +183,7 @@ class AgentLoop:
             "allowed_regions": list(self.session.regions),
             "can_scan": self.session.can_scan,
             "existing_scans": scan_summaries(self.session),
+            "can_read_workflows": self.session.workflow_root is not None,
         }
         return {
             "role": "user",

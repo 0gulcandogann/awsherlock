@@ -1,0 +1,16 @@
+# Deliberately insecure example for awsherlock cicd. Do not copy it. GitHub never runs it here.
+name: Deploy
+on: pull_request_target
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::000000000000:role/example-webhook-role
+          aws-region: eu-central-1
+      - run: echo "Deploying ${{ github.event.pull_request.title }}"
+      - uses: someone/slack-notify@v2

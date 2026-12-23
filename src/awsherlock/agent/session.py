@@ -3,6 +3,7 @@
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
@@ -36,12 +37,16 @@ class AgentSession:
         snapshot: Snapshot | None = None,
         max_scans: int | None = 3,
         progress: Callable[[str, int, int], None] | None = None,
+        workflow_root: Path | None = None,
     ) -> None:
         self._connect = connect  # Called once, at the first scan.
         self._context: ScanContext | None = None
         self.regions = tuple(regions)
         self.max_scans = max_scans
         self.progress = progress
+        self.workflow_root = workflow_root  # The only folder the workflow tool may read.
+        self.workflow_checks: set[str] = set()
+        self._workflow_gaps: list[str] = []
         self.scans: dict[str, Scan] = {}
         self.explained: set[str] = set()
         self._by_scope: dict[tuple[str, tuple[str, ...]], Scan] = {}
@@ -57,6 +62,7 @@ class AgentSession:
     def begin_question(self) -> None:
         self._scan_calls = 0
         self._used = {}
+        self._workflow_gaps = []
 
     def _add(self, snapshot: Snapshot) -> Scan:
         scan = Scan(f"scan-{len(self.scans) + 1}", snapshot, evaluate_snapshot(snapshot))
@@ -129,6 +135,25 @@ class AgentSession:
         self._used[scan_id] = scan
         return scan
 
+    def workflows(self):
+        """Read the allowed folder again; files may have changed since the last question."""
+        from awsherlock.workflows.reader import WorkflowError
+        from awsherlock.workflows.rules import scan_repository
+
+        if self.workflow_root is None:
+            raise AgentError("No repository folder was given for this session.")
+        try:
+            report = scan_repository(self.workflow_root)
+        except WorkflowError as error:
+            raise AgentError(str(error)) from None
+        except OSError:
+            raise AgentError("The repository folder could not be read.") from None
+        self.workflow_checks = {finding.check.identifier for finding in report.findings}
+        self._workflow_gaps = [
+            f"workflow file {issue.path}: {issue.message}" for issue in report.issues
+        ]
+        return report
+
     def gaps(self) -> list[str]:
         """Describe incomplete coverage in the scans this question used."""
         counts: Counter[tuple[str, str, str]] = Counter()
@@ -142,7 +167,7 @@ class AgentSession:
         return [
             f"{service} ({region}): {explanation}" + (f" ({count} times)" if count > 1 else "")
             for (service, region, explanation), count in sorted(counts.items())
-        ]
+        ] + self._workflow_gaps
 
 
 def coverage_rows(scan: Scan) -> list[dict]:

@@ -11,6 +11,8 @@ How to work
 - Findings, severities and leads come only from the tools. Never state a finding a tool
   did not return, and never change a severity.
 - If the tools cannot answer the question, say so plainly and say what would.
+- For questions about pipelines or deployments, use scan_workflows when it is available and
+  scan codebuild and codepipeline together with iam.
 
 What the results mean
 - A finding shows a configuration, not a proven attack. Do not claim that something is

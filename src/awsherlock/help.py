@@ -43,6 +43,7 @@ class RootHelpGroup(TyperGroup):
                 "Explain recorded evidence and uncertainty offline.",
             ),
             ("awsherlock identities facts.json", "Inspect saved IAM identities offline."),
+            ("awsherlock cicd .", "Check GitHub Actions files; no AWS or GitHub access."),
             (
                 'awsherlock agent "What should I fix first?"',
                 "Ask an AI agent about your account.",
