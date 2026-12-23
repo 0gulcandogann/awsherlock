@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- The screen is redesigned after the way other terminal harnesses work. The bar at the top is
+  gone. It opens on the title with the prompt in the middle, and turns into a conversation with
+  the first command.
+- The particles now cover the whole terminal and flow in one smooth swirl, 24 frames a second.
+  With the first command the title crumbles away and the particles fade behind the answer. They
+  stay out of the way of text, speed up while something is being worked on and slow down while
+  you read.
+- The page follows a changed window size at once, and repairs itself when a terminal drops part
+  of the picture.
+- Scans and questions show what is happening: a spinner, the current step, finished steps, a
+  progress bar for scans and the time so far.
+- What you type sits on a raised block with a purple edge. The prompt shows the profile, region
+  and model below the text, and the command menu opens right above it.
+- From 124 columns on, a side column shows the account, model, findings, leads and what was
+  checked only partly.
+- `/clear` returns to the opening page.
+
 ## v0.11.0 — 2026-12-23
 
 - The screen uses the whole terminal. From about 135 columns on, the opening picture reaches

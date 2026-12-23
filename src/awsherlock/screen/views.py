@@ -3,10 +3,10 @@
 from collections import Counter
 from dataclasses import dataclass
 import json
+from typing import Protocol
 
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.padding import Padding
-from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
@@ -18,7 +18,7 @@ from awsherlock.load.rules import number as number_text, shown_trend, sparkline,
 from awsherlock.models import Finding, Severity
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
-from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ON_DARK, PURPLE
+from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ORANGE, PURPLE
 
 COMMANDS = (
     ("/scan", "Scan the account, read-only"),
@@ -40,9 +40,9 @@ COMMANDS = (
 )
 _ORDER = {severity: index for index, severity in enumerate(Severity)}
 _STYLES = {
-    Severity.CRITICAL: f"bold {ON_DARK} on {ALERT}",
-    Severity.HIGH: f"bold {ALERT}",
-    Severity.MEDIUM: f"bold {INK}",
+    Severity.CRITICAL: ALERT,
+    Severity.HIGH: ALERT,
+    Severity.MEDIUM: ORANGE,
     Severity.LOW: MUTED,
     Severity.INFO: MUTED,
 }
@@ -79,8 +79,117 @@ def safe(value: object) -> str:
 
 
 def section(title: str, *body: RenderableType) -> Group:
-    """A small label over a hairline, as on a printed reference sheet."""
-    return Group(Text(title.upper(), style=MUTED), Rule(style=HAIRLINE), *body)
+    return Group(Text(title, style=f"bold {INK}"), Text(), *body)
+
+
+def detail(kind: str, heading: str, *body: RenderableType) -> Group:
+    """One opened item: what it is, its name, then everything about it."""
+    return Group(Text(kind, style=MUTED), Text(heading, style=f"bold {INK}"), Text(), *body)
+
+
+def label(severity: Severity) -> Text:
+    """A colored dot and a word, so the color never carries the meaning alone."""
+    strong = severity in (Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM)
+    word = (severity.value.lower(), f"bold {INK}" if strong else MUTED)
+    return Text.assemble(("● ", _STYLES[severity]), word)
+
+
+_SPINNER = "⣾⣽⣻⢿⡿⣟⣯⣷"
+_BAR = 28
+
+
+class Working(Protocol):
+    work: str
+    now: str
+    steps: list[str]
+    progress: tuple[int, int] | None
+    turn: int
+    seconds: float
+
+
+def activity(job: Working) -> Text:
+    """Finished steps with a tick, then the current one with a spinner and the time so far."""
+    text = Text()
+    for step in job.steps[-6:]:
+        text.append("✓ ", style=PURPLE)
+        text.append(f"{step}\n", style=MUTED)
+    text.append(f"{_SPINNER[job.turn % len(_SPINNER)]} ", style=f"bold {PURPLE}")
+    text.append(job.work, style=f"bold {INK}")
+    text.append(f"  {job.now}" if job.now else "", style=INK)
+    text.append(f"  {job.seconds:.0f}s", style=MUTED)
+    if job.progress is not None:
+        done, total = job.progress
+        filled = round(_BAR * done / total) if total else 0
+        text.append("\n  " + "━" * filled, style=PURPLE)
+        text.append("━" * (_BAR - filled), style=HAIRLINE)
+        text.append(f"  {done} of {total}", style=MUTED)
+    return text
+
+
+def took(work: str, seconds: float) -> Text:
+    past = {"Scanning": "Scanned", "Thinking": "Thought", "Measuring": "Measured"}
+    return Text(f"✓ {past.get(work, 'Worked')} for {seconds:.0f}s", style=MUTED)
+
+
+def name() -> Text:
+    """The words for a terminal too narrow for the large ones."""
+    return Text.assemble(("aws", f"bold {ORANGE}"), ("herlock", f"bold {PURPLE}"))
+
+
+def keys(*, home: bool) -> Text:
+    """Short hints below the prompt: the key is bright, what it does is quiet."""
+    hints = (
+        (("/scan", "to begin"), ("/open", "a saved scan"), ("/help", "every command"))
+        if home
+        else (("/", "commands"), ("↑", "history"), ("ctrl+c", "leave"))
+    )
+    line = Text()
+    for key, meaning in hints:
+        line.append(key, style=f"bold {INK}")
+        line.append(f" {meaning}    ", style=MUTED)
+    return line
+
+
+def side(
+    scope: list[str], model: str, scans: list[Scan], items: list[FindingItem], leads: int
+) -> RenderableType:
+    """The column beside the conversation: where you are and what is known so far."""
+    parts: list[RenderableType] = []
+
+    def block(title: str, *lines: Text) -> None:
+        parts.extend((Text(title, style=MUTED), *lines, Text()))
+
+    block("Account", *(Text(part, style=INK, overflow="fold") for part in scope))
+    block("Model", Text(model.split(",")[0], style=INK))
+    if not scans:
+        block("Findings", Text("no scan yet", style=INK))
+        return Group(*parts)
+    counts = Counter(item.finding.severity for item in items)
+    shown = [
+        severity
+        for severity in Severity
+        if counts[severity] or severity in (Severity.HIGH, Severity.MEDIUM, Severity.LOW)
+    ]
+    block(
+        "Findings",
+        *(
+            Text.assemble(
+                ("● ", _STYLES[severity] if counts[severity] else HAIRLINE),
+                (f"{counts[severity]:<3}", f"bold {INK}" if counts[severity] else MUTED),
+                (severity.value.lower(), INK if counts[severity] else MUTED),
+            )
+            for severity in shown
+        ),
+    )
+    first = Text.assemble((f"{leads} ", f"bold {INK}"), ("to look at first", INK))
+    block("Leads", first if leads else Text("none", style=MUTED))
+    rows = [row for scan in scans for row in coverage_rows(scan)]
+    partial = sorted({row["service"] for row in rows if row["status"] != "COMPLETE"})
+    checked = len({row["service"] for row in rows}) - len(partial)
+    lines = [Text(count(checked, "service"), style=INK)]
+    lines += [Text(f"{safe(service)} only partly", style=ALERT) for service in partial]
+    block("Checked", *lines)
+    return Group(*parts)
 
 
 class Wide:
@@ -156,6 +265,7 @@ def tally(items: list[FindingItem]) -> Text:
     text = Text()
     for severity in Severity:
         if counts[severity] or severity in (Severity.HIGH, Severity.MEDIUM, Severity.LOW):
+            text.append("● ", style=_STYLES[severity] if counts[severity] else HAIRLINE)
             text.append(f"{counts[severity]}", style=f"bold {INK if counts[severity] else MUTED}")
             text.append(f" {severity.value.lower()}     ", style=MUTED)
     return text
@@ -181,7 +291,7 @@ def findings_view(items: list[FindingItem], title: str, *, start: int = 0) -> Re
         name, resource = safe(finding.title), safe(finding.resource_id)
         body = Text(name, style=INK)
         body.append(f"\n{resource}  {safe(finding.id)}", style=MUTED)
-        severity = Text(f" {finding.severity.value} ", style=_STYLES[finding.severity])
+        severity = label(finding.severity)
         table.add_row(str(number), severity, body)
         wide.add_row(
             str(number),
@@ -203,10 +313,9 @@ def findings_view(items: list[FindingItem], title: str, *, start: int = 0) -> Re
 def finding_view(item: FindingItem) -> RenderableType:
     finding = item.finding
     evidence = json.dumps(finding.evidence, indent=2, sort_keys=True, ensure_ascii=False)
-    return section(
+    return detail(
         "Finding",
-        Text(safe(finding.title), style=f"bold {INK}"),
-        Text(),
+        safe(finding.title),
         split(
             [
                 facts(
@@ -262,17 +371,16 @@ def leads_view(items: list[LeadItem]) -> RenderableType:
     wide = listing("Lead", "Resources", "Pattern")
     for number, item in enumerate(items, 1):
         priority = item.lead["priority"]
-        style = _STYLES[Severity.HIGH if priority == "HIGH" else Severity.MEDIUM]
         title, pattern = safe(item.lead["title"]), safe(item.lead["pattern_id"])
         body = Text(title, style=INK)
         body.append(f"\n{pattern}", style=MUTED)
-        label = Text(f" {priority} ", style=style)
-        table.add_row(str(number), label, body)
+        dot = label(Severity(priority))
+        table.add_row(str(number), dot, body)
         related = [*item.lead["subjects"], *item.lead["related_resources"]]
         names = ", ".join(dict.fromkeys(safe(entry["resource_id"]) for entry in related))
         wide.add_row(
             str(number),
-            label,
+            dot,
             Text(title, style=INK),
             Text(names, style=INK),
             "",
@@ -287,10 +395,9 @@ def lead_view(item: LeadItem, investigation: dict) -> RenderableType:
         return [entry["text"] for entry in investigation[name]]
 
     resources = ", ".join(entry["resource_id"] for entry in investigation["resources"])
-    return section(
+    return detail(
         "Lead",
-        Text(safe(investigation["title"]), style=f"bold {INK}"),
-        Text(),
+        safe(investigation["title"]),
         split(
             [
                 facts(
@@ -331,7 +438,7 @@ def workflows_view(
             style = f"bold {ALERT}" if is_lead(finding, [link]) else MUTED
             body.append(f"\n{safe(link.describe())}", style=style)
             seen.append(f"\n{safe(link.describe())}", style=style)
-        severity = Text(f" {finding.severity.value} ", style=_STYLES[finding.severity])
+        severity = label(finding.severity)
         table.add_row(str(number), severity, body)
         wide.add_row(
             str(number),
@@ -359,10 +466,9 @@ def workflows_view(
 def workflow_view(item: WorkflowItem) -> RenderableType:
     finding = item.finding
     reaches = [link.describe() for link in reached_roles(finding, item.links)]
-    return section(
+    return detail(
         "Pipeline finding",
-        Text(safe(finding.check.title), style=f"bold {INK}"),
-        Text(),
+        safe(finding.check.title),
         split(
             [
                 facts(
@@ -415,7 +521,7 @@ def load_view(
             also = f"\nAlso {severity}: {safe(title)}  {check}"
             body.append(also, style=f"bold {ALERT}")
             seen.append(also, style=f"bold {ALERT}")
-        severity = Text(f" {finding.severity.value} ", style=_STYLES[finding.severity])
+        severity = label(finding.severity)
         table.add_row(str(number), severity, body)
         chart = Text()
         if measured is not None:
@@ -456,10 +562,9 @@ def load_finding_view(item: LoadItem) -> RenderableType:
         if trend.used is not None:
             text += f", {trend.used:.0%} of the limit"
         table.add_row(trend.label, sparkline(trend.days), text)
-    return section(
+    return detail(
         "Load finding",
-        Text(finding.check.title, style=f"bold {INK}"),
-        Text(),
+        finding.check.title,
         split(
             [
                 facts(
@@ -527,21 +632,6 @@ def checks_view(citations: Citations, gaps: list[str]) -> Text | None:
     return lines if lines.plain else None
 
 
-def first_steps() -> Table:
-    table = Table.grid(padding=(0, 3, 0, 0))
-    table.add_column(style=f"bold {PURPLE}", no_wrap=True)
-    table.add_column(style=MUTED)
-    for name, description in (
-        ("/leads", "What to fix first"),
-        ("/cicd", "Who can start your pipelines"),
-        ("/load", "What is about to hit a limit"),
-        ("/theme", "Light or dark"),
-        ("/help", "Every command"),
-    ):
-        table.add_row(name, description)
-    return table
-
-
 def help_view() -> RenderableType:
     table = Table.grid(padding=(0, 3, 0, 0))
     table.add_column(style=f"bold {PURPLE}", no_wrap=True)
@@ -578,4 +668,4 @@ def notice(text: str, *, problem: bool = False) -> Text:
 
 
 def indented(body: RenderableType) -> Padding:
-    return Padding(body, (0, 0, 0, 2))
+    return Padding(body, (0, 0, 0, 3))  # In line with the text a person typed.

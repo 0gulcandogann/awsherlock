@@ -10,15 +10,14 @@ from rich.style import Style
 from textual.color import Color
 from textual.filter import LineFilter
 
-from awsherlock.screen.hero import NIGHT_INKS, RGB
 from awsherlock.screen.theme import NIGHT
 
 
-def _rgb(value: str) -> RGB:
+def _rgb(value: str) -> tuple[int, int, int]:
     return tuple(Color.parse(value).rgb)
 
 
-_PARTNERS = NIGHT_INKS | {_rgb(light): _rgb(dark) for light, dark in NIGHT.items()}
+_PARTNERS = {_rgb(light): _rgb(dark) for light, dark in NIGHT.items()}
 
 
 @lru_cache(maxsize=4096)
@@ -32,14 +31,14 @@ def _color(color: RichColor | None) -> RichColor | None:
 
 
 @lru_cache(maxsize=4096)
-def _style(style: Style) -> Style:
+def recolor(style: Style) -> Style:
     return style + Style(color=_color(style.color), bgcolor=_color(style.bgcolor))
 
 
 class Night(LineFilter):
     def apply(self, segments: list[Segment], background: Color) -> list[Segment]:
         return [
-            Segment(text, _style(style) if style else style, control)
+            Segment(text, recolor(style) if style else style, control)
             for text, style, control in segments
         ]
 

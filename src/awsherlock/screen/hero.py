@@ -1,49 +1,43 @@
-"""The opening picture: an orange cloud carries AWS, a purple one SHERLOCK, and they
-collide in the S both words share. Everything is drawn from braille dots and blocks.
+"""The particles behind the screen: an orange cloud and a purple one meet in the S that AWS and
+SHERLOCK share. Everything is drawn from braille dots and blocks.
 
-The words stand still while the dots flow into the S. The motion repeats every STEPS frames.
+Both clouds are a texture that slides along the arms of one swirl. A frame depends only on how
+far the flow has come, so it can move at any speed and never jumps. A cell is one integer, the
+pen in the high half and the character in the low half; 0 is an empty cell.
 """
 
-import math
-import random
 from dataclasses import dataclass
 from functools import lru_cache
-
-from rich.color import Color
-from rich.style import Style
+import math
+import random
 
 from awsherlock.branding import ASCII_WORDMARK, BANNER
 from awsherlock.screen.theme import NIGHT, ORANGE, PAPER, PURPLE
 
 RGB = tuple[int, int, int]
+Pen = tuple[RGB, RGB]  # Ink and what is behind it.
+
+_BAYER = ((0, 4), (6, 2), (1, 5), (7, 3))
+_BITS = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
+
+# Lengths are in screen heights: u runs along the arms of the swirl, v across them.
+_TWIST = 4.2
+_ALONG, _U_STEP = 1024, 0.0025  # The texture repeats along the flow after 2.56 heights.
+_ACROSS, _V_STEP = 176, 0.02
+_GRAINS = 64
+_DEPTHS, _SIDES = 48, 8
+_LEVELS = 16
+_VARIANTS = 16
+
+# Pens: clouds by side, tone and glow, then sparks by side and strength, then the words.
+_TONE_COUNT, _GLOWS, _SPARK_TONES = 6, 4, 3
+_SPARKS = 2 * _TONE_COUNT * _GLOWS
+_WORDS = _SPARKS + 2 * _SPARK_TONES
+_SOLID, _SHADE, _SHARED = _WORDS, _WORDS + 2, _WORDS + 4
 
 
 def _rgb(value: str) -> RGB:
     return int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16)
-
-
-_PAPER, _ORANGE, _PURPLE = _rgb(PAPER), _rgb(ORANGE), _rgb(PURPLE)
-# Pale, middle and strong tones of each cloud, like two inks on uncoated paper.
-_TONES = {
-    "orange": tuple(map(_rgb, ("#F0C9AC", "#E98C52", "#D9651E"))),
-    "purple": tuple(map(_rgb, ("#CDB2E6", "#9A4BDD", "#6A08B6"))),
-}
-STEPS = 96
-FRAMES_PER_SECOND = 8
-_WAVE = tuple(math.sin(2 * math.pi * step / STEPS) for step in range(STEPS))
-_FLOW = 3  # Waves that reach the S in one loop.
-_SWING = 0.55  # How strongly a wave thins and thickens the cloud.
-_NIGHT_TONES = {
-    "orange": tuple(map(_rgb, ("#5C3823", "#A85A2C", "#EE8745"))),
-    "purple": tuple(map(_rgb, ("#41295F", "#7A48BA", "#B07AFF"))),
-}
-_BAYER = ((0, 4), (6, 2), (1, 5), (7, 3))
-_BITS = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
-
-# Each wordmark with the columns of the shared S.
-_LARGE = tuple(row[54:].rstrip() for row in BANNER.splitlines()[8:14])
-_SMALL = tuple(ASCII_WORDMARK.replace("#", "█").splitlines())
-_WORDMARKS = ((_LARGE, 18, 26), (_SMALL, 12, 17))
 
 
 def _mix(a: RGB, b: RGB, amount: float) -> RGB:
@@ -51,251 +45,268 @@ def _mix(a: RGB, b: RGB, amount: float) -> RGB:
     return tuple(round(x + (y - x) * amount) for x, y in zip(a, b))
 
 
-def _mean(colors: list[RGB]) -> RGB:
-    return tuple(sum(channel) // len(colors) for channel in zip(*colors))
+# Pale, middle and strong tones of the orange and the purple cloud, by day and by night.
+_TONES = (
+    (("#F0C9AC", "#E98C52", "#D9651E"), ("#CDB2E6", "#9A4BDD", "#6A08B6")),
+    (("#5C3823", "#A85A2C", "#EE8745"), ("#41295F", "#7A48BA", "#B07AFF")),
+)
 
 
-_RANDOM = random.Random(5)
-_LATTICE = [_RANDOM.random() for _ in range(4096)]
-
-
-def _noise(x: float, y: float) -> float:
-    i, j = math.floor(x), math.floor(y)
-
-    def corner(a: int, b: int) -> float:
-        return _LATTICE[(a * 73 + b * 179 + ((a * b) & 63) * 7) & 4095]
-
-    fx, fy = x - i, y - j
-    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
-    top = corner(i, j) + (corner(i + 1, j) - corner(i, j)) * fx
-    bottom = corner(i, j + 1) + (corner(i + 1, j + 1) - corner(i, j + 1)) * fx
-    return top + (bottom - top) * fy
-
-
-def _texture(x: float, y: float) -> float:
-    return (
-        _noise(x, y) * 0.5
-        + _noise(x * 2.1 + 7, y * 2.1 + 3) * 0.28
-        + _noise(x * 4.3 + 1, y * 4.3 + 9) * 0.22
-    )
-
-
-def _clouds(
-    width: int, height: int, center: float, rnd: random.Random
-) -> list[list[tuple[float, int, RGB, float] | None]]:
-    """Dots as (need, phase, color, density); a dot is lit while its wave is above need.
-
-    A swirl folds the two clouds into each other.
-    """
-    middle = height / 2
-    dots = []
-    for y in range(height):
-        line: list[tuple[float, int, RGB, float] | None] = []
-        for x in range(width):
-            dx, dy = (x - center) / height, (y - middle) / height * 1.15
-            clash = math.exp(-math.hypot(dx * 0.75, dy) * 2.0)  # 1 at the shared S
-            angle = 4.2 * clash
-            u = dx * math.cos(angle) - dy * math.sin(angle)
-            v = dx * math.sin(angle) + dy * math.cos(angle)
-            grain = _texture(u * 3.1 + 11, v * 4.2 + 5)
-            path = 0.16 * math.sin(u * 2.0 + 0.6) + 0.05 * math.sin(u * 5 + 1)
-            reach = 0.06 + 0.44 * (1 - 0.5 * min(1.0, abs(u) * height / width)) + 0.2 * clash
-            edge = min(1.0, (min(y, height - 1 - y) + 1) / 7)  # Dissolve before the border.
-            depth = (1 - abs(v - path) / reach + (grain - 0.5) * 1.5) - (1 - edge) * 0.9
-            blend = (rnd.random() - 0.5) * 1.1 * clash
-            tones = _TONES["orange" if u + (grain - 0.5) * 0.7 + blend < 0 else "purple"]
-            if depth <= 0:
-                spark = depth > -0.7 and rnd.random() < 0.035 + 0.12 * clash
-                color = _mix(tones[1], tones[2], rnd.random())
-                line.append((-0.3, rnd.randrange(STEPS), color, 0.0) if spark else None)
-                continue
-            density = min(1.0, depth * 0.95) * (0.35 + grain * 1.05)
-            threshold = (_BAYER[y % 4][x % 2] + rnd.random()) / 8
-            need = (threshold / density - 1) / _SWING
-            phase = round((abs(u) * 0.9 + grain * 1.6) * STEPS) % STEPS  # Runs toward the S.
-            streak = max(0.0, (_texture(u * 2.2 + 40, v * 9 + 2) - 0.58) * 4.5)
-            color = _mix(_mix(tones[0], tones[1], density * 1.25), tones[2], streak)
-            line.append((need, phase, color, density))
-        dots.append(line)
-    return dots
-
-
-@dataclass(frozen=True)
-class _Cell:
-    """One character. Fixed text, or braille dots of which some follow a wave."""
-
-    style: Style
-    text: str = ""
-    bits: int = 0
-    waves: tuple[tuple[int, float, int], ...] = ()  # (bit, need, phase)
-    glint: int | None = None
-    open: bool = True  # Particles may pass here.
-
-
-def _split(dots: list[tuple[int, float, int]]) -> tuple[int, tuple[tuple[int, float, int], ...]]:
-    """Separate dots that are always lit from those that change; drop the rest."""
-    bits = sum(bit for bit, need, _ in dots if need < -1)
-    return bits, tuple(dot for dot in dots if -1 <= dot[1] < 1)
-
-
-@lru_cache(maxsize=4)
-def _scene(width: int, rows: int) -> tuple[list[list[_Cell]], float, float] | None:
-    """Everything that does not change between frames, and the center of the shared S."""
-    fitting = [mark for mark in _WORDMARKS if max(map(len, mark[0])) + 2 <= width]
-    if not fitting or rows < len(fitting[-1][0]) + 2:
-        return None
-    word, start, end = next((mark for mark in fitting if rows >= len(mark[0]) + 2), fitting[-1])
-    size = max(map(len, word))
-    left, top = (width - size) // 2, (rows - len(word)) // 2
-    center = (left + (start + end) / 2) * 2
-    rnd = random.Random(3)
-    dots = _clouds(width * 2, rows * 4, center, rnd)
-
-    scene = []
-    for row in range(rows):
-        line = []
-        inside = 0 <= row - top < len(word)
-        for column in range(width):
-            cell = [dots[row * 4 + j][column * 2 + i] for j in range(4) for i in range(2)]
-            place = column - left
-            letter = word[row - top].ljust(size)[place] if inside and 0 <= place < size else None
-            body = [dot[2] for dot in cell if dot and dot[3] > 0.55]
-            back = _mix(_mean(body), _PAPER, 0.62) if len(body) >= 6 else None
-            if letter == "█":
-                line.append(_letter(place, start, end, rnd))
-                continue
-            if letter not in (None, " "):
-                ink = _ORANGE if place < (start + end) / 2 else _PURPLE
-                line.append(_Cell(_style(_mix(ink, _PAPER, 0.35), back), letter, open=False))
-                continue
-            seen = [
-                (_BITS[index // 2][index % 2], dot)
-                for index, dot in enumerate(cell)
-                if dot and dot[0] < 1
+@lru_cache(maxsize=64)
+def pens(night: bool, faint: int) -> tuple[Pen, ...]:
+    """Every pen, mixed into the paper by faint percent."""
+    paper = _rgb(NIGHT[PAPER] if night else PAPER)
+    share = faint / 100
+    made: list[Pen] = []
+    ramps = []
+    for tones in _TONES[night]:
+        pale, middle, strong = map(_rgb, tones)
+        ramps.append(
+            [
+                (
+                    _mix(pale, middle, place * 2)
+                    if place < 0.5
+                    else _mix(middle, strong, place * 2 - 1)
+                )
+                for place in (index / (_TONE_COUNT - 1) for index in range(_TONE_COUNT))
             ]
-            # Quieter between the letters, so the words stay in front.
-            inks = [_mix(dot[2], _PAPER, 0.45) if letter else dot[2] for _, dot in seen]
-            bits, waves = _split([(bit, dot[0], dot[1]) for bit, dot in seen])
-            style = _style(_mean(inks) if inks else _PAPER, back)
-            line.append(_Cell(style, bits=bits, waves=waves, open=letter is None))
-        scene.append(line)
-    return scene, center, rows * 2
-
-
-def _letter(place: int, start: int, end: int, rnd: random.Random) -> _Cell:
-    """Solid ink, except in the shared S, where purple dots take over the orange."""
-    if not start <= place < end:
-        ink = _ORANGE if place < start else _PURPLE
-        return _Cell(_style(ink, None), "█", glint=rnd.randrange(STEPS), open=False)
-    share = (place - start + 0.5) / (end - start)
-    bits, waves = _split(
-        [(1 << bit, (rnd.random() - share) / 0.25, rnd.randrange(STEPS)) for bit in range(8)]
-    )
-    return _Cell(_style(_PURPLE, _ORANGE), bits=bits, waves=waves, open=False)
-
-
-@lru_cache(maxsize=4)
-def _particles(width: int) -> tuple[tuple[float, float, float, int, Style], ...]:
-    """Loose dots as (start, angle, reach, speed, style): orange from the left, purple right."""
-    rnd = random.Random(11)
-    made = []
-    for index in range(width // 2):
-        purple = index % 2
-        tones = _TONES["purple" if purple else "orange"]
-        angle = (0 if purple else math.pi) + rnd.uniform(-0.45, 0.45)
-        style = _style(_mix(tones[1], tones[2], rnd.random()), None)
-        made.append((rnd.random(), angle, rnd.uniform(0.7, 1.15), rnd.choice((1, 1, 2)), style))
+        )
+    for ramp in ramps:
+        for tone in ramp:
+            for glow in range(_GLOWS):
+                # The glow goes first, so nothing blocky is left behind an answer.
+                behind = _mix(paper, tone, glow * 0.11 * max(0.0, 1 - 2 * share))
+                made.append((_mix(tone, paper, share), behind))
+    for ramp in ramps:
+        for tone in (ramp[1], ramp[3], ramp[5]):
+            made.append((_mix(tone, paper, share), paper))
+    orange, purple = (_rgb(NIGHT[value] if night else value) for value in (ORANGE, PURPLE))
+    made += [(orange, paper), (purple, paper)]
+    made += [(_mix(orange, paper, 0.35), paper), (_mix(purple, paper, 0.35), paper)]
+    made.append((purple, orange))
     return tuple(made)
 
 
-def _flying(width: int, rows: int, step: int, center: float, middle: float) -> dict:
-    """Where the loose dots are now, by cell: they spiral into the S and start again."""
-    cells: dict[tuple[int, int], tuple[int, Style]] = {}
-    for start, angle, reach, speed, style in _particles(width):
-        progress = (start + step * speed / STEPS) % 1
-        distance = reach * (1 - progress)
-        turned = angle + 2.6 * progress**2
-        x = int(center + math.cos(turned) * distance * width)
-        y = int(middle + math.sin(turned) * distance * rows * 4)
-        if 0 <= x < width * 2 and 0 <= y < rows * 4:
-            place = y // 4, x // 2
-            bits = cells.get(place, (0, style))[0] | _BITS[y % 4][x % 2]
-            cells[place] = bits, style
-    return cells
+def _noise(rnd: random.Random, along: int, across: float) -> list[list[float]]:
+    """Smooth noise with so many bumps along the flow, where it joins up with itself."""
+    lattice = [
+        [rnd.random() for _ in range(along)] for _ in range(int(_ACROSS * _V_STEP * across) + 2)
+    ]
+    columns = []
+    for x in range(_ALONG):
+        place = x * along / _ALONG
+        left = int(place)
+        share = place - left
+        columns.append((left, (left + 1) % along, share * share * (3 - 2 * share)))
+    rows = []
+    for y in range(_ACROSS):
+        place = y * _V_STEP * across
+        top = int(place)
+        share = place - top
+        share = share * share * (3 - 2 * share)
+        line = [a + (b - a) * share for a, b in zip(lattice[top], lattice[top + 1])]
+        rows.append([line[a] + (line[b] - line[a]) * part for a, b, part in columns])
+    return rows
 
 
-Frame = list[list[tuple[str, Style]]]
+@lru_cache(maxsize=1)
+def _texture() -> bytes:
+    """Rows across the flow, each written twice so that a shifted read needs no wrapping."""
+    rnd = random.Random(5)
+    layers = [(8, 4.2, 0.44), (17, 8.8, 0.24), (34, 18.0, 0.14), (6, 13.0, 0.28)]  # Last: threads.
+    noises = [(_noise(rnd, along, across), weight) for along, across, weight in layers]
+    made = bytearray()
+    for y in range(_ACROSS):
+        lines = [[value * weight for value in noise[y]] for noise, weight in noises]
+        row = bytes(
+            max(0, min(_GRAINS - 1, int((sum(values) - 0.57) * 1.15 * _GRAINS + _GRAINS / 2)))
+            for values in zip(*lines)
+        )
+        made += row + row
+    return bytes(made)
 
 
-@lru_cache(maxsize=256)
-def _blank(style: Style) -> Style:
-    return Style(bgcolor=style.bgcolor)
+@lru_cache(maxsize=1)
+def _densities() -> bytes:
+    """Side and density of a spot, from its depth in the cloud, its place and the grain."""
+    made = bytearray()
+    for depth in range(_DEPTHS):
+        for side in range(_SIDES):
+            for grain in range(_GRAINS):
+                value = grain / (_GRAINS - 1)
+                inside = depth / (_DEPTHS - 1) * 1.8 - 0.8 + (value - 0.5) * 1.5
+                density = max(0.0, min(1.0, inside * 0.9) * (0.2 + value * 0.95))
+                purple = (side + 0.5) / _SIDES - 0.5 + (value - 0.5) * 0.7 >= 0
+                level = min(_LEVELS - 1, round(density * (_LEVELS - 1)))
+                made.append(purple * _LEVELS + level)
+    return bytes(made)
 
 
-def frame(width: int, rows: int, step: int = 0) -> Frame:
-    """Draw one frame as rows of characters. The same size and step always look the same."""
-    scene = _scene(width, rows)
-    if scene is None:
-        orange, purple = Style(color=ORANGE, bold=True), Style(color=PURPLE, bold=True)
-        return [[(letter, orange if n < 3 else purple) for n, letter in enumerate("AWSHERLOCK")]]
-    cells, center, middle = scene
-    flying = _flying(width, rows, step, center, middle)
-    drawn = []
-    for row, line in enumerate(cells):
-        letters = []
-        for column, cell in enumerate(line):
-            if cell.text:
-                glint = cell.glint is not None and _WAVE[(cell.glint + step) % STEPS] > 0.995
-                letters.append(("▓" if glint else cell.text, cell.style))
-                continue
-            bits, style = cell.bits, cell.style
-            for bit, need, phase in cell.waves:
-                if _WAVE[(phase + step * _FLOW) % STEPS] > need:
-                    bits |= bit
-            if cell.open and (row, column) in flying:
-                more, ink = flying[row, column]
-                bits, style = bits | more, style + ink
-            if bits:
-                letters.append((chr(0x2800 + bits), style))
-            else:
-                letters.append((" ", _blank(style)))
-        drawn.append(letters)
-    return drawn
-
-
-def changes(before: Frame, after: Frame) -> list[tuple[int, int, int]]:
-    """Find what to redraw as (column, row, width), one span per row.
-
-    Textual rewrites a row from its start for every span, so several would cost more.
-    """
-    spans = []
-    for row, (old, new) in enumerate(zip(before, after)):
-        moved = [column for column, (a, b) in enumerate(zip(old, new)) if a != b]
-        if moved:
-            spans.append((moved[0], row, moved[-1] + 1 - moved[0]))
-    return spans
-
-
-def _inks(tones: dict[str, tuple[RGB, ...]], paper: RGB) -> list[RGB]:
-    """A few tones per cloud. Neighbors that share one need no new color code."""
+@lru_cache(maxsize=1)
+def _cells() -> list[int]:
+    """The finished cell for a dither variant and the densities of its upper and lower half."""
+    rnd = random.Random(3)
     made = []
-    for pale, middle, strong in tones.values():
-        for tone in (pale, _mix(pale, middle, 0.5), middle, _mix(middle, strong, 0.5), strong):
-            made += [tone, _mix(tone, paper, 0.45), _mix(tone, paper, 0.62)]
+    for _ in range(_VARIANTS):
+        limits = [[(_BAYER[y][x] + rnd.random()) / 8 for x in range(2)] for y in range(4)]
+        halves = [
+            [
+                sum(
+                    _BITS[y][x]
+                    for y in rows
+                    for x in range(2)
+                    if level / (_LEVELS - 1) > limits[y][x]
+                )
+                for level in range(_LEVELS)
+            ]
+            for rows in ((0, 1), (2, 3))
+        ]
+        for upper in range(2 * _LEVELS):
+            for lower in range(2 * _LEVELS):
+                a, b = upper % _LEVELS, lower % _LEVELS
+                bits = halves[0][a] | halves[1][b]
+                side = (upper if a >= b else lower) // _LEVELS
+                tone = min(_TONE_COUNT - 1, (a + b) * _TONE_COUNT // (2 * _LEVELS - 5))
+                glow = max(0, min(_GLOWS - 1, (min(a, b) - 6) // 2))
+                pen = (side * _TONE_COUNT + tone) * _GLOWS + glow
+                made.append(pen << 16 | 0x2800 + bits if bits else 0)
     return made
 
 
-_CLOUD_INKS = _inks(_TONES, _PAPER)
-_INKS = (*_CLOUD_INKS, _ORANGE, _PURPLE, _PAPER)
-# What each cloud ink becomes at night, tone for tone.
-NIGHT_INKS = dict(zip(_CLOUD_INKS, _inks(_NIGHT_TONES, _rgb(NIGHT[PAPER]))))
+@dataclass(frozen=True)
+class Wordmark:
+    rows: tuple[str, ...]
+    start: int  # The columns of the shared S.
+    end: int
+
+    @property
+    def width(self) -> int:
+        return max(map(len, self.rows))
+
+    def cell(self, x: int, y: int, flow: float, gone: float) -> int | None:
+        """One character of the words, or None between the letters.
+
+        While the words go away, each letter crumbles into dots at its own moment.
+        """
+        row = self.rows[y]
+        letter = row[x] if x < len(row) else " "
+        if letter == " ":
+            return None
+        seed = (x * 37 + y * 59) % 97 / 97
+        left = 1 - (gone * 1.7 - seed * 0.7)
+        if left <= 0:
+            return None
+        purple = x >= (self.start + self.end) / 2
+        if left < 1:
+            bits = sum(1 << bit for bit in range(8) if (seed * 31 + bit * 0.37) % 1 < left)
+            return (_SOLID + purple) << 16 | 0x2800 + bits if bits else None
+        if letter != "█":
+            return (_SHADE + purple) << 16 | ord(letter)
+        if not self.start <= x < self.end:
+            return (_SOLID + purple) << 16 | ord(letter)
+        # Purple dots take over the orange from left to right, and never quite settle.
+        share = (x - self.start + 0.5) / (self.end - self.start)
+        bits = 0
+        for bit in range(8):
+            wave = math.sin(flow * 14 + seed * 40 + bit * 2.4)
+            if (seed * 53 + bit * 0.618) % 1 < share + 0.12 * wave:
+                bits |= 1 << bit
+        return _SHARED << 16 | 0x2800 + bits
 
 
-@lru_cache(maxsize=4096)
-def _style(ink: RGB, back: RGB | None) -> Style:
-    def nearest(color: RGB) -> Color:
-        return Color.from_rgb(
-            *min(_INKS, key=lambda tone: sum((a - b) ** 2 for a, b in zip(tone, color)))
-        )
+# Each wordmark with the columns of the shared S.
+LARGE = Wordmark(tuple(row[54:].rstrip() for row in BANNER.splitlines()[8:14]), 18, 26)
+SMALL = Wordmark(tuple(ASCII_WORDMARK.replace("#", "█").splitlines()), 12, 17)
 
-    return Style(color=nearest(ink), bgcolor=nearest(back) if back is not None else None)
+
+class Field:
+    """The particles for one terminal size."""
+
+    def __init__(self, width: int, rows: int, center: float, middle: float) -> None:
+        """Center and middle are the character position where the clouds meet."""
+        self.width, self.rows = width, rows
+        self._center, self._middle = center * 2, middle * 4
+        self._height = rows * 4
+        self._lines = [self._line(y) for y in range(rows)]
+        rnd = random.Random(11)
+        far = max(center, width - center) * 2 / self._height
+        self._sparks = [
+            (
+                rnd.random(),
+                -1 if index % 2 else 1,
+                rnd.uniform(0.75, 1.1) * far,
+                rnd.uniform(-0.7, 0.7),
+                rnd.uniform(0.6, 1.7),
+            )
+            for index in range(max(20, width * rows // 9))
+        ]
+
+    def _line(self, y: int) -> tuple[int, list[tuple[int, int, int, int, int]]]:
+        """Where each cell of a row reads the texture; the first number is its left end."""
+        rnd = random.Random(y)
+        cells = []
+        for x in range(self.width):
+            spots = []
+            for half in (1, 3):
+                dx = (x * 2 + 1 - self._center) / self._height
+                dy = (y * 4 + half - self._middle) / self._height * 1.15
+                clash = math.exp(-math.hypot(dx, dy) * 1.8)  # 1 where the clouds meet.
+                sin, cos = math.sin(_TWIST * clash), math.cos(_TWIST * clash)
+                u, v = dx * cos - dy * sin, dx * sin + dy * cos
+                path = 0.16 * math.sin(u * 2.0 + 0.6) + 0.05 * math.sin(u * 5 + 1)
+                reach = 0.06 + 0.44 * (1 - 0.5 * min(1.0, abs(u) * self._height / self.width / 2))
+                depth = 1 - abs(v - path) / (reach + 0.2 * clash)
+                blend = (rnd.random() - 0.5) * 1.1 * clash
+                depth_index = max(0, min(_DEPTHS - 1, round((depth + 0.8) / 1.8 * (_DEPTHS - 1))))
+                side = max(0, min(_SIDES - 1, int((u + blend + 0.5) * _SIDES)))
+                across = v + 0.35 * math.tanh(3 * u)  # So the two arms do not mirror each other.
+                row = max(0, min(_ACROSS - 1, int(across / _V_STEP + _ACROSS / 2)))
+                along = int(abs(u) / _U_STEP + rnd.random()) % _ALONG
+                spots += [(depth_index * _SIDES + side) * _GRAINS, row * 2 * _ALONG + along]
+            cells.append((rnd.randrange(_VARIANTS) * 4 * _LEVELS**2, *spots))
+        limit = 3 * _SIDES * _GRAINS  # Never a dot this far outside the clouds.
+        used = [x for x, cell in enumerate(cells) if max(cell[1], cell[3]) >= limit]
+        if not used:
+            return 0, []
+        return used[0], cells[used[0] : used[-1] + 1]
+
+    def frame(self, flow: float) -> list[list[int]]:
+        """All rows after the flow has come this many screen heights."""
+        texture, densities, finished = _texture(), _densities(), _cells()
+        shift = int(flow / _U_STEP) % _ALONG
+        double = 2 * _LEVELS
+        frame = []
+        for left, cells in self._lines:
+            row = [
+                finished[
+                    variant
+                    + densities[upper + texture[a + shift]] * double
+                    + densities[lower + texture[b + shift]]
+                ]
+                for variant, upper, a, lower, b in cells
+            ]
+            frame.append([0] * left + row + [0] * (self.width - left - len(row)))
+        self._add_sparks(frame, flow)
+        return frame
+
+    def _add_sparks(self, frame: list[list[int]], flow: float) -> None:
+        """Loose dots ride the same swirl: they drift in, speed up and fade in the S."""
+        exp, sin, cos, hypot = math.exp, math.sin, math.cos, math.hypot
+        width, height = self.width * 2, self._height
+        for start, side, far, v, speed in self._sparks:
+            left = 1 - (start + flow * speed / far) % 1
+            u = side * far * left**1.25
+            across = v * (0.25 + 0.75 * left)
+            angle = _TWIST * exp(-hypot(u, across) * 1.8)
+            x = int(self._center + (u * cos(angle) + across * sin(angle)) * height)
+            if not 0 <= x < width:
+                continue
+            y = int(self._middle + (across * cos(angle) - u * sin(angle)) * height / 1.15)
+            if not 0 <= y < height:
+                continue
+            tone = min(_SPARK_TONES - 1, int(min(1 - left, left * 1.5) * 45))
+            pen = _SPARKS + (side > 0) * _SPARK_TONES + tone
+            row = frame[y // 4]
+            bit, cloud = _BITS[y % 4][x % 2], row[x // 2]
+            # Inside a cloud a dot takes its color, so it never tears a hole.
+            row[x // 2] = cloud | bit if cloud else pen << 16 | 0x2800 + bit

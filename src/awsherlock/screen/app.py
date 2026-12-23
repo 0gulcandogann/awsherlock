@@ -9,16 +9,15 @@ from typing import Any
 
 import boto3
 from botocore.exceptions import BotoCoreError
-from rich.console import RenderableType
-from rich.rule import Rule
-from rich.segment import Segment
-from rich.table import Table
+from rich.console import COLOR_SYSTEMS, RenderableType
 from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.events import Resize
 from textual.filter import LineFilter
+from textual.color import Color
 from textual.geometry import Region, Size
 from textual.strip import Strip
 from textual.theme import Theme
@@ -43,7 +42,7 @@ from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import night, theme, views
-from awsherlock.screen.hero import FRAMES_PER_SECOND, STEPS, Frame, changes, frame
+from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError
 from awsherlock.workflows.links import link_roles
 from awsherlock.workflows.models import WorkflowReport
@@ -60,6 +59,7 @@ _FAILURES = (
     OSError,
 )
 _NEEDS_VALUE = {"/open", "/region"}
+FRAMES_PER_SECOND = 24
 _REPAIR = "pipx install --force awsherlock"
 
 
@@ -75,49 +75,38 @@ class Prompt(Input):
     ]
 
 
-class Hero(Widget):
-    """The opening picture. It moves only while somebody can see it."""
+class Activity(Static):
+    """What the harness is doing right now, with the steps behind it and the time it took."""
 
-    step = 0
-    picture: Frame = []
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.work, _, self.now = text.partition(" ")
+        self.steps: list[str] = []
+        self.progress: tuple[int, int] | None = None
+        self.began = monotonic()
+        self.turn = 0
 
     def on_mount(self) -> None:
-        if self.app.animation_level != "none":  # TEXTUAL_ANIMATIONS=none keeps it still.
-            self.set_interval(1 / FRAMES_PER_SECOND, self.advance)
+        self.draw()
+        moving = self.app.animation_level != "none"
+        self.set_interval(0.1 if moving else 1, self.advance)
 
-    def rows(self) -> int:
-        # Keep the first page unscrolled: what the rest of it needs depends on the layout.
-        if self.app.size.width - 11 >= views.WIDE:
-            return max(7, min(21, self.app.size.height - 19))
-        return max(7, min(13, self.app.size.height - 16))
-
-    def get_content_height(self, container: Size, viewport: Size, width: int) -> int:
-        return len(frame(width, self.rows()))
-
-    def on_resize(self) -> None:
-        self.picture = frame(self.size.width, self.rows(), self.step)
-        self.refresh()
-
-    def render_line(self, y: int) -> Strip:
-        if y >= len(self.picture):
-            return Strip.blank(self.size.width, self.rich_style)
-        line = Strip([Segment(letter, style) for letter, style in self.picture[y]])
-        line = line.apply_style(self.rich_style).simplify()
-        return line.adjust_cell_length(self.size.width, self.rich_style)
+    @property
+    def seconds(self) -> float:
+        return monotonic() - self.began
 
     def advance(self) -> None:
-        if not (self.app.app_focus and self.region.overlaps(self.app.query_one("#log").region)):
-            return
-        self.step = (self.step + 1) % STEPS
-        before, self.picture = self.picture, frame(self.size.width, self.rows(), self.step)
-        if self.size.width >= views.WIDE and len(before) == len(self.picture):
-            # A large picture updates every other row in turn, which halves the work.
-            for y in range(self.step % 2, len(before), 2):
-                self.picture[y] = before[y]
-        if len(before) != len(self.picture):
-            self.refresh(layout=True)
-        elif moved := changes(before, self.picture):
-            self.refresh(*(Region(x, y, width, 1) for x, y, width in moved))
+        self.turn += 1
+        self.draw()
+
+    def step(self, text: str, progress: tuple[int, int] | None) -> None:
+        if progress is None and text != self.now:
+            self.steps += [self.now] if self.now else []
+        self.now, self.progress = text, progress
+        self.draw()
+
+    def draw(self) -> None:
+        self.update(views.indented(views.activity(self)))
 
 
 class HarnessApp(App[None]):
@@ -147,7 +136,12 @@ class HarnessApp(App[None]):
         self.model: str | None = None
         self.snapshot_name: str | None = None
         self.agent: Any = None
-        self.busy: Static | None = None
+        self.busy: Activity | None = None
+        self.backdrop = Backdrop()
+        self._drawn = monotonic()
+        self._rest = self._late = 0.0
+        self._row = 0
+        self._fitted: tuple[Size, Region] | None = None
         self.history: list[str] = []
         self.position = 0
         self._interrupted = -10.0
@@ -176,29 +170,125 @@ class HarnessApp(App[None]):
 
     # Layout
 
+    def get_default_screen(self) -> HarnessScreen:
+        return HarnessScreen(self.paint)
+
+    def paint(self, y: int, line: dict[int, Strip | None]) -> None:
+        paper = theme.NIGHT[theme.PAPER] if self.night else theme.PAPER
+        self.backdrop.night, self.backdrop.colorless = self.night, self.no_color
+        self.backdrop.paint(y, line, Color.parse(paper).rgb)
+
     def get_line_filters(self) -> Sequence[LineFilter]:
         filters = super().get_line_filters()
         return [*filters, self._night] if self.night else filters
 
     def compose(self) -> ComposeResult:
-        wordmark = Text.assemble(
-            ("aws", f"bold {theme.ORANGE}"), ("herlock", f"bold {theme.PURPLE}")
-        )
-        with Vertical(id="page"):
-            with Horizontal(id="head"):
-                yield Static(wordmark, id="wordmark")
+        with Horizontal(id="page", classes="home"):
+            with Vertical(id="main"):
+                yield Static(classes="space")
+                yield Static(id="hero")  # The words are drawn here, by the backdrop.
+                log = VerticalScroll(id="log")
+                log.can_focus = False
+                yield log
+                with Vertical(id="dock"):
+                    yield OptionList(id="menu")  # Floats just above the prompt.
+                    with Vertical(id="entry"):
+                        yield Prompt(
+                            placeholder="Ask a question, or type / for commands", id="prompt"
+                        )
+                        yield Static(id="scope", markup=False)
+                    with Horizontal(id="hints"):
+                        yield Static(id="keys", markup=False)
+                        yield Static(id="totals", markup=False)
+                yield Static(classes="space")
                 yield Static(__version__, id="edition", markup=False)
-            yield Static(Rule(characters="━", style=theme.INK), id="rule")
-            log = VerticalScroll(id="log")
-            log.can_focus = False
-            yield log
-            yield OptionList(id="menu")
-            with Horizontal(id="entry"):
-                yield Static("›", id="mark")
-                yield Prompt(placeholder="Ask a question, or type / for commands", id="prompt")
-            with Horizontal(id="status"):
-                yield Static(id="scope", markup=False)
-                yield Static(id="totals", markup=False)
+            side = VerticalScroll(Static(id="facts"), id="side")
+            side.can_focus = False
+            yield side
+
+    @property
+    def at_home(self) -> bool:
+        return self.query_one("#page").has_class("home")
+
+    @property
+    def open(self) -> bool:
+        """Timers may fire once more while the page is being built or taken down."""
+        return self.is_running and bool(self.query("#page"))
+
+    def on_resize(self, event: Resize) -> None:
+        if not self.open:
+            return
+        width, height = event.size  # self.size still has the old one here.
+        self.query_one("#page").set_class(width >= views.WIDE, "wide")
+        self.query_one("#hero").styles.height = max(7, min(14, height - 14))
+        self.refresh_status()
+        self.call_after_refresh(self.fit_backdrop)
+        for delay in (0.3, 1.2):  # Some terminals drop what was drawn while they change size.
+            self.set_timer(delay, self.redraw_all)
+
+    def on_app_focus(self) -> None:
+        self.redraw_all()
+
+    def redraw_all(self) -> None:
+        if self.open:
+            self.fit_backdrop()
+            self.screen.refresh()
+
+    def fit_backdrop(self) -> None:
+        """Follow the page to a new size. In a conversation the center stays where it was."""
+        if not self.open:
+            return
+        size, space = self.size, self.query_one("#hero").region
+        if not space.area:  # Not on the page now.
+            if self._fitted is not None and self._fitted[0] == size:
+                return
+            rows = max(7, min(14, size.height - 14))
+            space = Region(0, max(0, (size.height - rows - 9) // 2), size.width, rows)
+        if self._fitted == (size, space):
+            return
+        self._fitted = size, space
+        self.backdrop.fit(size.width, size.height, space)
+        # A very narrow terminal gets the plain name.
+        self.query_one("#hero", Static).update("" if self.backdrop.mark else views.name())
+        self.set_mood()
+        self.screen.refresh()
+
+    def drift(self) -> None:
+        """Draw the next moment of the flow. It pauses while another window is in front."""
+        now = monotonic()
+        waited, self._drawn = now - self._drawn, now
+        if not self.open or not self.app_focus or self._batch_count:
+            return
+        if self._rest > 0:  # A slow computer gets fewer frames, not a slower flow.
+            self._rest -= waited
+            self._late += waited
+            return
+        self.fit_backdrop()  # The page may have settled into its new size only now.
+        self.backdrop.advance(min(0.2, waited + self._late))
+        self._late = 0.0
+        # Only changed dots are sent below, so one full row in turn repairs whatever got lost.
+        self._row = (self._row + 1) % max(1, self.size.height)
+        self.screen.refresh(Region(0, self._row, self.size.width, 1))
+        if not self.is_headless:
+            codes = self.backdrop.update(COLOR_SYSTEMS[self.console.color_system or "standard"])
+            if codes:
+                x, y = self.cursor_position
+                self._display(self.screen, Raw(f"{codes}\x1b[{y + 1};{x + 1}H"))
+        self._rest = 4 * (monotonic() - now) - 1 / FRAMES_PER_SECOND
+
+    def set_mood(self) -> None:
+        """Bright at home, lively while something runs, faint and slow while somebody reads."""
+        mood = HOME if self.at_home else QUIET if self.busy is None else WORKING
+        self.backdrop.mood = mood
+        if self.animation_level == "none":  # TEXTUAL_ANIMATIONS=none keeps everything still.
+            self.backdrop.settle()
+            self.screen.refresh()
+
+    def leave_home(self) -> None:
+        """The words crumble away and the particles fade behind the answer."""
+        if self.at_home:
+            self.query_one("#page").remove_class("home")
+            self.set_mood()
 
     def on_mount(self) -> None:
         self.register_theme(
@@ -217,35 +307,9 @@ class HarnessApp(App[None]):
         self.theme = "paper"
         self.query_one("#menu").can_focus = False
         self.use_scope(self.profile, None)
-        self.welcome()
         self.query_one(Prompt).focus()
-
-    def welcome(self) -> None:
-        intro = Static(id="intro")
-        intro.update(self.introduction())
-        self.query_one("#log").mount(Vertical(Hero(id="hero"), intro, id="welcome"))
-
-    def introduction(self) -> RenderableType:
-        pitch = Text("Find AWS misconfigurations\nbefore they become incidents.\n\n")
-        pitch.stylize(f"bold {theme.INK}")
-        pitch.append("/scan", f"bold {theme.PURPLE}")
-        pitch.append(" to begin. It only reads.", theme.MUTED)
-        scope = views.facts(
-            [
-                ("Profile", self.profile or "default"),
-                ("Region", ", ".join(self.regions) or "not set, use /region"),
-                ("Model", self.model_name()),
-            ]
-        )
-        narrow = Table.grid(expand=True, padding=(0, 4, 0, 1))
-        narrow.add_column(no_wrap=True)
-        narrow.add_column(ratio=1)
-        narrow.add_row(pitch, scope)
-        wide = Table.grid(expand=True, padding=(0, 4, 0, 1))
-        for _ in range(3):
-            wide.add_column(ratio=1)
-        wide.add_row(pitch, scope, views.first_steps())
-        return views.Wide(narrow, wide)
+        if self.animation_level != "none":
+            self.set_interval(1 / FRAMES_PER_SECOND, self.drift)
 
     def model_name(self) -> str:
         if self.provider is None:
@@ -254,6 +318,7 @@ class HarnessApp(App[None]):
 
     def show(self, body: RenderableType | Widget) -> Widget:
         widget = body if isinstance(body, Widget) else Static(views.indented(body))
+        self.leave_home()
         self.query_one("#log").mount(widget)
         self.refresh_status()
         return widget
@@ -264,18 +329,30 @@ class HarnessApp(App[None]):
     def refresh_status(self) -> None:
         if self.snapshot_name is not None:
             region = self.scans[0].snapshot.metadata.region or "global" if self.scans else ""
-            scope = [f"snapshot {self.snapshot_name}", region]
+            scope = [self.snapshot_name, region]
         else:
             scope = [self.profile or "default profile", ", ".join(self.regions) or "no region"]
         if self.scans:
             scope.append(self.scans[0].snapshot.metadata.account_id)
-        totals = "no scan yet"
-        if self.scans:
-            leads = sum(len(self.leads(scan)) for scan in self.scans)
-            findings = len(views.ordered_findings(self.scans))
-            totals = f"{views.count(findings, 'finding')}   {views.count(leads, 'lead')}"
-        self.query_one("#scope", Static).update(views.safe("   ".join(scope)))
+        scope = [views.safe(part) for part in scope if part]
+        model = "no model" if self.provider is None else views.safe(self.model_name())
+        leads = sum(len(self.leads(scan)) for scan in self.scans)
+        items = views.ordered_findings(self.scans)
+        wide = self.query_one("#page").has_class("wide")
+        totals = ""
+        if self.scans and not (wide and not self.at_home):  # The side column shows them.
+            totals = f"{views.count(len(items), 'finding')}   {views.count(leads, 'lead')}"
+        line = Text.assemble(
+            (scope[0], theme.PURPLE),
+            ("".join(f"  {part}" for part in scope[1:]), theme.INK),
+            (f"  {model}", theme.MUTED),
+        )
+        self.query_one("#scope", Static).update(line)
         self.query_one("#totals", Static).update(totals)
+        self.query_one("#keys", Static).update(views.keys(home=self.at_home))
+        self.query_one("#facts", Static).update(
+            views.side(scope, self.model_name(), self.scans, items, leads)
+        )
 
     # Input
 
@@ -385,8 +462,7 @@ class HarnessApp(App[None]):
         if line.lower() in {"/exit", "/quit", "exit", "quit"}:
             self.exit()
             return
-        asked = Text.assemble(("›  ", f"bold {theme.PURPLE}"), terminal_text(line))
-        widget = self.show(Static(asked, classes="asked"))
+        widget = self.show(Static(Text(terminal_text(line)), classes="asked"))
         if self.busy is not None:
             self.problem("Still working. Wait for the current step to finish.")
         else:
@@ -427,13 +503,17 @@ class HarnessApp(App[None]):
 
     def work_on(self, text: str, job: Callable[[], Any], done: Callable[[Any], None]) -> None:
         """Run a slow job in a thread; only the app thread touches the page."""
-        busy = Static(views.indented(Text(text, style=theme.MUTED)))
+        busy = Activity(text)
         self.busy = busy
         self.show(busy)
+        self.set_mood()
 
         def finish(result: Any, failure: Exception | None) -> None:
             self.busy = None
             busy.remove()
+            self.set_mood()
+            if busy.seconds >= 1:
+                self.show(views.took(busy.work, busy.seconds))
             if failure is None:
                 done(result)
             else:
@@ -450,12 +530,12 @@ class HarnessApp(App[None]):
 
         self.run_worker(run, thread=True, exit_on_error=False)
 
-    def step(self, text: str) -> None:
-        """Update the activity line from the worker thread."""
+    def step(self, text: str, progress: tuple[int, int] | None = None) -> None:
+        """Say from the worker thread what is being done now."""
 
         def update() -> None:
             if self.busy is not None:
-                self.busy.update(views.indented(Text(terminal_text(text), style=theme.MUTED)))
+                self.busy.step(terminal_text(text), progress)
 
         if self.is_running:
             self.call_from_thread(update)
@@ -484,7 +564,7 @@ class HarnessApp(App[None]):
         self.scans, self.items, self.shown = [], [], 0
         if session is not None:
             session.progress = lambda stage, completed, total: self.step(
-                f"{stage}   {completed} of {total}"
+                stage.split()[-1].lower(), (completed, total)
             )
             self.scans = list(session.scans.values())
             session.workflow_root = self.workflow_root
@@ -743,10 +823,10 @@ class HarnessApp(App[None]):
         self.show(views.notice(f"{choice.capitalize()} theme. {ending}"))
 
     def command_clear(self, value: str) -> None:
-        for block in list(self.query_one("#log").children):
-            if block.id != "welcome":
-                block.remove()
-        self.query_one("#intro", Static).update(self.introduction())
+        self.query_one("#log").remove_children()
+        self.query_one("#page").add_class("home")
+        self.refresh_status()
+        self.set_mood()
 
     # Questions
 
