@@ -136,6 +136,10 @@ async def test_slash_lists_commands_and_keys_choose(screen):
     menu = screen.app.query_one("#menu")
     await screen.pilot.press("/")
     assert menu.has_class("open") and menu.option_count == len(views.COMMANDS)
+    await screen.pilot.press("down")
+    await screen.pilot.pause()
+    colors = [str(option.prompt.spans[0].style).split()[-1] for option in menu.options]
+    assert colors[1] == theme.ON_DARK and set(colors) == {theme.ON_DARK, theme.PURPLE}
     await screen.pilot.press("c", "o")
     assert menu.option_count == 1
     await screen.pilot.press("tab")
@@ -364,7 +368,8 @@ def test_mascot_is_even_and_uses_only_brand_colors():
     assert len({len(row) for row in art.plain.splitlines()}) == 1
     colors = {span.style.color.name.upper() for span in art.spans}
     colors |= {span.style.bgcolor.name.upper() for span in art.spans}
-    assert colors <= {theme.INK, theme.RUST, theme.ON_DARK, theme.PAPER}
+    cap = {theme.PURPLE, theme.PURPLE_DEEP, theme.ON_DARK, theme.ORANGE}
+    assert colors == cap | {theme.INK, theme.PAPER}
 
 
 def test_only_a_person_at_a_terminal_gets_the_screen(monkeypatch):

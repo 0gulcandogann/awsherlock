@@ -1,55 +1,68 @@
-"""The AWSherlock cat in a tilted hard hat, for the harness screen."""
+"""The AWSherlock cat in a sideways snapback cap, for the harness screen."""
 
 from rich.style import Style
 from rich.text import Text
 
-from awsherlock.screen.theme import INK, ON_DARK, PAPER, RUST
+from awsherlock.screen.theme import INK, ON_DARK, ORANGE, PAPER, PURPLE, PURPLE_DEEP
 
 _ROWS = """\
-        ▗▄▄▄▄▖
-    ▗▄ ⢀⣤⣄     ▙▄
-   ▟   ⠈⠉⢻⣦       ▖
-  ▟      ⣸⡿⣧⡀      ▄▄⣀⣠⣤⠤⠶⠶⠾⠛⠋⠉⢷
- ▐      ⢰⡿ ⠘⢷⣤    ▀▀▀⠈⠁        ⡟
- ▜      ⠛⠁ ▛▀▀▀   ⢀⣀⣀        ⢀⡿⠁
-▄▟   ▛▀▀▘⣶⢛⣽⠿⡆    ⢻⡿⣏⠛⣦⡀    ⣰⠏⠁
-▀▀▘⣤⣄⣙⠿⠄⡿⠁⢸⡇ ⣿    ⢼ ⠘⡇⠈⢿⣤⣤⠤⠿⣭
-   ⠙⢿⣍⡉ ⣇ ⠈⣧⣠⡏⢀⣀  ⠘⢷⡾⠃ ⢸⡇ ⣠⡾⠉
-     ⢸⠧⠴⣶⡄    ⠉⠉⠁⢀   ⠤⣶⡴⠂⠘⢧⡀
-     ⣿⣀⣀⣀⡀   ⠘⠛⢿⡉⢹    ⣀⣴⣤⣤⣬⣿
-         ⠻⠷⠶⠶⠦  ⠛⠛ ⠐⠶⠟⠋
+           ▗▄▄▄▄▄▄▄▄
+       ▗▄  ⠈⠋⠻⣦      ▄
+      ▐      ⢀⣿⣷⡀     ▌
+             ⣾⠇⠘⣷⡄         ⣀⣀⣠⣤⣤⡶⠶⠒⢲⡄
+      ▜     ⠸⠏  ⠈⠛⠃    ▌⠉⠙⠛⠉⠁      ⢰⠇
+      ▐ ▗▄▄▖   ▛▀▀▀▀              ⢰⡞
+▄▄▄▄●   ▀▀▀▘ ⢠⡴⢞⣷⣦    ⠰⣿⣿⠳⢦⡀     ⣴⠛
+▀▀▀▘   ⢀⣈⠙⢷⣆⢰⡟⠁⣿⠁⢸⡆   ⢀⡏⠈⢷⠈⢻⣆⣀⣀⣰⣞⡃
+       ⠘⢿⣟⠓⠂⢸  ⢻⡀⣸⠃    ⢷⣤⡾  ⣿⠉⠁⣠⡞⠃
+         ⠉⣿⣀⣬⣅ ⠈⠉⠉⠐⠛⠓   ⠉⢀⣠⣄⡭ ⢾⡉
+         ⢰⡇ ⠈⠉    ⠶⢶⡖⠒⡇   ⠈⢉⣄⣀⣀⣻⡆
+         ⠈⠉⠉⠉⠹⣶⣤⣤⣤⡀ ⠹⠶⠇ ⢤⣴⠾⠋⠉⠉⠉⠉⠁
 """
-# The same cells by role: "#" is inside the hat, "+" is its edge, the rest is line work.
-_HAT = """\
-        ++++++
-    ++#########++
-   +##############+
-  +################++
- +################+++
- +#########++++
-++###++++
-+++
+# Foreground and background of the same cells: c cap, b brim, l lambda, s sticker.
+# A dot, or a missing cell, is ink line work on paper.
+_FOREGROUND = """\
+...........ccccccccc
+.......ccccllllccccccc
+......cccccccllllcccccc
+......ccccccclllllccccc
+......ccccccllcclllccccc
+......ccbbbbcccccccc
+bbbbsbbbbbbb
+bbbb
 
 
 
 
 """
-_STYLES = {
-    "#": Style(color=ON_DARK, bgcolor=RUST, bold=True),
-    "+": Style(color=RUST, bgcolor=PAPER),
-    " ": Style(color=INK, bgcolor=PAPER),
-}
-WIDTH = 32
+_BACKGROUND = """\
+
+.........cccccccccccc
+.......ccccccccccccccc
+......ccccccccccccccccc
+.......cccccccccccccccc
+.......cccccccc
+....bbbb
+
+
+
+
+
+"""
+_COLORS = {"c": PURPLE, "b": PURPLE_DEEP, "l": ON_DARK, "s": ORANGE}
+WIDTH = 37
 
 
 def mascot() -> Text:
-    """Ink line work, a flat rust hat over the left ear and a light lambda on it."""
+    """Ink line work under a flat cap whose brim points past the covered left ear."""
     lines = []
-    hats = _HAT.splitlines()
-    for y, row in enumerate(_ROWS.splitlines()):
+    layers = zip(_ROWS.splitlines(), _FOREGROUND.splitlines(), _BACKGROUND.splitlines())
+    for row, front, back in layers:
         line = Text(no_wrap=True)
-        roles = hats[y] if y < len(hats) else ""
-        for character, role in zip(row.ljust(WIDTH), roles.ljust(WIDTH)):
-            line.append(character, _STYLES[role])
+        for character, ink, fill in zip(
+            row.ljust(WIDTH), front.ljust(WIDTH, "."), back.ljust(WIDTH, ".")
+        ):
+            style = Style(color=_COLORS.get(ink, INK), bgcolor=_COLORS.get(fill, PAPER))
+            line.append(character, style)
         lines.append(line)
     return Text("\n").join(lines)

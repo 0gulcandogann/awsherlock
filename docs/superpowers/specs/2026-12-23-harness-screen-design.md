@@ -26,14 +26,20 @@ uppercase section labels, flat fills, and one accent.
 | Name | Hex | Use |
 | --- | --- | --- |
 | Paper | `#ECEDE7` | Whole background |
-| Ink | `#14181F` | Text, header rule |
-| Bosphorus Rust | `#D95448` | The one accent: wordmark, prompt, high severity, hat |
-| Ink on dark | `#E6E9ED` | Text on ink or rust |
+| Ink | `#1E142E` | Text, header rule |
+| Purple | `#7B0AD1` | The one accent: wordmark, prompt, menu, cap |
+| Alert | `#A21746` | High severity and problems only |
+| Light | `#F1EAFB` | Text on purple |
+
+Ink and purple come from AWSherlock's own HTML report. The first version used the
+maintainer's latentshift.ai brand sheet; they found it too close to a copy and asked for
+purple.
 
 Never pure black or white, no gradients, no shadows. Muted text and hairlines are ink mixed
 into paper. Severity is always written as a word, so color is never the only signal.
 
-The mascot is the existing cat, smaller, wearing a rust hard hat with a lambda on it.
+The mascot is the existing cat, smaller, in a sideways snapback cap with a lambda on it. The
+cap covers the left ear and its flat brim carries an orange sticker.
 
 ## Screen
 

@@ -826,7 +826,7 @@ without learning options first.
 awsherlock
 ```
 
-![The AWSherlock screen: the opening page and a list of findings from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/harness-screen.png)
+![The AWSherlock screen: the command menu and a list of findings from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/harness-screen.png)
 
 | Type | To |
 | --- | --- |

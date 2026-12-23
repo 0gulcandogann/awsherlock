@@ -1,15 +1,17 @@
-"""Brand colors and layout. Three colors, flat fills, one accent."""
+"""Colors and layout: AWSherlock's own purple and ink on a calm paper page."""
 
 PAPER = "#ECEDE7"
-INK = "#14181F"
-RUST = "#D95448"
-ON_DARK = "#E6E9ED"
+INK = "#1E142E"  # Ink and purple match the HTML report.
+PURPLE = "#7B0AD1"  # The one accent: wordmark, prompt, menu, cap.
+PURPLE_DEEP = "#43107A"
+ON_DARK = "#F1EAFB"
+ALERT = "#A21746"  # High severity and problems only, so the accent never means danger.
+ORANGE = "#E98C52"  # The sticker on the cap.
 
-# Ink mixed into paper, so nothing is a neutral gray, pure black or pure white.
-MUTED = "#5D6062"
-HAIRLINE = "#C9CBC6"
-RAISED = "#E2E3DD"
-RUST_TEXT = "#B23C31"  # Rust darkened for small text on paper.
+# Ink and purple mixed into paper, so nothing is a neutral gray, pure black or pure white.
+MUTED = "#655A70"
+HAIRLINE = "#CDC6D3"
+RAISED = "#E1DDE5"
 
 CSS = f"""
 Screen {{
@@ -30,14 +32,14 @@ Screen {{
     scrollbar-size-vertical: 1;
     scrollbar-color: {HAIRLINE};
     scrollbar-color-hover: {MUTED};
-    scrollbar-color-active: {RUST};
+    scrollbar-color-active: {PURPLE};
     scrollbar-background: {PAPER};
     scrollbar-background-hover: {PAPER};
     scrollbar-background-active: {PAPER};
 }}
 #log > * {{ height: auto; margin-bottom: 1; }}
 #welcome {{ height: auto; margin: 0 0 1 0; }}
-#mascot {{ width: 38; height: auto; }}
+#mascot {{ width: 41; height: auto; }}
 #intro {{ width: 1fr; height: auto; }}
 .asked {{ color: {INK}; text-style: bold; }}
 .quiet {{ color: {MUTED}; }}
@@ -58,13 +60,13 @@ MarkdownFence {{ background: {RAISED}; }}
     scrollbar-background: {PAPER};
 }}
 #menu > .option-list--option {{ padding: 0 1; }}
-#menu > .option-list--option-highlighted {{ background: {INK}; color: {ON_DARK}; }}
+#menu > .option-list--option-highlighted {{ background: {PURPLE}; color: {ON_DARK}; }}
 #menu.open {{ display: block; }}
 #entry {{ height: 3; border-top: solid {INK}; border-bottom: solid {HAIRLINE}; }}
-#mark {{ width: 3; color: {RUST}; text-style: bold; padding: 0 0 0 1; }}
+#mark {{ width: 3; color: {PURPLE}; text-style: bold; padding: 0 0 0 1; }}
 #prompt {{ width: 1fr; height: 1; border: none; padding: 0; background: {PAPER}; color: {INK}; }}
 #prompt:focus {{ border: none; background: {PAPER}; background-tint: {PAPER} 0%; }}
-#prompt > .input--cursor {{ background: {RUST}; color: {ON_DARK}; text-style: none; }}
+#prompt > .input--cursor {{ background: {PURPLE}; color: {ON_DARK}; text-style: none; }}
 #prompt > .input--placeholder {{ color: {MUTED}; }}
 #prompt > .input--selection {{ background: {INK}; color: {ON_DARK}; }}
 #status {{ height: 1; margin-bottom: 1; }}

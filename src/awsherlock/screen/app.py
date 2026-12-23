@@ -101,7 +101,7 @@ class HarnessApp(App[None]):
     # Layout
 
     def compose(self) -> ComposeResult:
-        wordmark = Text.assemble(("aws", f"bold {theme.INK}"), ("herlock", f"bold {theme.RUST}"))
+        wordmark = Text.assemble(("aws", f"bold {theme.INK}"), ("herlock", f"bold {theme.PURPLE}"))
         with Vertical(id="page"):
             with Horizontal(id="head"):
                 yield Static(wordmark, id="wordmark")
@@ -122,9 +122,9 @@ class HarnessApp(App[None]):
         self.register_theme(
             Theme(
                 name="paper",
-                primary=theme.RUST,
+                primary=theme.PURPLE,
                 secondary=theme.INK,
-                accent=theme.RUST,
+                accent=theme.PURPLE,
                 foreground=theme.INK,
                 background=theme.PAPER,
                 surface=theme.PAPER,
@@ -160,7 +160,7 @@ class HarnessApp(App[None]):
             ),
             Text(""),
             Text.assemble(
-                ("/scan", f"bold {theme.RUST_TEXT}"),
+                ("/scan", f"bold {theme.PURPLE}"),
                 (" to begin. Scans never change AWS.", theme.MUTED),
             ),
         )
@@ -209,10 +209,25 @@ class HarnessApp(App[None]):
             else []
         )
         for name, description in matches:
-            menu.add_option(Option(Text(f"{name:<12}{description}"), id=name))
+            menu.add_option(Option(self.menu_label(name, description), id=name))
         menu.set_class(bool(matches), "open")
         if matches:
             menu.highlighted = 0
+
+    @staticmethod
+    def menu_label(name: str, description: str, *, chosen: bool = False) -> Text:
+        color = theme.ON_DARK if chosen else theme.PURPLE
+        return Text.assemble((f"{name:<12}", f"bold {color}"), description)
+
+    @on(OptionList.OptionHighlighted, "#menu")
+    def color_menu(self, event: OptionList.OptionHighlighted) -> None:
+        """Purple names would vanish on the purple bar, so the chosen one turns light."""
+        descriptions = dict(views.COMMANDS)
+        for option in event.option_list.options:
+            label = self.menu_label(
+                option.id, descriptions[option.id], chosen=option.id == event.option_id
+            )
+            event.option_list.replace_option_prompt(option.id, label)
 
     def highlighted_command(self) -> str | None:
         menu = self.query_one("#menu", OptionList)
@@ -284,7 +299,7 @@ class HarnessApp(App[None]):
         if line.lower() in {"/exit", "/quit", "exit", "quit"}:
             self.exit()
             return
-        asked = Text.assemble(("›  ", f"bold {theme.RUST}"), terminal_text(line))
+        asked = Text.assemble(("›  ", f"bold {theme.PURPLE}"), terminal_text(line))
         widget = self.show(Static(asked, classes="asked"))
         if self.busy is not None:
             self.problem("Still working. Wait for the current step to finish.")

@@ -14,7 +14,7 @@ from awsherlock.agent.citations import Citations
 from awsherlock.agent.session import Scan, coverage_rows
 from awsherlock.branding import terminal_text
 from awsherlock.models import Finding, Severity
-from awsherlock.screen.theme import HAIRLINE, INK, MUTED, ON_DARK, RUST, RUST_TEXT
+from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ON_DARK, PURPLE
 
 COMMANDS = (
     ("/scan", "Scan the account, read-only"),
@@ -32,8 +32,8 @@ COMMANDS = (
 )
 _ORDER = {severity: index for index, severity in enumerate(Severity)}
 _STYLES = {
-    Severity.CRITICAL: f"bold {ON_DARK} on {RUST}",
-    Severity.HIGH: f"bold {RUST_TEXT}",
+    Severity.CRITICAL: f"bold {ON_DARK} on {ALERT}",
+    Severity.HIGH: f"bold {ALERT}",
     Severity.MEDIUM: f"bold {INK}",
     Severity.LOW: MUTED,
     Severity.INFO: MUTED,
@@ -227,7 +227,7 @@ def coverage_view(scans: list[Scan]) -> RenderableType:
             )
             complete = row["status"] == "COMPLETE"
             status = Text(row["status"].replace("_", " ").lower())
-            status.stylize(MUTED if complete else f"bold {RUST_TEXT}")
+            status.stylize(MUTED if complete else f"bold {ALERT}")
             table.add_row(Text(safe(row["service"])), Text(safe(region)), status, Text(detail))
     note = "Complete means the supported checks ran. It does not mean the service is secure."
     return section("Coverage", table, Text(f"\n{note}", style=MUTED))
@@ -237,7 +237,7 @@ def checks_view(citations: Citations, gaps: list[str]) -> Text | None:
     """What AWSherlock itself found when it checked a model's answer."""
     lines = Text()
     if citations.unbacked:
-        lines.append("Not backed by a scan  ", style=f"bold {RUST_TEXT}")
+        lines.append("Not backed by a scan  ", style=f"bold {ALERT}")
         lines.append(", ".join(citations.unbacked) + "\n", style=INK)
     if citations.explained_only:
         lines.append("Explained, not found  ", style=MUTED)
@@ -253,7 +253,7 @@ def checks_view(citations: Citations, gaps: list[str]) -> Text | None:
 
 def help_view() -> RenderableType:
     table = Table.grid(padding=(0, 3, 0, 0))
-    table.add_column(style=f"bold {INK}", no_wrap=True)
+    table.add_column(style=f"bold {PURPLE}", no_wrap=True)
     table.add_column(style=MUTED)
     for name, description in COMMANDS:
         table.add_row(name, description)
@@ -264,9 +264,7 @@ def help_view() -> RenderableType:
 def notice(text: str, *, problem: bool = False) -> Text:
     """A one-line result. Problems carry a word, not only a color."""
     line = Text()
-    line.append(
-        "Problem  " if problem else "Done  ", style=f"bold {RUST_TEXT}" if problem else MUTED
-    )
+    line.append("Problem  " if problem else "Done  ", style=f"bold {ALERT}" if problem else MUTED)
     line.append(terminal_text(text, multiline=True), style=INK)
     return line
 
