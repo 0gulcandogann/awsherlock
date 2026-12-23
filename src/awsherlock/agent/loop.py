@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import functools
 import json
 import logging
+import os
 from typing import Any
 
 import anthropic
@@ -61,6 +62,8 @@ def default_model(region: str) -> str:
 def create_client(*, profile: str | None, region: str, **options: Any) -> AnthropicBedrock:
     """Use the normal AWS credential chain. The model may decline security questions."""
     fallback = f"{model_prefix(region)}.anthropic.{_FALLBACK_MODEL}"
+    if os.environ.get("AWS_BEARER_TOKEN_BEDROCK"):
+        profile = None  # As in the AWS SDKs, a Bedrock API key wins; the client rejects both.
     return AnthropicBedrock(
         aws_profile=profile,
         aws_region=region,

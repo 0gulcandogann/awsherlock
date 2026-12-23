@@ -37,7 +37,7 @@ has not yet been validated against a live AWS account.
 awsherlock scan --profile production
 ```
 
-[Installation](#installation) · [First scan](#first-scan) · [All CLI options](#command-reference) · [Reports](#reports) · [Checks and permissions](#checks-and-permissions) · [Troubleshooting](#troubleshooting)
+[Installation](#installation) · [First scan](#first-scan) · [All CLI options](#command-reference) · [Ask the agent](#ask-the-agent) · [Reports](#reports) · [Checks and permissions](#checks-and-permissions) · [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -816,6 +816,53 @@ A failed resource listing can hide resources the scanner never learned about. Th
 
 > [!IMPORTANT]
 > Exit code `0` does not mean there are no security findings. If a scan is partial, AWSherlock still writes the available report before returning `1`.
+
+## Ask the agent
+
+`awsherlock agent` answers questions about an account. It chooses which read-only scans to
+run, reads the evidence and cites the check IDs behind its answer.
+
+```bash
+pipx install "awsherlock[agent]"
+awsherlock agent "Which role should I fix first?" --profile production --regions eu-west-1
+awsherlock agent --profile production              # conversation; type exit to leave
+awsherlock agent "What is public?" --snapshot facts.json
+```
+
+If AWSherlock is already installed, run `pipx install --force "awsherlock[agent]"`.
+
+The agent uses a Claude model in Amazon Bedrock with your AWS credentials. You need access
+to the model and the `bedrock:InvokeModel` permission. AWS bills each question to the
+account that calls Bedrock.
+
+> [!IMPORTANT]
+> **Findings leave the scanner.** Account IDs, ARNs, resource names and finding evidence
+> are sent to the model in Amazon Bedrock. Secret values are never collected. All other
+> commands work without a model.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--profile` | AWS default | Profile to scan with, and to call Bedrock with. |
+| `--regions` | Profile region | Regions the agent may scan. It cannot scan others. |
+| `--snapshot` | Off | Answer from a saved snapshot. No AWS scan runs. |
+| `--expect-account` | Off | Stop unless the scan belongs to this account. |
+| `--model` | Claude Opus 5.5 | Bedrock model or inference profile ID. |
+| `--model-profile` | `--profile` | Call Bedrock from another account. |
+| `--model-region` | First scanned region | Bedrock region. By default requests stay in its geography where a regional profile exists. |
+| `--max-turns` | `15` | Model turns allowed per question. |
+
+- **What it can do:** read. It has no tool to change AWS, run commands or write files.
+- **What it cannot do:** prove that something is reachable or exploitable. Findings are
+  configuration indicators, as in every other command.
+- **Checks on the answer:** AWSherlock itself lists cited check IDs that no scan reported,
+  and prints what a scan could not check. The explanation is still written by a model, so
+  review it before you act.
+- **Limits:** 15 model turns, 3 scans and 200,000 tokens per question.
+- **Exit codes:** `0` answered, `1` not answered, `130` cancelled. Findings do not change
+  the exit code; use `scan --fail-on` in pipelines.
+- `AWS_BEARER_TOKEN_BEDROCK`, if set, is used for Bedrock instead of a profile.
+- Claude Opus 5.6 works with `--model`, but Bedrock requires 30-day prompt retention to be
+  turned on for the account first.
 
 ## Reports
 

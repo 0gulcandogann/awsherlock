@@ -31,6 +31,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+agent = [
+  "anthropic[bedrock]>=1.17,<2"
+]
 dev = [
   "pytest>=8.4,<10",
   "build>=1.2,<2",

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- New `awsherlock agent` command: ask a question about an account or a saved snapshot,
+  or hold a conversation. An AI model on Amazon Bedrock chooses read-only scans and
+  answers with check IDs. It is an optional extra, `awsherlock[agent]`; without it,
+  every other command behaves as before and no model is called.
+- Findings still come only from the existing checks. The CLI itself compares cited IDs
+  with scan results and prints coverage gaps, whether or not the model mentions them.
+- Each question is limited to 15 model turns, 3 scans and 200,000 tokens.
+
 ## v0.6.0 — 2026-12-23
 
 **Visual report release.** Presentation only. Scan JSON, Lead v2, Evidence Pack v1, snapshot, diff and Lead

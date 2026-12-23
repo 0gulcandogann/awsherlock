@@ -221,6 +221,12 @@ def test_missing_credentials_are_explained(make, monkeypatch):
         loop.ask("Hello")
 
 
+def test_bedrock_api_key_in_the_environment_wins_over_a_profile(monkeypatch):
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "synthetic")
+    client = create_client(profile="production", region="eu-west-1")
+    assert client.api_key == "synthetic" and client.aws_profile is None
+
+
 def test_failed_question_leaves_no_history(make):
     loop, server = make(500, reply(text("Fine.")))
     with pytest.raises(AgentError):

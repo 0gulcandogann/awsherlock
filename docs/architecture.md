@@ -33,6 +33,19 @@ annotations; investigations do not reevaluate excluded findings into existence.
 Default scan JSON, Lead v2, Evidence Pack v1, Coverage Diagnostics v1, diff and
 Lead Delta contracts remain unchanged. Contextual output is a separate artifact.
 
+## Optional agent
+
+`agent/` answers questions with the pipeline above. `session.py` owns in-memory scans,
+the allowed regions and the scan limit. `tools.py` wraps collection, findings, leads,
+investigations and coverage as read-only JSON functions. `loop.py` runs a model on Amazon
+Bedrock and is the only module that imports the optional Anthropic SDK. `citations.py`
+compares cited IDs with reports, and `command.py` prints citations and gaps itself.
+
+The model selects and explains; it cannot create findings, change severities, widen the
+scope, write files or call other AWS APIs. Collected text reaches it only as JSON tool
+results. A region is scanned as one scope together with IAM, because role correlation is
+scope-local. See the [design](superpowers/specs/2026-12-23-agent-core-design.md).
+
 ## Evidence boundaries
 
 Observed conditions cite exact Finding or Relationship references. Inferred
