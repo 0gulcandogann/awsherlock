@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 from rich.color import Color
+from rich.console import Console
 from rich.text import Text
 from typer.testing import CliRunner
 
@@ -20,7 +21,7 @@ from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
 from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
-from awsherlock.screen import theme, views
+from awsherlock.screen import night, theme, views
 from awsherlock.screen.app import HarnessApp, Hero, Prompt
 from awsherlock.screen.hero import STEPS, _scene, changes, frame
 from awsherlock.snapshot import Snapshot, read_snapshot
@@ -76,6 +77,7 @@ def aws(monkeypatch, tmp_path):
     for name in ("AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "NO_COLOR"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(night, "SETTINGS", tmp_path / "home" / "screen.json")
     source = read_snapshot(DEMO)
     state = SimpleNamespace(scans=[], sign_in=[])
 
@@ -354,6 +356,96 @@ async def test_load_page_reads_a_file_opens_items_and_joins_findings(screen):
     assert "was not found" in screen.page()
 
 
+def drawn(app):
+    """Every color on the screen after filters, as a set of hex values."""
+    colors = set()
+    for strip in app.screen._compositor.render_strips():
+        for segment in strip:
+            for color in (segment.style.color, segment.style.bgcolor) if segment.style else ():
+                if color is not None and color.triplet is not None:
+                    colors.add(color.triplet.hex.upper())
+    return colors
+
+
+@screen()
+async def test_dark_theme_recolors_the_whole_page_and_is_remembered(screen):
+    await screen.enter(f"/open {DEMO}")
+    light = drawn(screen.app)
+    assert theme.PAPER in light and night.remembered() is False
+    await screen.enter("/theme dark")
+    dark = drawn(screen.app)
+    assert not dark & {theme.PAPER, theme.INK, theme.PURPLE, theme.ALERT}
+    assert {theme.NIGHT[theme.PAPER], theme.NIGHT[theme.INK], theme.NIGHT[theme.ALERT]} <= dark
+    assert night.remembered() is True and HarnessApp().night is True
+    await screen.enter("/theme")  # Without a word it switches.
+    assert theme.PAPER in drawn(screen.app) and night.remembered() is False
+    await screen.enter("/theme blue")
+    assert "/theme dark or /theme light" in screen.page() and screen.app.night is False
+
+
+@pytest.mark.parametrize("content", ["", "[]", "{}", "not json", '{"theme": 1}'])
+def test_unreadable_theme_choice_means_light(content):
+    night.SETTINGS.parent.mkdir()
+    night.SETTINGS.write_text(content)
+    assert night.remembered() is False
+
+
+def test_theme_choice_that_cannot_be_saved_is_reported(monkeypatch, tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    monkeypatch.setattr(night, "SETTINGS", blocker / "screen.json")
+    assert night.remember(True) is False
+
+
+def test_night_colors_keep_text_readable():
+    def light(value):
+        channels = [int(value[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    def contrast(a, b):
+        high, low = sorted((light(a), light(b)), reverse=True)
+        return (high + 0.05) / (low + 0.05)
+
+    for palette in ({color: color for color in theme.NIGHT}, theme.NIGHT):
+        for ink in (theme.INK, theme.PURPLE, theme.ALERT, theme.MUTED):
+            assert contrast(palette[ink], palette[theme.PAPER]) >= 4.5
+        assert contrast(palette[theme.ON_DARK], palette[theme.PURPLE]) >= 4.5
+
+
+def at_width(body, width):
+    console = Console(width=width, color_system=None)
+    with console.capture() as capture:
+        console.print(body)
+    return capture.get().splitlines()
+
+
+def test_wide_screens_use_columns_and_narrow_ones_do_not():
+    from awsherlock.agent.command import open_session
+
+    session = open_session(profile=None, regions=None, snapshot_path=DEMO, expect_account=None)
+    items = views.ordered_findings(list(session.scans.values()))
+    page = views.findings_view(items, "Findings")
+    narrow, wide = at_width(page, 100), at_width(page, 200)
+    assert narrow[0] == wide[0] == "FINDINGS"
+    first = next(line for line in wide if "Lambda URL does not" in line)
+    assert "example-webhook-handler" in first and "AWSH-LAMBDA-001" in first
+    assert "example-webhook-handler" not in next(
+        line for line in narrow if "Lambda URL does not" in line
+    )
+    detail = at_width(views.finding_view(items[0]), 200)
+    assert any("Severity" in line and "Evidence" in line for line in detail)
+    assert max(map(len, wide)) <= 200
+
+
+@screen(size=(232, 43))
+async def test_wide_first_page_reaches_both_edges_without_scrolling(screen):
+    page, picture = screen.app.query_one("#page"), screen.app.query_one(Hero)
+    assert page.region.width == 232 and picture.region.width > 215
+    assert screen.app.query_one("#log").max_scroll_y == 0
+    assert "/leads" in "".join(at_width(screen.app.introduction(), 220))
+
+
 @screen()
 async def test_subscriptions_are_offered_and_claude_code_gets_the_terminal(screen, monkeypatch):
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
@@ -517,7 +609,7 @@ def test_tiny_space_gets_the_plain_name(size):
     assert hero(*size).plain == "AWSHERLOCK"
 
 
-@pytest.mark.parametrize("size", [(80, 24), (100, 34), (140, 45)])
+@pytest.mark.parametrize("size", [(80, 24), (100, 34), (140, 45), (140, 30), (200, 26), (232, 43)])
 def test_first_page_fits_without_scrolling(size):
     async def check(screen):
         assert screen.app.query_one("#log").max_scroll_y == 0

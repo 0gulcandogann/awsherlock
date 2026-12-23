@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 import json
 
-from rich.console import Group, RenderableType
+from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.padding import Padding
 from rich.rule import Rule
 from rich.table import Table
@@ -33,6 +33,7 @@ COMMANDS = (
     ("/region", "Change the regions, for example eu-west-1,us-east-1"),
     ("/model", "Who answers: codex, kiro, bedrock, anthropic or none"),
     ("/claude", "Open your Claude Code with these scans"),
+    ("/theme", "Switch between light and dark"),
     ("/clear", "Clear the page"),
     ("/help", "Show every command"),
     ("/exit", "Leave"),
@@ -46,6 +47,7 @@ _STYLES = {
     Severity.INFO: MUTED,
 }
 PAGE = 20
+WIDE = 124  # From this width on, pages use columns.
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,47 @@ def safe(value: object) -> str:
 def section(title: str, *body: RenderableType) -> Group:
     """A small label over a hairline, as on a printed reference sheet."""
     return Group(Text(title.upper(), style=MUTED), Rule(style=HAIRLINE), *body)
+
+
+class Wide:
+    """Two layouts of the same content; the space decides which one is drawn."""
+
+    def __init__(self, narrow: RenderableType, wide: RenderableType) -> None:
+        self.narrow, self.wide = narrow, wide
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        yield self.wide if options.max_width >= WIDE else self.narrow
+
+
+def split(left: list[RenderableType], right: list[RenderableType]) -> Wide:
+    """Details below each other, or side by side when there is room."""
+    if not right:
+        return Wide(Group(*left), Group(*left))
+    first = right[0]
+    top = Text(first.plain.lstrip("\n"), style=first.style) if isinstance(first, Text) else first
+    page = Table.grid(expand=True, padding=(0, 8, 0, 0))
+    page.add_column(ratio=1)
+    page.add_column(ratio=1)
+    page.add_row(Group(*left), Group(top, *right[1:]))
+    return Wide(Group(*left, *right), page)
+
+
+def listing(*columns: str) -> Table:
+    """A one-line-per-item table for wide screens.
+
+    The finding and its resource stay close together; what is left goes before the rest.
+    """
+    table = Table.grid(padding=(0, 3, 0, 0), expand=True)
+    table.add_column(justify="right", style=MUTED, width=3)
+    table.add_column(width=10)
+    table.add_column(max_width=92, overflow="fold")
+    table.add_column(max_width=48, overflow="fold")
+    table.add_column(ratio=1)
+    for _ in columns[2:]:
+        table.add_column(no_wrap=True)
+    names = [Text(name, style=MUTED) for name in columns]
+    table.add_row("", "", *names[:2], "", *names[2:])
+    return table
 
 
 def facts(rows: list[tuple[str, str]]) -> Table:
@@ -118,22 +161,38 @@ def tally(items: list[FindingItem]) -> Text:
     return text
 
 
+def _stacked() -> Table:
+    table = Table.grid(padding=(0, 2, 0, 0), expand=True)
+    table.add_column(justify="right", style=MUTED, width=3)
+    table.add_column(width=10)
+    table.add_column(ratio=1, overflow="fold")
+    return table
+
+
 def findings_view(items: list[FindingItem], title: str, *, start: int = 0) -> RenderableType:
     if not items:
         return section(
             title, Text("No findings. This does not mean the account is secure.", style=MUTED)
         )
-    table = Table.grid(padding=(0, 2, 0, 0), expand=True)
-    table.add_column(justify="right", style=MUTED, width=3)
-    table.add_column(width=10)
-    table.add_column(ratio=1, overflow="fold")
+    table = _stacked()
+    wide = listing("Finding", "Resource", "Region", "Check")
     for number, item in enumerate(items[start : start + PAGE], start + 1):
         finding = item.finding
-        body = Text(safe(finding.title), style=INK)
-        body.append(f"\n{safe(finding.resource_id)}  {safe(finding.id)}", style=MUTED)
+        name, resource = safe(finding.title), safe(finding.resource_id)
+        body = Text(name, style=INK)
+        body.append(f"\n{resource}  {safe(finding.id)}", style=MUTED)
         severity = Text(f" {finding.severity.value} ", style=_STYLES[finding.severity])
         table.add_row(str(number), severity, body)
-    parts: list[RenderableType] = [tally(items), Text(), table]
+        wide.add_row(
+            str(number),
+            severity,
+            Text(name, style=INK),
+            Text(resource, style=INK),
+            "",
+            Text(safe(finding.region or "global"), style=MUTED),
+            Text(safe(finding.id), style=MUTED),
+        )
+    parts: list[RenderableType] = [tally(items), Text(), Wide(table, wide)]
     left = len(items) - start - PAGE
     hint = "Type a number to open a finding."
     if left > 0:
@@ -148,20 +207,26 @@ def finding_view(item: FindingItem) -> RenderableType:
         "Finding",
         Text(safe(finding.title), style=f"bold {INK}"),
         Text(),
-        facts(
+        split(
             [
-                ("Severity", finding.severity.value),
-                ("Check", finding.id),
-                ("Resource", finding.resource_id),
-                ("Service", finding.service),
-                ("Region", finding.region or "global"),
-                ("Account", finding.account_id),
-            ]
+                facts(
+                    [
+                        ("Severity", finding.severity.value),
+                        ("Check", finding.id),
+                        ("Resource", finding.resource_id),
+                        ("Service", finding.service),
+                        ("Region", finding.region or "global"),
+                        ("Account", finding.account_id),
+                    ]
+                ),
+                *_paragraph("Risk", finding.risk),
+                *_paragraph("What to do", finding.remediation),
+            ],
+            [
+                *_paragraph("Evidence", evidence),
+                *_paragraph("References", "\n".join(finding.references)),
+            ],
         ),
-        *_paragraph("Risk", finding.risk),
-        *_paragraph("What to do", finding.remediation),
-        *_paragraph("Evidence", evidence),
-        *_paragraph("References", "\n".join(finding.references)),
     )
 
 
@@ -193,18 +258,28 @@ def leads_view(items: list[LeadItem]) -> RenderableType:
                 style=MUTED,
             ),
         )
-    table = Table.grid(padding=(0, 2, 0, 0), expand=True)
-    table.add_column(justify="right", style=MUTED, width=3)
-    table.add_column(width=10)
-    table.add_column(ratio=1, overflow="fold")
+    table = _stacked()
+    wide = listing("Lead", "Resources", "Pattern")
     for number, item in enumerate(items, 1):
         priority = item.lead["priority"]
         style = _STYLES[Severity.HIGH if priority == "HIGH" else Severity.MEDIUM]
-        body = Text(safe(item.lead["title"]), style=INK)
-        body.append(f"\n{safe(item.lead['pattern_id'])}", style=MUTED)
-        table.add_row(str(number), Text(f" {priority} ", style=style), body)
+        title, pattern = safe(item.lead["title"]), safe(item.lead["pattern_id"])
+        body = Text(title, style=INK)
+        body.append(f"\n{pattern}", style=MUTED)
+        label = Text(f" {priority} ", style=style)
+        table.add_row(str(number), label, body)
+        related = [*item.lead["subjects"], *item.lead["related_resources"]]
+        names = ", ".join(dict.fromkeys(safe(entry["resource_id"]) for entry in related))
+        wide.add_row(
+            str(number),
+            label,
+            Text(title, style=INK),
+            Text(names, style=INK),
+            "",
+            Text(pattern, style=MUTED),
+        )
     hint = "A lead is a reason to look, not a proven attack. Type a number to open one."
-    return section("Leads", table, Text(f"\n{hint}", style=MUTED))
+    return section("Leads", Wide(table, wide), Text(f"\n{hint}", style=MUTED))
 
 
 def lead_view(item: LeadItem, investigation: dict) -> RenderableType:
@@ -216,17 +291,26 @@ def lead_view(item: LeadItem, investigation: dict) -> RenderableType:
         "Lead",
         Text(safe(investigation["title"]), style=f"bold {INK}"),
         Text(),
-        facts(
+        split(
             [
-                ("Priority", f"{investigation['priority']}, {investigation['priority_status']}"),
-                ("Pattern", investigation["pattern_id"]),
-                ("Resources", resources),
-            ]
+                facts(
+                    [
+                        (
+                            "Priority",
+                            f"{investigation['priority']}, {investigation['priority_status']}",
+                        ),
+                        ("Pattern", investigation["pattern_id"]),
+                        ("Resources", resources),
+                    ]
+                ),
+                *_list("Observed", texts("observed")),
+                *_list("Inferred", texts("inferred")),
+            ],
+            [
+                *_list("Unknown", texts("unknown")),
+                *_list("What to do", texts("recommended_actions")),
+            ],
         ),
-        *_list("Observed", texts("observed")),
-        *_list("Inferred", texts("inferred")),
-        *_list("Unknown", texts("unknown")),
-        *_list("What to do", texts("recommended_actions")),
     )
 
 
@@ -234,12 +318,11 @@ def workflows_view(
     report: WorkflowReport, items: list[WorkflowItem], *, start: int = 0
 ) -> RenderableType:
     files = f"{count(len(report.files), 'workflow file')} read in {report.root}"
-    table = Table.grid(padding=(0, 2, 0, 0), expand=True)
-    table.add_column(justify="right", style=MUTED, width=3)
-    table.add_column(width=10)
-    table.add_column(ratio=1, overflow="fold")
+    table = _stacked()
+    wide = listing("Finding", "File", "Check")
     for number, item in enumerate(items[start : start + PAGE], start + 1):
         finding = item.finding
+        seen = Text(safe(finding.check.title), style=INK)
         body = Text(safe(finding.check.title), style=INK)
         body.append(
             f"\n{safe(finding.path)}:{finding.line}  {finding.check.identifier}", style=MUTED
@@ -247,13 +330,22 @@ def workflows_view(
         for link in reached_roles(finding, item.links) if finding.outsider_entry else ():
             style = f"bold {ALERT}" if is_lead(finding, [link]) else MUTED
             body.append(f"\n{safe(link.describe())}", style=style)
+            seen.append(f"\n{safe(link.describe())}", style=style)
         severity = Text(f" {finding.severity.value} ", style=_STYLES[finding.severity])
         table.add_row(str(number), severity, body)
+        wide.add_row(
+            str(number),
+            severity,
+            seen,
+            Text(f"{safe(finding.path)}:{finding.line}", style=INK),
+            "",
+            Text(finding.check.identifier, style=MUTED),
+        )
     left = len(items) - start - PAGE
     hint = "Type a number to open one." if items else "No findings. This does not mean safe."
     if left > 0:
         hint = f"{left} more. Type /more to continue, or a number to open one."
-    lines: list[RenderableType] = [Text(safe(files), style=MUTED), Text(), table]
+    lines: list[RenderableType] = [Text(safe(files), style=MUTED), Text(), Wide(table, wide)]
     for issue in report.issues if start == 0 else ():
         lines.append(Text(f"Not read: {safe(issue.path)}. {issue.message}", style=ALERT))
     if start == 0 and any(link.state == "not scanned" for item in items for link in item.links):
@@ -271,19 +363,25 @@ def workflow_view(item: WorkflowItem) -> RenderableType:
         "Pipeline finding",
         Text(safe(finding.check.title), style=f"bold {INK}"),
         Text(),
-        facts(
+        split(
             [
-                ("Severity", finding.severity.value),
-                ("Check", finding.check.identifier),
-                ("File", f"{finding.path}:{finding.line}"),
-                ("Job", finding.job or "whole workflow"),
-                ("Seen", finding.detail),
-            ]
+                facts(
+                    [
+                        ("Severity", finding.severity.value),
+                        ("Check", finding.check.identifier),
+                        ("File", f"{finding.path}:{finding.line}"),
+                        ("Job", finding.job or "whole workflow"),
+                        ("Seen", finding.detail),
+                    ]
+                ),
+                *_list("AWS", [f"This job {text}." for text in reaches]),
+            ],
+            [
+                *_paragraph("Risk", finding.check.risk),
+                *_paragraph("What to do", finding.check.remediation),
+                *_paragraph("References", finding.check.reference),
+            ],
         ),
-        *_list("AWS", [f"This job {text}." for text in reaches]),
-        *_paragraph("Risk", finding.check.risk),
-        *_paragraph("What to do", finding.check.remediation),
-        *_paragraph("References", finding.check.reference),
     )
 
 
@@ -298,12 +396,12 @@ def load_view(
         )
         for entry in measurements
     ]
-    table = Table.grid(padding=(0, 2, 0, 0), expand=True)
-    table.add_column(justify="right", style=MUTED, width=3)
-    table.add_column(width=10)
-    table.add_column(ratio=1, overflow="fold")
+    table = _stacked()
+    wide = listing("Finding", "Resource", "Last 14 days", "Check")
     for number, item in enumerate(items[start : start + PAGE], start + 1):
         finding, subject = item.finding, item.finding.subject
+        seen = Text(finding.check.title, style=INK)
+        seen.append(f"\n{finding.detail}", style=MUTED)
         body = Text(finding.check.title, style=INK)
         body.append(
             f"\n{subject.service} {safe(subject.name)}  {finding.check.identifier}", style=MUTED
@@ -314,16 +412,31 @@ def load_view(
             body.append(f"  {measured.label.lower()}", style=MUTED)
         body.append(f"\n{finding.detail}", style=MUTED)
         for check, severity, title in item.links[:1]:
-            body.append(f"\nAlso {severity}: {safe(title)}  {check}", style=f"bold {ALERT}")
+            also = f"\nAlso {severity}: {safe(title)}  {check}"
+            body.append(also, style=f"bold {ALERT}")
+            seen.append(also, style=f"bold {ALERT}")
         severity = Text(f" {finding.severity.value} ", style=_STYLES[finding.severity])
         table.add_row(str(number), severity, body)
+        chart = Text()
+        if measured is not None:
+            chart.append(sparkline(measured.days), style=PURPLE)
+            chart.append(f"\n{measured.label.lower()}", style=MUTED)
+        wide.add_row(
+            str(number),
+            severity,
+            seen,
+            Text(f"{subject.service} {safe(subject.name)}", style=INK),
+            "",
+            chart,
+            Text(finding.check.identifier, style=MUTED),
+        )
     left = len(items) - start - PAGE
     hint = "Type a number to open one."
     if not items:
         hint = "No findings. This does not mean there is room for more load."
     elif left > 0:
         hint = f"{left} more. Type /more to continue, or a number to open one."
-    lines += [Text(), table]
+    lines += [Text(), Wide(table, wide)]
     for gap in [gap for entry in measurements for gap in entry.gaps()] if start == 0 else ():
         lines.append(Text(f"Not measured: {safe(gap)}", style=ALERT))
     return section("Load and scaling", *lines, Text(f"\n{hint}", style=MUTED))
@@ -347,21 +460,30 @@ def load_finding_view(item: LoadItem) -> RenderableType:
         "Load finding",
         Text(finding.check.title, style=f"bold {INK}"),
         Text(),
-        facts(
+        split(
             [
-                ("Severity", finding.severity.value),
-                ("Check", finding.check.identifier),
-                ("Resource", f"{subject.service} {subject.kind} {subject.name}"),
-                ("Region", finding.region),
-                ("Seen", finding.detail),
-            ]
+                facts(
+                    [
+                        ("Severity", finding.severity.value),
+                        ("Check", finding.check.identifier),
+                        ("Resource", f"{subject.service} {subject.kind} {subject.name}"),
+                        ("Region", finding.region),
+                        ("Seen", finding.detail),
+                    ]
+                ),
+                Text(),
+                table,
+            ],
+            [
+                *_list(
+                    "Security",
+                    [f"{level}: {title} [{check}]" for check, level, title in item.links],
+                ),
+                *_paragraph("Risk", finding.check.risk),
+                *_paragraph("What to do", finding.check.remediation),
+                *_paragraph("References", finding.check.reference),
+            ],
         ),
-        Text(),
-        table,
-        *_list("Security", [f"{level}: {title} [{check}]" for check, level, title in item.links]),
-        *_paragraph("Risk", finding.check.risk),
-        *_paragraph("What to do", finding.check.remediation),
-        *_paragraph("References", finding.check.reference),
     )
 
 
@@ -403,6 +525,21 @@ def checks_view(citations: Citations, gaps: list[str]) -> Text | None:
         lines.append("  /coverage explains why", style=MUTED)
     lines.rstrip()
     return lines if lines.plain else None
+
+
+def first_steps() -> Table:
+    table = Table.grid(padding=(0, 3, 0, 0))
+    table.add_column(style=f"bold {PURPLE}", no_wrap=True)
+    table.add_column(style=MUTED)
+    for name, description in (
+        ("/leads", "What to fix first"),
+        ("/cicd", "Who can start your pipelines"),
+        ("/load", "What is about to hit a limit"),
+        ("/theme", "Light or dark"),
+        ("/help", "Every command"),
+    ):
+        table.add_row(name, description)
+    return table
 
 
 def help_view() -> RenderableType:

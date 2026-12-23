@@ -12,14 +12,26 @@ MUTED = "#655A70"
 HAIRLINE = "#CDC6D3"
 RAISED = "#E1DDE5"
 
+# The same page at night. Every color above has exactly one partner here.
+NIGHT = {
+    PAPER: "#15111C",
+    INK: "#ECE7F2",
+    PURPLE: "#B388FF",
+    ON_DARK: "#15111C",  # Text on purple, which is light at night.
+    ALERT: "#FF7A93",
+    ORANGE: "#F0803C",
+    MUTED: "#9D92AB",
+    HAIRLINE: "#3B3247",
+    RAISED: "#231C2E",
+}
+
 CSS = f"""
 Screen {{
     background: {PAPER};
     color: {INK};
-    align-horizontal: center;
     layers: base menu;
 }}
-#page {{ width: 100%; max-width: 104; height: 100%; padding: 1 4 0 4; }}
+#page {{ width: 100%; height: 100%; padding: 1 4 0 4; }}
 #head {{ height: 1; }}
 #wordmark {{ width: 1fr; }}
 #edition {{ width: auto; color: {MUTED}; }}
@@ -42,7 +54,7 @@ Screen {{
 #intro {{ width: 100%; height: auto; }}
 .asked {{ color: {INK}; text-style: bold; }}
 .quiet {{ color: {MUTED}; }}
-Markdown {{ background: {PAPER}; color: {INK}; padding: 0; margin: 0; }}
+Markdown {{ background: {PAPER}; color: {INK}; padding: 0; margin: 0; max-width: 112; }}
 Markdown > * {{ margin: 0 0 1 0; }}
 MarkdownFence {{ background: {RAISED}; }}
 #menu {{

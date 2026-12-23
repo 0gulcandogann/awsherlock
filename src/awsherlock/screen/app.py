@@ -1,7 +1,7 @@
 """The harness screen: one page, one prompt, read-only scans and optional questions."""
 
 import importlib.util
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
@@ -18,6 +18,7 @@ from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.filter import LineFilter
 from textual.geometry import Region, Size
 from textual.strip import Strip
 from textual.theme import Theme
@@ -41,7 +42,7 @@ from awsherlock.leads import investigation_leads
 from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
-from awsherlock.screen import theme, views
+from awsherlock.screen import night, theme, views
 from awsherlock.screen.hero import FRAMES_PER_SECOND, STEPS, Frame, changes, frame
 from awsherlock.snapshot import SnapshotError
 from awsherlock.workflows.links import link_roles
@@ -85,7 +86,10 @@ class Hero(Widget):
             self.set_interval(1 / FRAMES_PER_SECOND, self.advance)
 
     def rows(self) -> int:
-        return max(7, min(13, self.app.size.height - 16))  # Keep the first page unscrolled.
+        # Keep the first page unscrolled: what the rest of it needs depends on the layout.
+        if self.app.size.width - 11 >= views.WIDE:
+            return max(7, min(21, self.app.size.height - 19))
+        return max(7, min(13, self.app.size.height - 16))
 
     def get_content_height(self, container: Size, viewport: Size, width: int) -> int:
         return len(frame(width, self.rows()))
@@ -106,6 +110,10 @@ class Hero(Widget):
             return
         self.step = (self.step + 1) % STEPS
         before, self.picture = self.picture, frame(self.size.width, self.rows(), self.step)
+        if self.size.width >= views.WIDE and len(before) == len(self.picture):
+            # A large picture updates every other row in turn, which halves the work.
+            for y in range(self.step % 2, len(before), 2):
+                self.picture[y] = before[y]
         if len(before) != len(self.picture):
             self.refresh(layout=True)
         elif moved := changes(before, self.picture):
@@ -143,6 +151,8 @@ class HarnessApp(App[None]):
         self.history: list[str] = []
         self.position = 0
         self._interrupted = -10.0
+        self.night = night.remembered()
+        self._night = night.Night()
         self.commands: dict[str, Callable[[str], None]] = {
             "/scan": self.command_scan,
             "/findings": self.command_findings,
@@ -157,6 +167,7 @@ class HarnessApp(App[None]):
             "/region": self.command_region,
             "/model": self.command_model,
             "/claude": self.command_claude,
+            "/theme": self.command_theme,
             "/clear": self.command_clear,
             "/help": lambda value: self.show(views.help_view()),
             "/exit": lambda value: self.exit(),
@@ -164,6 +175,10 @@ class HarnessApp(App[None]):
         }
 
     # Layout
+
+    def get_line_filters(self) -> Sequence[LineFilter]:
+        filters = super().get_line_filters()
+        return [*filters, self._night] if self.night else filters
 
     def compose(self) -> ComposeResult:
         wordmark = Text.assemble(
@@ -211,24 +226,26 @@ class HarnessApp(App[None]):
         self.query_one("#log").mount(Vertical(Hero(id="hero"), intro, id="welcome"))
 
     def introduction(self) -> RenderableType:
-        page = Table.grid(expand=True, padding=(0, 4, 0, 1))
-        page.add_column(no_wrap=True)
-        page.add_column(ratio=1)
         pitch = Text("Find AWS misconfigurations\nbefore they become incidents.\n\n")
         pitch.stylize(f"bold {theme.INK}")
         pitch.append("/scan", f"bold {theme.PURPLE}")
         pitch.append(" to begin. It only reads.", theme.MUTED)
-        page.add_row(
-            pitch,
-            views.facts(
-                [
-                    ("Profile", self.profile or "default"),
-                    ("Region", ", ".join(self.regions) or "not set, use /region"),
-                    ("Model", self.model_name()),
-                ]
-            ),
+        scope = views.facts(
+            [
+                ("Profile", self.profile or "default"),
+                ("Region", ", ".join(self.regions) or "not set, use /region"),
+                ("Model", self.model_name()),
+            ]
         )
-        return page
+        narrow = Table.grid(expand=True, padding=(0, 4, 0, 1))
+        narrow.add_column(no_wrap=True)
+        narrow.add_column(ratio=1)
+        narrow.add_row(pitch, scope)
+        wide = Table.grid(expand=True, padding=(0, 4, 0, 1))
+        for _ in range(3):
+            wide.add_column(ratio=1)
+        wide.add_row(pitch, scope, views.first_steps())
+        return views.Wide(narrow, wide)
 
     def model_name(self) -> str:
         if self.provider is None:
@@ -712,6 +729,18 @@ class HarnessApp(App[None]):
                 "AWSherlock."
             )
         )
+
+    def command_theme(self, value: str) -> None:
+        choice = value.lower() or ("light" if self.night else "dark")
+        if choice not in {"dark", "light"}:
+            self.problem("Type /theme dark or /theme light.")
+            return
+        self.night = choice == "dark"
+        kept = night.remember(self.night)
+        for widget in self.screen.walk_children(with_self=True):
+            widget.refresh()
+        ending = "It stays for next time." if kept else "It could not be saved for next time."
+        self.show(views.notice(f"{choice.capitalize()} theme. {ending}"))
 
     def command_clear(self, value: str) -> None:
         for block in list(self.query_one("#log").children):
