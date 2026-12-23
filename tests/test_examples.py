@@ -32,3 +32,15 @@ def test_demo_reports_match_snapshot(monkeypatch, tmp_path):
         assert result.exit_code == 1
         assert "Invalid" not in result.output
     assert (tmp_path / "demo.html").is_file()
+
+
+def test_investigation_demo_report_matches_snapshot(tmp_path):
+    source = EXAMPLES / "demo-investigation-snapshot.json"
+    output = tmp_path / "investigation.html"
+    result = CliRunner().invoke(
+        app, ["scan", str(source), "--output", "html", "--report-file", str(output)]
+    )
+    assert result.exit_code == 1  # The synthetic snapshot has incomplete coverage.
+    assert (EXAMPLES / "demo-investigation-report.html").read_text(
+        encoding="utf-8"
+    ) == output.read_text(encoding="utf-8")

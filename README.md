@@ -2,13 +2,12 @@
 
 # AWSherlock
 
-**AWSherlock v0.5.1 — Contextual Investigation Engine.**
-Despite its patch version number, **v0.5.1 contains substantial feature
-additions**: the complete investigation engine, contextual priority and offline
-graph are official v0.5.1 features. This numbering does not reduce their scope.
+**AWSherlock v0.6.0 — Visual Investigation Report.**
+The offline HTML report now draws the evidence behind each investigation in two
+views, Architecture and Review paths.
 
-[![Release v0.5.1](https://img.shields.io/badge/release-v0.5.1-FF9900?style=flat-square)](https://github.com/0gulcandogann/awsherlock/releases/tag/v0.5.1)
-[![PyPI v0.5.1](https://img.shields.io/badge/PyPI-v0.5.1-FF9900?style=flat-square)](https://pypi.org/project/awsherlock/0.5.1/)
+[![Release v0.6.0](https://img.shields.io/badge/release-v0.6.0-FF9900?style=flat-square)](https://github.com/0gulcandogann/awsherlock/releases/tag/v0.6.0)
+[![PyPI v0.6.0](https://img.shields.io/badge/PyPI-v0.6.0-FF9900?style=flat-square)](https://pypi.org/project/awsherlock/0.6.0/)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 [![42 security checks](https://img.shields.io/badge/security_checks-42-7C3AED?style=flat-square)](#checks)
 [![11 supported AWS services](https://img.shields.io/badge/AWS_services-11_supported-FF9900?style=flat-square)](#checks)
@@ -16,16 +15,16 @@ graph are official v0.5.1 features. This numbering does not reduce their scope.
 
 AWSherlock is a command-line scanner for AWS security configuration. It has 42 registered checks across 11 supported services: 29 default configuration checks across seven services, six opt-in IAM identity governance checks, three opt-in RDS checks, one opt-in GuardDuty check, one opt-in DynamoDB check and two opt-in Amazon Bedrock checks. Reports appear in your terminal, as JSON, or as a standalone investigation-oriented HTML file. Snapshot schema v2 records positive workload relationships, and five conservative Lead patterns connect exact supporting findings and relationships without claiming effective access or an attack path.
 
-Version 0.5.1 adds evidence-aware contextual investigations over those same
+Since version 0.5.1, evidence-aware contextual investigations cover those same
 five patterns: separate observed, inferred and unknown conditions, explained
 review priority, visible coverage limitations and an offline Investigation Graph.
 No Finding severity, Lead identity or snapshot schema changes are required.
 See [contextual investigations](docs/contextual-investigations.md),
-[architecture](docs/architecture.md) and [release notes](docs/releases/v0.5.1.md).
-The [changelog](docs/changelog.md) records this release strategy and the
-additional graph, coverage, AWS error-handling and validation improvements.
-The [final readiness report](docs/releases/v0.5.1-readiness.md) distinguishes
-the complete local Chrome regression, historical sandbox restrictions and untested live AWS.
+[architecture](docs/architecture.md) and [release notes](docs/releases/v0.6.0.md).
+The [changelog](docs/changelog.md) lists every change. The investigation engine
+has not yet been validated against a live AWS account.
+
+![Review paths view of the HTML report, built from synthetic data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/358479b325fad97ac135e8fb5d509241c71584bf/docs/assets/report-review-paths.png)
 
 > [!TIP]
 > **Install from PyPI.** You can also install AWSherlock directly from [PyPI](https://pypi.org/project/awsherlock/) with `pipx install awsherlock`. See [PyPI installation](#pypi-installation) for pip and upgrade commands.
@@ -1506,6 +1505,10 @@ To report a suspected vulnerability in AWSherlock, use [private vulnerability re
 Findings are configuration indicators for review. Complete coverage applies only to supported checks and known resources. Treat all reports and snapshots as sensitive audit data.
 
 ## Release notes
+
+Version [0.6.0](docs/releases/v0.6.0.md) redesigns the offline HTML report: Architecture
+and Review paths graph views, service icons, a severity bar and layouts for narrow
+screens. Scan JSON, snapshots, Leads, Evidence Packs and exit codes are unchanged.
 
 Version [0.5.1](docs/releases/v0.5.1.md) derives contextual investigations from all existing Leads,
 separates observations/inferences/unknowns, explains bounded priority and adds an

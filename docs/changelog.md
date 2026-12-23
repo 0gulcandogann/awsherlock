@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased — visual report
+## v0.6.0 — 2026-12-23
 
-Presentation only. Scan JSON, Lead v2, Evidence Pack v1, snapshot, diff and Lead
+**Visual report release.** Presentation only. Scan JSON, Lead v2, Evidence Pack v1, snapshot, diff and Lead
 Delta contracts are unchanged. The report stays one offline file with inline
 CSS, JS and SVG, no external fonts, libraries or images.
 
@@ -32,8 +32,9 @@ CSS, JS and SVG, no external fonts, libraries or images.
   two per row on phones with scaling icons, and long condition codes break after
   underscores instead of mid-word.
 - Inline cloud-and-magnifier favicon (a `data:` URI, no external file).
-- Own inline SVG glyphs for 11 services plus a generic fallback, with AWS-style
-  category colors. Color is never the only signal; labels name each service.
+- AWS Architecture Icons for 11 services, embedded as inline SVG, plus a generic
+  fallback and AWS-style category colors. Color is never the only signal; labels
+  name each service. See the [third-party notices](third-party-notices.md).
 - Motion: one hero scan sweep, counting stat tiles, filling severity bars, and a
   staged reveal of graph nodes and edges. All motion is opt-in through
   `prefers-reduced-motion: no-preference` and is removed in print.
@@ -44,7 +45,11 @@ CSS, JS and SVG, no external fonts, libraries or images.
   Screenshots are in `docs/assets/`.
 - New synthetic `examples/demo-investigation-snapshot.json` (two Leads) built by
   `scripts/build_investigation_demo.py`. `examples/demo-report.html` was
-  regenerated because the report now carries the inline glyph sprite.
+  regenerated because the report now carries the inline icon sprite.
+- The release smoke check accepts the report's inline `data:` favicon and still
+  rejects any remote asset.
+- Tests cover newer botocore releases, which retry expired tokens. Attempts stay
+  bounded and the affected coverage stays incomplete. Scanner code is unchanged.
 
 ## v0.5.1 — 2026-10-21
 
