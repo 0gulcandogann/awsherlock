@@ -61,8 +61,9 @@ temporary folder. See the [design](superpowers/specs/2026-12-23-subscriptions-de
 `screen/` is the default entrance for a person at a terminal. `app.py` handles input,
 commands and background work, `views.py` turns existing results into text, and `theme.py`
 `hero.py` and `night.py` hold the look.
-`backdrop.py` paints the particles into empty cells as Textual's last drawing step; it uses a
-private class, so check it when Textual is upgraded. It reuses `agent/session.py`, so scans, limits and answer
+`backdrop.py` paints the particles into empty cells as Textual's last drawing step, and between
+Textual's updates writes only the changed dots straight to the terminal. It uses a private class
+and the app's private `_display`, so check both when Textual is upgraded. It reuses `agent/session.py`, so scans, limits and answer
 checks match `awsherlock agent`. AWS text is always passed as literal text, never markup.
 Textual is imported only here. See the
 [design](superpowers/specs/2026-12-23-harness-screen-design.md).

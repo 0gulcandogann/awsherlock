@@ -9,7 +9,7 @@ from typing import Any
 
 import boto3
 from botocore.exceptions import BotoCoreError
-from rich.console import RenderableType
+from rich.console import COLOR_SYSTEMS, RenderableType
 from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
@@ -20,7 +20,6 @@ from textual.color import Color
 from textual.geometry import Region
 from textual.strip import Strip
 from textual.theme import Theme
-from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import Input, Markdown, OptionList, Static
 from textual.widgets.option_list import Option
@@ -42,8 +41,7 @@ from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import night, theme, views
-from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen
-from awsherlock.screen.hero import FRAMES_PER_SECOND, STEPS
+from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError
 from awsherlock.workflows.links import link_roles
 from awsherlock.workflows.models import WorkflowReport
@@ -60,6 +58,7 @@ _FAILURES = (
     OSError,
 )
 _NEEDS_VALUE = {"/open", "/region"}
+FRAMES_PER_SECOND = 24
 _REPAIR = "pipx install --force awsherlock"
 
 
@@ -138,8 +137,8 @@ class HarnessApp(App[None]):
         self.agent: Any = None
         self.busy: Activity | None = None
         self.backdrop = Backdrop()
-        self._turn = 0
-        self._gliding: Timer | None = None
+        self._drawn = monotonic()
+        self._rest = self._late = 0.0
         self.history: list[str] = []
         self.position = 0
         self._interrupted = -10.0
@@ -173,8 +172,8 @@ class HarnessApp(App[None]):
 
     def paint(self, y: int, line: dict[int, Strip | None]) -> None:
         paper = theme.NIGHT[theme.PAPER] if self.night else theme.PAPER
-        recolor = night.recolor if self.night else lambda style: style
-        self.backdrop.paint(y, line, Color.parse(paper).rgb, recolor)
+        self.backdrop.night, self.backdrop.colorless = self.night, self.no_color
+        self.backdrop.paint(y, line, Color.parse(paper).rgb)
 
     def get_line_filters(self) -> Sequence[LineFilter]:
         filters = super().get_line_filters()
@@ -183,7 +182,6 @@ class HarnessApp(App[None]):
     def compose(self) -> ComposeResult:
         with Horizontal(id="page", classes="home"):
             with Vertical(id="main"):
-                yield Static(id="brand")
                 yield Static(classes="space")
                 yield Static(id="hero")  # The words are drawn here, by the backdrop.
                 log = VerticalScroll(id="log")
@@ -223,76 +221,52 @@ class HarnessApp(App[None]):
         self.call_after_refresh(self.fit_backdrop)
 
     def fit_backdrop(self) -> None:
-        """Give the particles the new size. In a conversation their center stays in the middle."""
+        """Give the particles the new size. In a conversation their center stays where it was."""
         if not self.open:
             return
         width, height = self.size
         space = self.query_one("#hero").region
         if not space.area:
-            space = Region(0, height // 4, width, max(7, height // 4))
+            rows = max(7, min(14, height - 14))
+            space = Region(0, max(0, (height - rows - 9) // 2), width, rows)
         self.backdrop.fit(width, height, space)
         # A very narrow terminal gets the plain name.
-        self.query_one("#hero", Static).update("" if self.backdrop.mark else views.brand(0))
-        if not self.at_home and self._gliding is None:
-            self.settle()
+        self.query_one("#hero", Static).update("" if self.backdrop.mark else views.name())
+        self.set_mood()
         self.screen.refresh()
 
     def drift(self) -> None:
-        """Move the particles on the opening page and while something is being worked on."""
-        if not self.open or not self.app_focus or self._gliding is not None:
+        """Draw the next moment of the flow. It pauses while another window is in front."""
+        now = monotonic()
+        waited, self._drawn = now - self._drawn, now
+        if not self.open or not self.app_focus or self._batch_count:
             return
-        if not self.at_home and self.busy is None:
+        if self._rest > 0:  # A slow computer gets fewer frames, not a slower flow.
+            self._rest -= waited
+            self._late += waited
             return
-        self._turn += 1
-        backdrop = self.backdrop
-        backdrop.step = (backdrop.step + (1 if self.at_home else 2)) % STEPS
-        # A third of the rows in turn: the motion looks the same and costs far less.
-        self.redraw(range(self._turn % 3, self.size.height, 3))
+        self.backdrop.advance(min(0.2, waited + self._late))
+        self._late = 0.0
+        if not self.is_headless:
+            codes = self.backdrop.update(COLOR_SYSTEMS[self.console.color_system or "standard"])
+            if codes:
+                x, y = self.cursor_position
+                self._display(self.screen, Raw(f"{codes}\x1b[{y + 1};{x + 1}H"))
+        self._rest = 4 * (monotonic() - now) - 1 / FRAMES_PER_SECOND
 
-    def redraw(self, lines: Sequence[int]) -> None:
-        self.backdrop.draw(lines)
-        self.screen.refresh(*(Region(0, y, self.size.width, 1) for y in lines))
+    def set_mood(self) -> None:
+        """Bright at home, lively while something runs, faint and slow while somebody reads."""
+        mood = HOME if self.at_home else QUIET if self.busy is None else WORKING
+        self.backdrop.mood = mood
+        if self.animation_level == "none":  # TEXTUAL_ANIMATIONS=none keeps everything still.
+            self.backdrop.settle()
+            self.screen.refresh()
 
     def leave_home(self) -> None:
-        """Send the words to the corner and let the particles fade behind the answer."""
-        if not self.at_home:
-            return
-        self.query_one("#page").remove_class("home")
-        # Hold the place of the words, so the answer does not jump when they arrive.
-        lines = views.brand(self.size.height).plain.count("\n")
-        self.query_one("#brand", Static).update(Text(" " + "\n" * lines))
-        if self.animation_level == "none" or self.backdrop.mark is None:
-            self.settle()
-            return
-        start, frames, done = self.backdrop.place, 9, 0
-
-        def glide() -> None:
-            nonlocal done
-            if not self.open:
-                return
-            done += 1
-            share = 1 - (1 - done / frames) ** 3  # Fast at first, then it settles.
-            self.backdrop.place = tuple(round(a + (b - a) * share) for a, b in zip(start, (4, 1)))
-            self.backdrop.faint = min(WORKING, done // 3)
-            if done == frames:
-                self.settle()
-            else:
-                self.redraw(range(self.size.height))
-
-        self._gliding = self.set_interval(0.04, glide)
-
-    def settle(self) -> None:
-        if self._gliding is not None:
-            self._gliding.stop()
-            self._gliding = None
-        self.backdrop.mark = None
-        self.query_one("#brand", Static).update(views.brand(self.size.height))
-        self.calm()
-
-    def calm(self) -> None:
-        """Quiet while somebody reads, a little stronger while something runs."""
-        self.backdrop.faint = QUIET if self.busy is None else WORKING
-        self.redraw(range(self.size.height))
+        """The words crumble away and the particles fade behind the answer."""
+        if self.at_home:
+            self.query_one("#page").remove_class("home")
+            self.set_mood()
 
     def on_mount(self) -> None:
         self.register_theme(
@@ -312,7 +286,7 @@ class HarnessApp(App[None]):
         self.query_one("#menu").can_focus = False
         self.use_scope(self.profile, None)
         self.query_one(Prompt).focus()
-        if self.animation_level != "none":  # TEXTUAL_ANIMATIONS=none keeps everything still.
+        if self.animation_level != "none":
             self.set_interval(1 / FRAMES_PER_SECOND, self.drift)
 
     def model_name(self) -> str:
@@ -425,8 +399,6 @@ class HarnessApp(App[None]):
         log.scroll_relative(y=direction * max(1, log.size.height - 2), animate=False)
 
     def on_unmount(self) -> None:
-        if self._gliding is not None:  # Leaving while the words are on their way.
-            self._gliding.stop()
         close = getattr(self.agent, "close", None)
         if close is not None:
             close()
@@ -512,12 +484,12 @@ class HarnessApp(App[None]):
         busy = Activity(text)
         self.busy = busy
         self.show(busy)
-        self.calm()
+        self.set_mood()
 
         def finish(result: Any, failure: Exception | None) -> None:
             self.busy = None
             busy.remove()
-            self.calm()
+            self.set_mood()
             if busy.seconds >= 1:
                 self.show(views.took(busy.work, busy.seconds))
             if failure is None:
@@ -830,11 +802,7 @@ class HarnessApp(App[None]):
 
     def command_clear(self, value: str) -> None:
         self.query_one("#log").remove_children()
-        if self._gliding is not None:
-            self.settle()
         self.query_one("#page").add_class("home")
-        self.query_one("#brand", Static).update("")
-        self.backdrop.faint = HOME
         self.refresh_status()
         self.call_after_refresh(self.fit_backdrop)
 

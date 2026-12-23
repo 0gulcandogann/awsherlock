@@ -18,7 +18,6 @@ from awsherlock.load.rules import number as number_text, shown_trend, sparkline,
 from awsherlock.models import Finding, Severity
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
-from awsherlock.screen.hero import tiny_wordmark
 from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ORANGE, PURPLE
 
 COMMANDS = (
@@ -132,11 +131,9 @@ def took(work: str, seconds: float) -> Text:
     return Text(f"✓ {past.get(work, 'Worked')} for {seconds:.0f}s", style=MUTED)
 
 
-def brand(height: int) -> Text:
-    """The words in the corner of a conversation: one line where rows are scarce."""
-    if height < 30:
-        return Text.assemble(("aws", f"bold {ORANGE}"), ("herlock", f"bold {PURPLE}"))
-    return Text("\n").join(Text.assemble(*line) for line in tiny_wordmark())
+def name() -> Text:
+    """The words for a terminal too narrow for the large ones."""
+    return Text.assemble(("aws", f"bold {ORANGE}"), ("herlock", f"bold {PURPLE}"))
 
 
 def keys(*, home: bool) -> Text:

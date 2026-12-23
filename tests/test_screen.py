@@ -6,14 +6,18 @@ from dataclasses import replace
 import functools
 from pathlib import Path
 import subprocess
+import re
 import sys
 import threading
 from types import SimpleNamespace
 
 import pytest
-from rich.color import Color
+from rich.color import Color, ColorSystem
 from rich.console import Console
+from rich.segment import Segment
+from rich.style import Style
 from textual.geometry import Region
+from textual.strip import Strip
 from typer.testing import CliRunner
 
 from awsherlock.agent.answer import Answer
@@ -25,7 +29,7 @@ from awsherlock.collectors.common import CollectionResult
 from awsherlock.screen import night, theme, views
 from awsherlock.screen.app import Activity, HarnessApp, Prompt
 from awsherlock.screen.backdrop import CLEAR, HOME, QUIET, WORKING, Backdrop
-from awsherlock.screen.hero import LARGE, SMALL, STEPS, Field, fade, tiny_wordmark
+from awsherlock.screen.hero import LARGE, SMALL, Field, pens
 from awsherlock.snapshot import Snapshot, read_snapshot
 from test_workflows import ENTRY, ROLE, steps, write
 
@@ -562,63 +566,66 @@ def test_long_lists_continue_with_more():
     globals()["screen"]()(check)()
 
 
-def characters(field, step, faint=HOME):
-    loose = field.loose(step)
-    return [
-        "".join(letter for letter, _ in field.row(y, step, loose.get(y, {}), faint))
-        for y in range(field.rows)
-    ]
+def lit(row):
+    return [bool(cell) for cell in row]
 
 
-def test_particles_cover_the_whole_terminal_and_move_in_a_loop():
+def test_particles_cover_the_whole_terminal_and_flow_evenly():
     field = Field(120, 40, 60, 14)
-    frames = [characters(field, step) for step in range(STEPS)]
-    assert [len(line) for line in frames[0]] == [120] * 40
-    assert frames[0] == characters(Field(120, 40, 60, 14), 0)
-    lit = [[letter != " " for letter in line] for line in frames[0]]
+    frames = [field.frame(step * 0.08 / 24) for step in range(48)]  # Two seconds at home.
+    assert [len(row) for row in frames[0]] == [120] * 40
+    assert frames[0] == Field(120, 40, 60, 14).frame(0)
     for top in range(0, 40, 10):  # Every part of the terminal has some.
         for left in range(0, 120, 30):
-            assert any(lit[y][x] for y in range(top, top + 10) for x in range(left, left + 30))
+            assert any(any(lit(row[left : left + 30])) for row in frames[0][top : top + 10])
     changed = [
         sum(a != b for old, new in zip(before, after) for a, b in zip(old, new))
-        for before, after in zip(frames, frames[1:] + frames[:1])
+        for before, after in zip(frames, frames[1:])
     ]
-    assert min(changed) > 50 and max(changed) < 120 * 40 / 4  # The loop has no jump either.
+    assert min(changed) > 50 and max(changed) < 120 * 40 / 4  # Always moving, never jumping.
+    assert max(changed) < 3 * min(changed)
 
 
 def test_aws_is_orange_sherlock_is_purple_and_they_share_the_s():
     orange, purple = (tuple(Color.parse(value).triplet) for value in (theme.ORANGE, theme.PURPLE))
+    inks = pens(False, 0)
     for mark in (LARGE, SMALL):
-        for step in (0, 17):
-            for y, row in enumerate(mark.rows):
-                for x, letter in enumerate(row):
-                    cell = mark.cell(x, y, step)
-                    assert (cell is None) == (letter == " ")
-                    if letter != "█":
-                        continue
-                    shape, style = cell
-                    if mark.start <= x < mark.end:
-                        assert tuple(style.color.triplet) == purple
-                        assert tuple(style.bgcolor.triplet) == orange
-                    else:
-                        assert shape in "█▓"
-                        side = orange if x < mark.start else purple
-                        assert tuple(style.color.triplet) == side
-    corner = tiny_wordmark()
-    assert len(corner) == 3 and all(len(line) == SMALL.width for line in corner)
+        for y, row in enumerate(mark.rows):
+            for x, letter in enumerate(row):
+                cell = mark.cell(x, y, 0.3, 0)
+                assert (cell is None) == (letter == " ")
+                if letter != "█":
+                    continue
+                if mark.start <= x < mark.end:
+                    assert inks[cell >> 16] == (purple, orange)
+                else:
+                    assert chr(cell & 0xFFFF) == "█"
+                    assert inks[cell >> 16][0] == (orange if x < mark.start else purple)
 
 
-def test_particles_get_fainter_step_by_step():
-    def distance(style):
-        paper = Color.parse(theme.PAPER).triplet
-        return sum(abs(a - b) for a, b in zip(style.color.triplet, paper))
+def test_words_crumble_until_nothing_is_left():
+    def solid(gone):
+        found = [
+            LARGE.cell(x, y, 0, gone) for y in range(len(LARGE.rows)) for x in range(LARGE.width)
+        ]
+        return sum(bool(cell) for cell in found)
 
-    field = Field(100, 30, 50, 10)
-    for y in range(30):
-        for _, style in field.row(y, 0, {}, HOME):
-            if distance(style) > 60:
-                shades = [distance(fade(style, faint)) for faint in (HOME, 1, WORKING, QUIET)]
-                assert shades == sorted(shades, reverse=True) and shades[-1] <= 75
+    counts = [solid(gone / 10) for gone in range(11)]
+    assert counts == sorted(counts, reverse=True) and counts[0] > 200 and counts[-1] == 0
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_particles_fade_evenly_into_the_paper(dark):
+    paper = tuple(Color.parse(theme.NIGHT[theme.PAPER] if dark else theme.PAPER).triplet)
+
+    def distance(faint):
+        return [sum(abs(a - b) for a, b in zip(ink, paper)) for ink, _ in pens(dark, faint)[:48]]
+
+    levels = [distance(faint) for faint in range(0, 101, 20)]
+    for before, after in zip(levels, levels[1:]):
+        assert all(a >= b for a, b in zip(before, after))
+    assert max(levels[-1]) == 0
+    assert all(behind == paper for _, behind in pens(dark, 60)[:48])  # No glow behind an answer.
 
 
 def cells(app):
@@ -633,6 +640,14 @@ def cells(app):
     return lines
 
 
+async def settled(app):
+    for _ in range(500):
+        if app.backdrop.faint == app.backdrop.mood[0] and app.backdrop.gone in {0, 1}:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("The particles did not settle.")
+
+
 def is_dot(letter):
     return 0x2800 < ord(letter) < 0x2900
 
@@ -642,8 +657,7 @@ def test_particles_never_touch_text_or_the_prompt(size):
     async def check(screen):
         app = screen.app
         await screen.enter(f"/open {DEMO}")
-        while app._gliding is not None:
-            await asyncio.sleep(0.02)
+        await settled(app)
         await screen.pilot.pause()
         entry, dots = app.query_one("#entry").region, 0
         bar = app.query_one("#log").region.right - 1  # The scrollbar is not text.
@@ -666,62 +680,118 @@ def test_particles_never_touch_text_or_the_prompt(size):
 
 
 @screen(size=(160, 45))
-async def test_first_command_sends_the_words_to_the_corner_and_fades_the_particles(screen):
+async def test_first_command_makes_the_words_vanish_and_fades_the_particles(screen):
     app = screen.app
     backdrop, center = app.backdrop, app.backdrop.place
-    assert backdrop.mark is LARGE and backdrop.faint == HOME and center[0] > 30
+    assert backdrop.mark is LARGE and backdrop.gone == 0 and backdrop.faint == HOME[0]
     app.submit("/help")
-    top = app.query_one("#log").region
-    places = [backdrop.place]
-    while app._gliding is not None:
+    await screen.pilot.pause()
+    top, seen = app.query_one("#log").region, []
+    while backdrop.gone < 1:
+        seen.append((backdrop.gone, backdrop.faint))
+        assert backdrop.place == center  # They crumble where they are.
         await asyncio.sleep(0.01)
-        places.append(backdrop.place)
+    assert len(set(seen)) > 3 and seen == sorted(seen)
+    await settled(app)
     await screen.pilot.pause()
-    assert places[-1] == (4, 1) and len(set(places)) > 3
-    assert [x for x, _ in places] == sorted((x for x, _ in places), reverse=True)
-    assert backdrop.mark is None and backdrop.faint == QUIET
-    assert "█" in str(app.query_one("#brand").render())
-    assert app.query_one("#log").region == top or not top.area  # The answer did not jump.
+    assert app.query_one("#log").region == top and top.y == 1  # The answer has the whole page.
+    assert not any(letter in "█╗╝" for line in cells(app) for letter, _ in line)
     await screen.enter("/clear")
-    await screen.pilot.pause()
-    assert backdrop.mark is LARGE and backdrop.faint == HOME and backdrop.place == center
+    await settled(app)
+    assert backdrop.gone == 0 and backdrop.faint == HOME[0] and backdrop.place == center
 
 
 @screen()
-async def test_particles_move_at_home_and_while_working_but_not_while_reading(screen):
+async def test_particles_are_lively_while_working_slow_while_reading_and_pause_in_back(screen):
     app = screen.app
     backdrop = app.backdrop
 
-    def moves():
-        before = backdrop.step
+    def moved():
+        before = backdrop.flow
+        app._rest, app._drawn = 0, app._drawn - 0.1
         app.drift()
-        return backdrop.step != before
+        return backdrop.flow > before
 
-    assert moves()
+    assert moved()
     app.app_focus = False
-    assert not moves()
+    assert not moved()
     app.app_focus = True
     await screen.enter("/help")
-    while app._gliding is not None:
-        await asyncio.sleep(0.02)
-    assert not moves()
+    assert backdrop.mood is QUIET and moved()
     release = threading.Event()
     app.work_on("Scanning iam, s3", lambda: release.wait(10), lambda result: None)
     await screen.pilot.pause()
-    assert moves() and backdrop.faint == WORKING
+    assert backdrop.mood is WORKING and moved()
     app.busy.step("lambda", (3, 7))
     text = str(app.busy.content.renderable)
     assert "Scanning  lambda" in text and "3 of 7" in text
     release.set()
     await app.workers.wait_for_complete()
     await screen.pilot.pause()
-    assert app.busy is None and not moves() and backdrop.faint == QUIET
+    assert app.busy is None and backdrop.mood is QUIET
+    assert HOME[1] > QUIET[1] and WORKING[1] > HOME[1]
+
+
+def replay(codes, width, rows):
+    """What a terminal shows after these codes: characters only, with '?' where none was sent."""
+    shown, x, y = [["?"] * width for _ in range(rows)], 0, 0
+    for move, letter in re.findall(r"\x1b\[([\d;]*[Hm])|([^\x1b])", codes):
+        if move.endswith("H"):
+            y, x = (int(part) - 1 for part in move[:-1].split(";"))
+        elif letter:
+            shown[y][x] = letter
+            x += 1
+    return shown
+
+
+@screen(size=(100, 34))
+async def test_only_changed_dots_are_sent_and_they_match_the_page(screen):
+    app = screen.app
+    await screen.enter(f"/open {DEMO}")
+    await settled(app)
+    app.app_focus = False  # Hold the timer; the frames below are drawn by hand.
+    app.screen.refresh()
+    await screen.pilot.pause()
+    backdrop = app.backdrop
+    page = cells(app)
+    first = replay(backdrop.update(ColorSystem.TRUECOLOR), 100, 34)
+    for sent, line in zip(first, page):
+        assert all(letter == "?" or letter == there for letter, (there, _) in zip(sent, line))
+    assert backdrop.update(ColorSystem.TRUECOLOR) == ""  # Nothing moved, nothing is sent.
+    backdrop.advance(0.1)
+    second = replay(backdrop.update(ColorSystem.TRUECOLOR), 100, 34)
+    count = sum(letter != "?" for line in second for letter in line)
+    assert 0 < count < 100 * 34 / 4
+    merged = [[b if b != "?" else a for a, b in zip(*pair)] for pair in zip(first, second)]
+    for sent, line in zip(merged, cells(app)):
+        assert all(letter == "?" or letter == there for letter, (there, _) in zip(sent, line))
+
+
+def test_wide_letters_keep_their_room():
+    backdrop = Backdrop()
+    backdrop.fit(40, 20, Region(0, 2, 40, 7))
+    paper = tuple(Color.parse(theme.PAPER).triplet)
+    line = {0: Strip([Segment("日本 " + " " * 35, Style(bgcolor=theme.PAPER))])}
+    backdrop.paint(0, line, paper)
+    assert line[0].cell_length == 40 and line[0].text.startswith("日本")
+    assert list(backdrop._used[0][:5]) == [1, 1, 1, 1, 0] and not any(backdrop._open[0][:6])
+
+
+@screen()
+async def test_still_screen_shows_the_end_of_every_change_at_once(screen):
+    app = screen.app
+    app.animation_level = "none"
+    await screen.enter("/help")
+    assert app.backdrop.gone == 1 and app.backdrop.faint == QUIET[0]
+    await screen.enter("/clear")
+    await screen.pilot.pause()
+    assert app.backdrop.gone == 0 and app.backdrop.faint == HOME[0]
 
 
 @screen(size=(160, 45))
 async def test_leaving_while_the_words_are_moving_is_clean(screen):
     screen.app.submit("/help")
-    assert screen.app._gliding is not None
+    assert screen.app.backdrop.gone < 1
     screen.app.exit()
 
 
