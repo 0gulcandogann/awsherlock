@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.12.0 — 2026-12-23
 
 - The screen is redesigned after the way other terminal harnesses work. The bar at the top is
   gone. It opens on the title with the prompt in the middle, and turns into a conversation with
