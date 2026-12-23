@@ -10,16 +10,17 @@ from typing import Any
 import boto3
 from botocore.exceptions import BotoCoreError
 from rich.console import RenderableType
-from rich.segment import Segment
 from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.filter import LineFilter
-from textual.geometry import Region, Size
+from textual.color import Color
+from textual.geometry import Region
 from textual.strip import Strip
 from textual.theme import Theme
+from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import Input, Markdown, OptionList, Static
 from textual.widgets.option_list import Option
@@ -41,7 +42,8 @@ from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import night, theme, views
-from awsherlock.screen.hero import FRAMES_PER_SECOND, STEPS, Frame, changes, frame
+from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen
+from awsherlock.screen.hero import FRAMES_PER_SECOND, STEPS
 from awsherlock.snapshot import SnapshotError
 from awsherlock.workflows.links import link_roles
 from awsherlock.workflows.models import WorkflowReport
@@ -73,49 +75,38 @@ class Prompt(Input):
     ]
 
 
-class Hero(Widget):
-    """The opening picture. It moves only while somebody can see it."""
+class Activity(Static):
+    """What the harness is doing right now, with the steps behind it and the time it took."""
 
-    step = 0
-    picture: Frame = []
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.work, _, self.now = text.partition(" ")
+        self.steps: list[str] = []
+        self.progress: tuple[int, int] | None = None
+        self.began = monotonic()
+        self.turn = 0
 
     def on_mount(self) -> None:
-        if self.app.animation_level != "none":  # TEXTUAL_ANIMATIONS=none keeps it still.
-            self.set_interval(1 / FRAMES_PER_SECOND, self.advance)
+        self.draw()
+        moving = self.app.animation_level != "none"
+        self.set_interval(0.1 if moving else 1, self.advance)
 
-    def rows(self) -> int:
-        """Leave room for the prompt and its hints, so the home page never scrolls."""
-        return max(
-            7, min(18 if self.app.size.width >= views.WIDE else 13, self.app.size.height - 14)
-        )
-
-    def get_content_height(self, container: Size, viewport: Size, width: int) -> int:
-        return len(frame(width, self.rows()))
-
-    def on_resize(self) -> None:
-        self.picture = frame(self.size.width, self.rows(), self.step)
-        self.refresh()
-
-    def render_line(self, y: int) -> Strip:
-        if y >= len(self.picture):
-            return Strip.blank(self.size.width, self.rich_style)
-        line = Strip([Segment(letter, style) for letter, style in self.picture[y]])
-        line = line.apply_style(self.rich_style).simplify()
-        return line.adjust_cell_length(self.size.width, self.rich_style)
+    @property
+    def seconds(self) -> float:
+        return monotonic() - self.began
 
     def advance(self) -> None:
-        if not (self.app.app_focus and self.region.area):
-            return
-        self.step = (self.step + 1) % STEPS
-        before, self.picture = self.picture, frame(self.size.width, self.rows(), self.step)
-        if self.size.width >= views.WIDE and len(before) == len(self.picture):
-            # A large picture updates every other row in turn, which halves the work.
-            for y in range(self.step % 2, len(before), 2):
-                self.picture[y] = before[y]
-        if len(before) != len(self.picture):
-            self.refresh(layout=True)
-        elif moved := changes(before, self.picture):
-            self.refresh(*(Region(x, y, width, 1) for x, y, width in moved))
+        self.turn += 1
+        self.draw()
+
+    def step(self, text: str, progress: tuple[int, int] | None) -> None:
+        if progress is None and text != self.now:
+            self.steps += [self.now] if self.now else []
+        self.now, self.progress = text, progress
+        self.draw()
+
+    def draw(self) -> None:
+        self.update(views.indented(views.activity(self)))
 
 
 class HarnessApp(App[None]):
@@ -145,7 +136,10 @@ class HarnessApp(App[None]):
         self.model: str | None = None
         self.snapshot_name: str | None = None
         self.agent: Any = None
-        self.busy: Static | None = None
+        self.busy: Activity | None = None
+        self.backdrop = Backdrop()
+        self._turn = 0
+        self._gliding: Timer | None = None
         self.history: list[str] = []
         self.position = 0
         self._interrupted = -10.0
@@ -174,6 +168,14 @@ class HarnessApp(App[None]):
 
     # Layout
 
+    def get_default_screen(self) -> HarnessScreen:
+        return HarnessScreen(self.paint)
+
+    def paint(self, y: int, line: dict[int, Strip | None]) -> None:
+        paper = theme.NIGHT[theme.PAPER] if self.night else theme.PAPER
+        recolor = night.recolor if self.night else lambda style: style
+        self.backdrop.paint(y, line, Color.parse(paper).rgb, recolor)
+
     def get_line_filters(self) -> Sequence[LineFilter]:
         filters = super().get_line_filters()
         return [*filters, self._night] if self.night else filters
@@ -181,8 +183,9 @@ class HarnessApp(App[None]):
     def compose(self) -> ComposeResult:
         with Horizontal(id="page", classes="home"):
             with Vertical(id="main"):
+                yield Static(id="brand")
                 yield Static(classes="space")
-                yield Hero(id="hero")
+                yield Static(id="hero")  # The words are drawn here, by the backdrop.
                 log = VerticalScroll(id="log")
                 log.can_focus = False
                 yield log
@@ -206,9 +209,90 @@ class HarnessApp(App[None]):
     def at_home(self) -> bool:
         return self.query_one("#page").has_class("home")
 
+    @property
+    def open(self) -> bool:
+        """Timers may fire once more while the page is being built or taken down."""
+        return self.is_running and bool(self.query("#page"))
+
     def on_resize(self) -> None:
+        if not self.open:
+            return
         self.query_one("#page").set_class(self.size.width >= views.WIDE, "wide")
+        self.query_one("#hero").styles.height = max(7, min(14, self.size.height - 14))
         self.refresh_status()
+        self.call_after_refresh(self.fit_backdrop)
+
+    def fit_backdrop(self) -> None:
+        """Give the particles the new size. In a conversation their center stays in the middle."""
+        if not self.open:
+            return
+        width, height = self.size
+        space = self.query_one("#hero").region
+        if not space.area:
+            space = Region(0, height // 4, width, max(7, height // 4))
+        self.backdrop.fit(width, height, space)
+        # A very narrow terminal gets the plain name.
+        self.query_one("#hero", Static).update("" if self.backdrop.mark else views.brand(0))
+        if not self.at_home and self._gliding is None:
+            self.settle()
+        self.screen.refresh()
+
+    def drift(self) -> None:
+        """Move the particles on the opening page and while something is being worked on."""
+        if not self.open or not self.app_focus or self._gliding is not None:
+            return
+        if not self.at_home and self.busy is None:
+            return
+        self._turn += 1
+        backdrop = self.backdrop
+        backdrop.step = (backdrop.step + (1 if self.at_home else 2)) % STEPS
+        # A third of the rows in turn: the motion looks the same and costs far less.
+        self.redraw(range(self._turn % 3, self.size.height, 3))
+
+    def redraw(self, lines: Sequence[int]) -> None:
+        self.backdrop.draw(lines)
+        self.screen.refresh(*(Region(0, y, self.size.width, 1) for y in lines))
+
+    def leave_home(self) -> None:
+        """Send the words to the corner and let the particles fade behind the answer."""
+        if not self.at_home:
+            return
+        self.query_one("#page").remove_class("home")
+        # Hold the place of the words, so the answer does not jump when they arrive.
+        lines = views.brand(self.size.height).plain.count("\n")
+        self.query_one("#brand", Static).update(Text(" " + "\n" * lines))
+        if self.animation_level == "none" or self.backdrop.mark is None:
+            self.settle()
+            return
+        start, frames, done = self.backdrop.place, 9, 0
+
+        def glide() -> None:
+            nonlocal done
+            if not self.open:
+                return
+            done += 1
+            share = 1 - (1 - done / frames) ** 3  # Fast at first, then it settles.
+            self.backdrop.place = tuple(round(a + (b - a) * share) for a, b in zip(start, (4, 1)))
+            self.backdrop.faint = min(WORKING, done // 3)
+            if done == frames:
+                self.settle()
+            else:
+                self.redraw(range(self.size.height))
+
+        self._gliding = self.set_interval(0.04, glide)
+
+    def settle(self) -> None:
+        if self._gliding is not None:
+            self._gliding.stop()
+            self._gliding = None
+        self.backdrop.mark = None
+        self.query_one("#brand", Static).update(views.brand(self.size.height))
+        self.calm()
+
+    def calm(self) -> None:
+        """Quiet while somebody reads, a little stronger while something runs."""
+        self.backdrop.faint = QUIET if self.busy is None else WORKING
+        self.redraw(range(self.size.height))
 
     def on_mount(self) -> None:
         self.register_theme(
@@ -228,6 +312,8 @@ class HarnessApp(App[None]):
         self.query_one("#menu").can_focus = False
         self.use_scope(self.profile, None)
         self.query_one(Prompt).focus()
+        if self.animation_level != "none":  # TEXTUAL_ANIMATIONS=none keeps everything still.
+            self.set_interval(1 / FRAMES_PER_SECOND, self.drift)
 
     def model_name(self) -> str:
         if self.provider is None:
@@ -236,7 +322,7 @@ class HarnessApp(App[None]):
 
     def show(self, body: RenderableType | Widget) -> Widget:
         widget = body if isinstance(body, Widget) else Static(views.indented(body))
-        self.query_one("#page").remove_class("home")
+        self.leave_home()
         self.query_one("#log").mount(widget)
         self.refresh_status()
         return widget
@@ -339,6 +425,8 @@ class HarnessApp(App[None]):
         log.scroll_relative(y=direction * max(1, log.size.height - 2), animate=False)
 
     def on_unmount(self) -> None:
+        if self._gliding is not None:  # Leaving while the words are on their way.
+            self._gliding.stop()
         close = getattr(self.agent, "close", None)
         if close is not None:
             close()
@@ -421,13 +509,17 @@ class HarnessApp(App[None]):
 
     def work_on(self, text: str, job: Callable[[], Any], done: Callable[[Any], None]) -> None:
         """Run a slow job in a thread; only the app thread touches the page."""
-        busy = Static(views.indented(views.working(text)))
+        busy = Activity(text)
         self.busy = busy
         self.show(busy)
+        self.calm()
 
         def finish(result: Any, failure: Exception | None) -> None:
             self.busy = None
             busy.remove()
+            self.calm()
+            if busy.seconds >= 1:
+                self.show(views.took(busy.work, busy.seconds))
             if failure is None:
                 done(result)
             else:
@@ -444,12 +536,12 @@ class HarnessApp(App[None]):
 
         self.run_worker(run, thread=True, exit_on_error=False)
 
-    def step(self, text: str) -> None:
-        """Update the activity line from the worker thread."""
+    def step(self, text: str, progress: tuple[int, int] | None = None) -> None:
+        """Say from the worker thread what is being done now."""
 
         def update() -> None:
             if self.busy is not None:
-                self.busy.update(views.indented(views.working(text)))
+                self.busy.step(terminal_text(text), progress)
 
         if self.is_running:
             self.call_from_thread(update)
@@ -478,7 +570,7 @@ class HarnessApp(App[None]):
         self.scans, self.items, self.shown = [], [], 0
         if session is not None:
             session.progress = lambda stage, completed, total: self.step(
-                f"{stage}   {completed} of {total}"
+                stage.split()[-1].lower(), (completed, total)
             )
             self.scans = list(session.scans.values())
             session.workflow_root = self.workflow_root
@@ -738,8 +830,13 @@ class HarnessApp(App[None]):
 
     def command_clear(self, value: str) -> None:
         self.query_one("#log").remove_children()
+        if self._gliding is not None:
+            self.settle()
         self.query_one("#page").add_class("home")
+        self.query_one("#brand", Static).update("")
+        self.backdrop.faint = HOME
         self.refresh_status()
+        self.call_after_refresh(self.fit_backdrop)
 
     # Questions
 

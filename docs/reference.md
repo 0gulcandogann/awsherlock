@@ -792,7 +792,8 @@ awsherlock
 
 ![The AWSherlock screen with a list of findings from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-findings.png)
 
-The first command turns the opening page into a conversation. On a wide terminal a column beside
+The first command turns the opening page into a conversation. Set `TEXTUAL_ANIMATIONS=none` to
+keep the particles still. On a wide terminal a column beside
 it shows the account, the model and what is known so far.
 
 | Type | To |

@@ -3,6 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 import json
+from typing import Protocol
 
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.padding import Padding
@@ -17,6 +18,7 @@ from awsherlock.load.rules import number as number_text, shown_trend, sparkline,
 from awsherlock.models import Finding, Severity
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
+from awsherlock.screen.hero import tiny_wordmark
 from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ORANGE, PURPLE
 
 COMMANDS = (
@@ -93,8 +95,48 @@ def label(severity: Severity) -> Text:
     return Text.assemble(("● ", _STYLES[severity]), word)
 
 
-def working(text: str) -> Text:
-    return Text.assemble(("~ ", f"bold {PURPLE}"), (terminal_text(text), MUTED))
+_SPINNER = "⣾⣽⣻⢿⡿⣟⣯⣷"
+_BAR = 28
+
+
+class Working(Protocol):
+    work: str
+    now: str
+    steps: list[str]
+    progress: tuple[int, int] | None
+    turn: int
+    seconds: float
+
+
+def activity(job: Working) -> Text:
+    """Finished steps with a tick, then the current one with a spinner and the time so far."""
+    text = Text()
+    for step in job.steps[-6:]:
+        text.append("✓ ", style=PURPLE)
+        text.append(f"{step}\n", style=MUTED)
+    text.append(f"{_SPINNER[job.turn % len(_SPINNER)]} ", style=f"bold {PURPLE}")
+    text.append(job.work, style=f"bold {INK}")
+    text.append(f"  {job.now}" if job.now else "", style=INK)
+    text.append(f"  {job.seconds:.0f}s", style=MUTED)
+    if job.progress is not None:
+        done, total = job.progress
+        filled = round(_BAR * done / total) if total else 0
+        text.append("\n  " + "━" * filled, style=PURPLE)
+        text.append("━" * (_BAR - filled), style=HAIRLINE)
+        text.append(f"  {done} of {total}", style=MUTED)
+    return text
+
+
+def took(work: str, seconds: float) -> Text:
+    past = {"Scanning": "Scanned", "Thinking": "Thought", "Measuring": "Measured"}
+    return Text(f"✓ {past.get(work, 'Worked')} for {seconds:.0f}s", style=MUTED)
+
+
+def brand(height: int) -> Text:
+    """The words in the corner of a conversation: one line where rows are scarce."""
+    if height < 30:
+        return Text.assemble(("aws", f"bold {ORANGE}"), ("herlock", f"bold {PURPLE}"))
+    return Text("\n").join(Text.assemble(*line) for line in tiny_wordmark())
 
 
 def keys(*, home: bool) -> Text:
@@ -115,8 +157,7 @@ def side(
     scope: list[str], model: str, scans: list[Scan], items: list[FindingItem], leads: int
 ) -> RenderableType:
     """The column beside the conversation: where you are and what is known so far."""
-    name = Text.assemble(("aws", f"bold {ORANGE}"), ("herlock", f"bold {PURPLE}"))
-    parts: list[RenderableType] = [name, Text()]
+    parts: list[RenderableType] = []
 
     def block(title: str, *lines: Text) -> None:
         parts.extend((Text(title, style=MUTED), *lines, Text()))

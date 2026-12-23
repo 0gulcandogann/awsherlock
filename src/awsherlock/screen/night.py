@@ -32,14 +32,14 @@ def _color(color: RichColor | None) -> RichColor | None:
 
 
 @lru_cache(maxsize=4096)
-def _style(style: Style) -> Style:
+def recolor(style: Style) -> Style:
     return style + Style(color=_color(style.color), bgcolor=_color(style.bgcolor))
 
 
 class Night(LineFilter):
     def apply(self, segments: list[Segment], background: Color) -> list[Segment]:
         return [
-            Segment(text, _style(style) if style else style, control)
+            Segment(text, recolor(style) if style else style, control)
             for text, style, control in segments
         ]
 

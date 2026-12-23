@@ -33,7 +33,9 @@ Screen {{ background: {PAPER}; color: {INK}; layers: base menu; }}
 
 /* Two states: home until the first command, then a conversation. */
 #hero, .space, #edition {{ display: none; }}
-.home #hero {{ display: block; width: 100%; height: auto; margin-bottom: 1; }}
+#brand {{ width: 100%; height: auto; margin-bottom: 1; }}
+.home #brand {{ display: none; }}
+.home #hero {{ display: block; width: 100%; margin-bottom: 1; content-align: center middle; }}
 .home .space {{ display: block; height: 1fr; }}
 .home #edition {{ display: block; width: 100%; height: 1; text-align: right; color: {MUTED}; }}
 .home #log {{ display: none; }}

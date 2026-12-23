@@ -3,8 +3,13 @@
 ## Unreleased
 
 - The screen is redesigned after the way other terminal harnesses work. The bar at the top is
-  gone. It opens on the moving title with the prompt in the middle, and turns into a
-  conversation with the first command.
+  gone. It opens on the title with the prompt in the middle, and turns into a conversation with
+  the first command.
+- The particles now cover the whole terminal. With the first command they fade behind the answer
+  and the title moves to the top left corner. They stay out of the way of text, move while
+  something is being worked on and stand still while you read.
+- Scans and questions show what is happening: a spinner, the current step, finished steps, a
+  progress bar for scans and the time so far.
 - What you type sits on a raised block with a purple edge. The prompt shows the profile, region
   and model below the text, and the command menu opens right above it.
 - From 124 columns on, a side column shows the account, model, findings, leads and what was

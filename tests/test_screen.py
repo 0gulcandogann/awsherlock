@@ -7,12 +7,13 @@ import functools
 from pathlib import Path
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
 from rich.color import Color
 from rich.console import Console
-from rich.text import Text
+from textual.geometry import Region
 from typer.testing import CliRunner
 
 from awsherlock.agent.answer import Answer
@@ -22,19 +23,15 @@ from awsherlock.aws.session import SessionError
 from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.screen import night, theme, views
-from awsherlock.screen.app import HarnessApp, Hero, Prompt
-from awsherlock.screen.hero import STEPS, _scene, changes, frame
+from awsherlock.screen.app import Activity, HarnessApp, Prompt
+from awsherlock.screen.backdrop import CLEAR, HOME, QUIET, WORKING, Backdrop
+from awsherlock.screen.hero import LARGE, SMALL, STEPS, Field, fade, tiny_wordmark
 from awsherlock.snapshot import Snapshot, read_snapshot
 from test_workflows import ENTRY, ROLE, steps, write
 
 DEMO = Path(__file__).resolve().parents[1] / "examples/demo-investigation-snapshot.json"
 # Windows event loops connect a local socket pair when created; conftest blocks that in tests.
 LOOP = asyncio.new_event_loop()
-
-
-def hero(*size):
-    lines = [Text.assemble(*line) for line in frame(*size)]
-    return Text("\n").join(lines)
 
 
 class Driver:
@@ -441,10 +438,10 @@ def test_wide_screens_use_columns_and_narrow_ones_do_not():
 @screen(size=(232, 43))
 async def test_wide_conversation_has_a_side_column(screen):
     app = screen.app
-    side, picture = app.query_one("#side"), app.query_one(Hero)
-    assert picture.region.width > 215 and not side.display
+    side = app.query_one("#side")
+    assert not side.display
     await screen.enter(f"/open {DEMO}")
-    assert side.display and not picture.display
+    assert side.display
     facts = " ".join("\n".join(at_width(app.query_one("#facts").content, 32)).split())
     assert "4 high" in facts and "2 to look at first" in facts and "s3 only partly" in facts
     assert app.query_one("#main").region.right <= side.region.x
@@ -565,86 +562,199 @@ def test_long_lists_continue_with_more():
     globals()["screen"]()(check)()
 
 
-@pytest.mark.parametrize("size", [(62, 7), (72, 8), (92, 13), (150, 13)])
-def test_opening_picture_fills_its_space_and_is_repeatable(size):
-    width, rows = size
-    picture = hero(width, rows)
-    assert [len(line) for line in picture.plain.split("\n")] == [width] * rows
-    _scene.cache_clear()
-    assert hero(width, rows) == picture
-
-
-def test_dots_move_while_the_words_stand_still():
-    frames = [hero(92, 13, step).plain for step in range(STEPS)]
-    changed = [
-        sum(a != b for a, b in zip(frame, following))
-        for frame, following in zip(frames, frames[1:] + frames[:1])
+def characters(field, step, faint=HOME):
+    loose = field.loose(step)
+    return [
+        "".join(letter for letter, _ in field.row(y, step, loose.get(y, {}), faint))
+        for y in range(field.rows)
     ]
-    assert min(changed) > 20 and max(changed) < 92 * 13 / 4  # The loop has no jump either.
-    fixed = [index for index, letter in enumerate(frames[0]) if letter in "╗╝╔╚═║"]
-    assert all(frame[index] == frames[0][index] for frame in frames for index in fixed)
-    solid = [index for index, letter in enumerate(frames[0]) if letter in "█▓"]
-    assert all(frame[index] in "█▓" for frame in frames for index in solid)
+
+
+def test_particles_cover_the_whole_terminal_and_move_in_a_loop():
+    field = Field(120, 40, 60, 14)
+    frames = [characters(field, step) for step in range(STEPS)]
+    assert [len(line) for line in frames[0]] == [120] * 40
+    assert frames[0] == characters(Field(120, 40, 60, 14), 0)
+    lit = [[letter != " " for letter in line] for line in frames[0]]
+    for top in range(0, 40, 10):  # Every part of the terminal has some.
+        for left in range(0, 120, 30):
+            assert any(lit[y][x] for y in range(top, top + 10) for x in range(left, left + 30))
+    changed = [
+        sum(a != b for old, new in zip(before, after) for a, b in zip(old, new))
+        for before, after in zip(frames, frames[1:] + frames[:1])
+    ]
+    assert min(changed) > 50 and max(changed) < 120 * 40 / 4  # The loop has no jump either.
 
 
 def test_aws_is_orange_sherlock_is_purple_and_they_share_the_s():
-    picture = hero(92, 13)
     orange, purple = (tuple(Color.parse(value).triplet) for value in (theme.ORANGE, theme.PURPLE))
-    letters = [span for span in picture.spans if picture.plain[span.start] == "█"]
-    columns = {orange: set(), purple: set()}
-    for span in letters:
-        columns[tuple(span.style.color.triplet)].add(span.start % 93)
-    assert max(columns[orange]) < min(columns[purple])
-    mixed = [
-        span
-        for span in picture.spans
-        if span.style.color and span.style.bgcolor and tuple(span.style.bgcolor.triplet) == orange
-    ]
-    assert mixed and all(tuple(span.style.color.triplet) == purple for span in mixed)
-    assert all(max(columns[orange]) < span.start % 93 < min(columns[purple]) for span in mixed)
+    for mark in (LARGE, SMALL):
+        for step in (0, 17):
+            for y, row in enumerate(mark.rows):
+                for x, letter in enumerate(row):
+                    cell = mark.cell(x, y, step)
+                    assert (cell is None) == (letter == " ")
+                    if letter != "█":
+                        continue
+                    shape, style = cell
+                    if mark.start <= x < mark.end:
+                        assert tuple(style.color.triplet) == purple
+                        assert tuple(style.bgcolor.triplet) == orange
+                    else:
+                        assert shape in "█▓"
+                        side = orange if x < mark.start else purple
+                        assert tuple(style.color.triplet) == side
+    corner = tiny_wordmark()
+    assert len(corner) == 3 and all(len(line) == SMALL.width for line in corner)
 
 
-def test_only_moving_dots_are_sent_to_the_terminal():
-    before, after = frame(92, 13, 5), frame(92, 13, 6)
-    spans = changes(before, after)
-    assert changes(before, before) == []
-    assert len({y for _, y, _ in spans}) == len(spans)  # Textual rewrites a row per span.
-    for x, y, width in spans:
-        before[y][x : x + width] = after[y][x : x + width]
-    assert [[cell[0] for cell in line] for line in before] == [
-        [cell[0] for cell in line] for line in after
-    ]
+def test_particles_get_fainter_step_by_step():
+    def distance(style):
+        paper = Color.parse(theme.PAPER).triplet
+        return sum(abs(a - b) for a, b in zip(style.color.triplet, paper))
+
+    field = Field(100, 30, 50, 10)
+    for y in range(30):
+        for _, style in field.row(y, 0, {}, HOME):
+            if distance(style) > 60:
+                shades = [distance(fade(style, faint)) for faint in (HOME, 1, WORKING, QUIET)]
+                assert shades == sorted(shades, reverse=True) and shades[-1] <= 75
+
+
+def cells(app):
+    """Every character on the screen with its background, as the terminal gets it."""
+    lines = []
+    for strip in app.screen._compositor.render_strips():
+        line = []
+        for text, style, _ in strip:
+            back = style.bgcolor.triplet.hex.upper() if style and style.bgcolor else None
+            line += [(letter, back) for letter in text]
+        lines.append(line)
+    return lines
+
+
+def is_dot(letter):
+    return 0x2800 < ord(letter) < 0x2900
+
+
+@pytest.mark.parametrize("size", [(80, 24), (100, 34), (232, 43)])
+def test_particles_never_touch_text_or_the_prompt(size):
+    async def check(screen):
+        app = screen.app
+        await screen.enter(f"/open {DEMO}")
+        while app._gliding is not None:
+            await asyncio.sleep(0.02)
+        await screen.pilot.pause()
+        entry, dots = app.query_one("#entry").region, 0
+        bar = app.query_one("#log").region.right - 1  # The scrollbar is not text.
+        for y, line in enumerate(cells(app)):
+            for x, (letter, _) in enumerate(line):
+                if not is_dot(letter):
+                    continue
+                dots += 1
+                assert not entry.contains(x, y)
+                near = [
+                    line[n]
+                    for n in range(x - CLEAR, x + CLEAR + 1)
+                    if 0 <= n < size[0] and n != bar
+                ]
+                written = [other for other, back in near if other != " " and back == theme.PAPER]
+                assert all(is_dot(other) for other in written)
+        assert dots > 50
+
+    globals()["screen"](size)(check)()
+
+
+@screen(size=(160, 45))
+async def test_first_command_sends_the_words_to_the_corner_and_fades_the_particles(screen):
+    app = screen.app
+    backdrop, center = app.backdrop, app.backdrop.place
+    assert backdrop.mark is LARGE and backdrop.faint == HOME and center[0] > 30
+    app.submit("/help")
+    top = app.query_one("#log").region
+    places = [backdrop.place]
+    while app._gliding is not None:
+        await asyncio.sleep(0.01)
+        places.append(backdrop.place)
+    await screen.pilot.pause()
+    assert places[-1] == (4, 1) and len(set(places)) > 3
+    assert [x for x, _ in places] == sorted((x for x, _ in places), reverse=True)
+    assert backdrop.mark is None and backdrop.faint == QUIET
+    assert "█" in str(app.query_one("#brand").render())
+    assert app.query_one("#log").region == top or not top.area  # The answer did not jump.
+    await screen.enter("/clear")
+    await screen.pilot.pause()
+    assert backdrop.mark is LARGE and backdrop.faint == HOME and backdrop.place == center
 
 
 @screen()
-async def test_opening_picture_moves_only_while_it_can_be_seen(screen):
-    picture = screen.app.query_one(Hero)
-    step = picture.step
-    picture.advance()
-    assert picture.step == step + 1
-    screen.app.app_focus = False
-    picture.advance()
-    assert picture.step == step + 1
-    screen.app.app_focus = True
-    await screen.enter(f"/open {DEMO}")
-    step = picture.step
-    picture.advance()
-    assert picture.step == step
+async def test_particles_move_at_home_and_while_working_but_not_while_reading(screen):
+    app = screen.app
+    backdrop = app.backdrop
+
+    def moves():
+        before = backdrop.step
+        app.drift()
+        return backdrop.step != before
+
+    assert moves()
+    app.app_focus = False
+    assert not moves()
+    app.app_focus = True
+    await screen.enter("/help")
+    while app._gliding is not None:
+        await asyncio.sleep(0.02)
+    assert not moves()
+    release = threading.Event()
+    app.work_on("Scanning iam, s3", lambda: release.wait(10), lambda result: None)
+    await screen.pilot.pause()
+    assert moves() and backdrop.faint == WORKING
+    app.busy.step("lambda", (3, 7))
+    text = str(app.busy.content.renderable)
+    assert "Scanning  lambda" in text and "3 of 7" in text
+    release.set()
+    await app.workers.wait_for_complete()
+    await screen.pilot.pause()
+    assert app.busy is None and not moves() and backdrop.faint == QUIET
 
 
-@pytest.mark.parametrize("size", [(0, 13), (20, 13), (59, 13), (92, 6)])
-def test_tiny_space_gets_the_plain_name(size):
-    assert hero(*size).plain == "AWSHERLOCK"
+@screen(size=(160, 45))
+async def test_leaving_while_the_words_are_moving_is_clean(screen):
+    screen.app.submit("/help")
+    assert screen.app._gliding is not None
+    screen.app.exit()
 
 
-@pytest.mark.parametrize("size", [(80, 24), (100, 34), (140, 45), (140, 30), (200, 26), (232, 43)])
+def test_activity_lists_finished_steps_and_the_current_one():
+    job = Activity("Thinking")
+    job.steps, job.now = ["Reading findings", "Reading leads"], "Reading a lead's evidence"
+    lines = views.activity(job).plain.splitlines()
+    assert lines[:2] == ["✓ Reading findings", "✓ Reading leads"]
+    assert "Thinking  Reading a lead's evidence  0s" in lines[2]
+    assert views.took("Thinking", 12.4).plain == "✓ Thought for 12s"
+
+
+def test_very_small_space_has_no_words_to_draw():
+    backdrop = Backdrop()
+    backdrop.fit(40, 20, Region(0, 2, 40, 7))
+    assert backdrop.mark is None and backdrop.field is not None
+
+
+@pytest.mark.parametrize("size", [(50, 20), (80, 24), (100, 34), (140, 30), (200, 26), (232, 43)])
 def test_first_page_fits_without_scrolling(size):
     async def check(screen):
         app = screen.app
-        picture, entry, hints = (app.query_one(name).region for name in (Hero, "#entry", "#hints"))
-        assert 0 <= picture.y and picture.bottom < entry.y < entry.bottom < hints.y
+        await screen.pilot.pause()
+        words, entry, hints = (app.query_one(name).region for name in ("#hero", "#entry", "#hints"))
+        assert 0 <= words.y and words.bottom < entry.y < entry.bottom < hints.y
         assert hints.bottom < app.query_one("#edition").region.y < size[1]
         assert "/scan to begin" in str(app.query_one("#keys").render())
+        mark = app.backdrop.mark
+        if mark is None:
+            assert "awsherlock" in str(app.query_one("#hero").render())
+        else:
+            top = app.backdrop.place[1]
+            assert words.y <= top and top + len(mark.rows) <= words.bottom
 
     globals()["screen"](size)(check)()
 
