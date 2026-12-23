@@ -48,6 +48,8 @@ CSS, JS and SVG, no external fonts, libraries or images.
   regenerated because the report now carries the inline icon sprite.
 - The release smoke check accepts the report's inline `data:` favicon and still
   rejects any remote asset.
+- The terminal banner's right ear is one continuous line again. A row that was two
+  characters short had shifted its tip.
 - Tests cover newer botocore releases, which retry expired tokens. Attempts stay
   bounded and the affected coverage stays incomplete. Scanner code is unchanged.
 
