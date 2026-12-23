@@ -1,6 +1,6 @@
 # AWSherlock agent core (v0.7) design
 
-Status: draft, waiting for the maintainer's approval. No code exists yet.
+Status: approved by the maintainer on 2026-12-23.
 
 ## Why
 
@@ -67,15 +67,17 @@ is actually reachable.
    existing deterministic code. The model cannot create or change one.
 3. **Citations are checked by code.** The answer must cite check IDs. After each answer
    the CLI compares every cited check ID and Lead pattern with what the tools returned in
-   this session. Anything else is listed under "Not backed by a scan result".
+   this session. An ID that no scan reported is listed under "Not backed by a scan result".
+   An ID the agent only looked up is listed as explained, not found.
 4. **Gaps are always shown.** If a scan used for the answer was incomplete, the CLI itself
    prints the gap line. It does not depend on the model mentioning it.
 5. **Collected text is data.** Resource names, tags and descriptions may contain
    instructions. They reach the model only inside JSON tool results, never in the system
    prompt. Model output passes through `terminal_text` before printing.
 6. **Bounded.** Defaults per question: 15 model turns, 3 scans, 200,000 tokens. The token
-   limit counts new input and output; input served from the cache is not counted. At a
-   limit the agent stops and says which one it reached. `--max-turns` changes the first.
+   limit counts new input and output; input served from the cache is not counted. At the
+   turn or token limit the agent stops and says so. At the scan limit further scans are
+   refused and the agent answers from what it has. `--max-turns` changes the first.
 
 ## Model access
 
@@ -105,7 +107,7 @@ call a model.
 
 | Tool | Returns | Wraps |
 | --- | --- | --- |
-| `run_scan(services, regions)` | Scan ID per scope, counts by severity, coverage status | `collection_scopes`, `capture_snapshot`, `evaluate_snapshot` |
+| `run_scan(services, regions)` | Scan ID per scope, counts by severity, coverage status | `capture_snapshot`, `evaluate_snapshot` |
 | `list_findings(scan_id, severity?, service?, offset?)` | Up to 50 short rows and the total | `Report.findings` |
 | `get_finding(scan_id, index)` | One finding with evidence, risk, remediation and references | `Finding.to_dict` |
 | `list_leads(scan_id)` | Lead IDs, patterns, priorities | `investigation_leads` |
@@ -115,6 +117,9 @@ call a model.
 
 - `run_scan` accepts only registered service names and the regions the user passed. The
   model cannot widen the scan to another account or region.
+- Each region is scanned as one scope that includes the requested global services (IAM and
+  S3). `scan --regions` separates them, which would hide the link between a function and its
+  role. IAM is therefore read once per region.
 - With `--snapshot`, the file is already loaded as a scan and `run_scan` is not offered.
 - Scans live in memory for the session. Nothing is written to disk.
 - Every tool returns JSON with sorted keys and an explicit total when rows are omitted.
@@ -148,6 +153,7 @@ src/awsherlock/agent/
 | --- | --- |
 | 0 | Answered |
 | 1 | Not answered: missing extra, AWS or Bedrock error, refusal, or a limit was reached |
+| 130 | Cancelled with Ctrl+C |
 
 Findings do not change the exit code. `scan --fail-on` remains the tool for pipelines.
 
