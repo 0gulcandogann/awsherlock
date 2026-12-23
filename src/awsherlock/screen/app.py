@@ -10,9 +10,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import BotoCoreError
 from rich.console import RenderableType
-from rich.rule import Rule
 from rich.segment import Segment
-from rich.table import Table
 from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
@@ -86,10 +84,10 @@ class Hero(Widget):
             self.set_interval(1 / FRAMES_PER_SECOND, self.advance)
 
     def rows(self) -> int:
-        # Keep the first page unscrolled: what the rest of it needs depends on the layout.
-        if self.app.size.width - 11 >= views.WIDE:
-            return max(7, min(21, self.app.size.height - 19))
-        return max(7, min(13, self.app.size.height - 16))
+        """Leave room for the prompt and its hints, so the home page never scrolls."""
+        return max(
+            7, min(18 if self.app.size.width >= views.WIDE else 13, self.app.size.height - 14)
+        )
 
     def get_content_height(self, container: Size, viewport: Size, width: int) -> int:
         return len(frame(width, self.rows()))
@@ -106,7 +104,7 @@ class Hero(Widget):
         return line.adjust_cell_length(self.size.width, self.rich_style)
 
     def advance(self) -> None:
-        if not (self.app.app_focus and self.region.overlaps(self.app.query_one("#log").region)):
+        if not (self.app.app_focus and self.region.area):
             return
         self.step = (self.step + 1) % STEPS
         before, self.picture = self.picture, frame(self.size.width, self.rows(), self.step)
@@ -181,24 +179,36 @@ class HarnessApp(App[None]):
         return [*filters, self._night] if self.night else filters
 
     def compose(self) -> ComposeResult:
-        wordmark = Text.assemble(
-            ("aws", f"bold {theme.ORANGE}"), ("herlock", f"bold {theme.PURPLE}")
-        )
-        with Vertical(id="page"):
-            with Horizontal(id="head"):
-                yield Static(wordmark, id="wordmark")
+        with Horizontal(id="page", classes="home"):
+            with Vertical(id="main"):
+                yield Static(classes="space")
+                yield Hero(id="hero")
+                log = VerticalScroll(id="log")
+                log.can_focus = False
+                yield log
+                with Vertical(id="dock"):
+                    yield OptionList(id="menu")  # Floats just above the prompt.
+                    with Vertical(id="entry"):
+                        yield Prompt(
+                            placeholder="Ask a question, or type / for commands", id="prompt"
+                        )
+                        yield Static(id="scope", markup=False)
+                    with Horizontal(id="hints"):
+                        yield Static(id="keys", markup=False)
+                        yield Static(id="totals", markup=False)
+                yield Static(classes="space")
                 yield Static(__version__, id="edition", markup=False)
-            yield Static(Rule(characters="━", style=theme.INK), id="rule")
-            log = VerticalScroll(id="log")
-            log.can_focus = False
-            yield log
-            yield OptionList(id="menu")
-            with Horizontal(id="entry"):
-                yield Static("›", id="mark")
-                yield Prompt(placeholder="Ask a question, or type / for commands", id="prompt")
-            with Horizontal(id="status"):
-                yield Static(id="scope", markup=False)
-                yield Static(id="totals", markup=False)
+            side = VerticalScroll(Static(id="facts"), id="side")
+            side.can_focus = False
+            yield side
+
+    @property
+    def at_home(self) -> bool:
+        return self.query_one("#page").has_class("home")
+
+    def on_resize(self) -> None:
+        self.query_one("#page").set_class(self.size.width >= views.WIDE, "wide")
+        self.refresh_status()
 
     def on_mount(self) -> None:
         self.register_theme(
@@ -217,35 +227,7 @@ class HarnessApp(App[None]):
         self.theme = "paper"
         self.query_one("#menu").can_focus = False
         self.use_scope(self.profile, None)
-        self.welcome()
         self.query_one(Prompt).focus()
-
-    def welcome(self) -> None:
-        intro = Static(id="intro")
-        intro.update(self.introduction())
-        self.query_one("#log").mount(Vertical(Hero(id="hero"), intro, id="welcome"))
-
-    def introduction(self) -> RenderableType:
-        pitch = Text("Find AWS misconfigurations\nbefore they become incidents.\n\n")
-        pitch.stylize(f"bold {theme.INK}")
-        pitch.append("/scan", f"bold {theme.PURPLE}")
-        pitch.append(" to begin. It only reads.", theme.MUTED)
-        scope = views.facts(
-            [
-                ("Profile", self.profile or "default"),
-                ("Region", ", ".join(self.regions) or "not set, use /region"),
-                ("Model", self.model_name()),
-            ]
-        )
-        narrow = Table.grid(expand=True, padding=(0, 4, 0, 1))
-        narrow.add_column(no_wrap=True)
-        narrow.add_column(ratio=1)
-        narrow.add_row(pitch, scope)
-        wide = Table.grid(expand=True, padding=(0, 4, 0, 1))
-        for _ in range(3):
-            wide.add_column(ratio=1)
-        wide.add_row(pitch, scope, views.first_steps())
-        return views.Wide(narrow, wide)
 
     def model_name(self) -> str:
         if self.provider is None:
@@ -254,6 +236,7 @@ class HarnessApp(App[None]):
 
     def show(self, body: RenderableType | Widget) -> Widget:
         widget = body if isinstance(body, Widget) else Static(views.indented(body))
+        self.query_one("#page").remove_class("home")
         self.query_one("#log").mount(widget)
         self.refresh_status()
         return widget
@@ -264,18 +247,30 @@ class HarnessApp(App[None]):
     def refresh_status(self) -> None:
         if self.snapshot_name is not None:
             region = self.scans[0].snapshot.metadata.region or "global" if self.scans else ""
-            scope = [f"snapshot {self.snapshot_name}", region]
+            scope = [self.snapshot_name, region]
         else:
             scope = [self.profile or "default profile", ", ".join(self.regions) or "no region"]
         if self.scans:
             scope.append(self.scans[0].snapshot.metadata.account_id)
-        totals = "no scan yet"
-        if self.scans:
-            leads = sum(len(self.leads(scan)) for scan in self.scans)
-            findings = len(views.ordered_findings(self.scans))
-            totals = f"{views.count(findings, 'finding')}   {views.count(leads, 'lead')}"
-        self.query_one("#scope", Static).update(views.safe("   ".join(scope)))
+        scope = [views.safe(part) for part in scope if part]
+        model = "no model" if self.provider is None else views.safe(self.model_name())
+        leads = sum(len(self.leads(scan)) for scan in self.scans)
+        items = views.ordered_findings(self.scans)
+        wide = self.query_one("#page").has_class("wide")
+        totals = ""
+        if self.scans and not (wide and not self.at_home):  # The side column shows them.
+            totals = f"{views.count(len(items), 'finding')}   {views.count(leads, 'lead')}"
+        line = Text.assemble(
+            (scope[0], theme.PURPLE),
+            ("".join(f"  {part}" for part in scope[1:]), theme.INK),
+            (f"  {model}", theme.MUTED),
+        )
+        self.query_one("#scope", Static).update(line)
         self.query_one("#totals", Static).update(totals)
+        self.query_one("#keys", Static).update(views.keys(home=self.at_home))
+        self.query_one("#facts", Static).update(
+            views.side(scope, self.model_name(), self.scans, items, leads)
+        )
 
     # Input
 
@@ -385,8 +380,7 @@ class HarnessApp(App[None]):
         if line.lower() in {"/exit", "/quit", "exit", "quit"}:
             self.exit()
             return
-        asked = Text.assemble(("›  ", f"bold {theme.PURPLE}"), terminal_text(line))
-        widget = self.show(Static(asked, classes="asked"))
+        widget = self.show(Static(Text(terminal_text(line)), classes="asked"))
         if self.busy is not None:
             self.problem("Still working. Wait for the current step to finish.")
         else:
@@ -427,7 +421,7 @@ class HarnessApp(App[None]):
 
     def work_on(self, text: str, job: Callable[[], Any], done: Callable[[Any], None]) -> None:
         """Run a slow job in a thread; only the app thread touches the page."""
-        busy = Static(views.indented(Text(text, style=theme.MUTED)))
+        busy = Static(views.indented(views.working(text)))
         self.busy = busy
         self.show(busy)
 
@@ -455,7 +449,7 @@ class HarnessApp(App[None]):
 
         def update() -> None:
             if self.busy is not None:
-                self.busy.update(views.indented(Text(terminal_text(text), style=theme.MUTED)))
+                self.busy.update(views.indented(views.working(text)))
 
         if self.is_running:
             self.call_from_thread(update)
@@ -743,10 +737,9 @@ class HarnessApp(App[None]):
         self.show(views.notice(f"{choice.capitalize()} theme. {ending}"))
 
     def command_clear(self, value: str) -> None:
-        for block in list(self.query_one("#log").children):
-            if block.id != "welcome":
-                block.remove()
-        self.query_one("#intro", Static).update(self.introduction())
+        self.query_one("#log").remove_children()
+        self.query_one("#page").add_class("home")
+        self.refresh_status()
 
     # Questions
 

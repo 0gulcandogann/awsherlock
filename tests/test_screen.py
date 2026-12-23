@@ -126,8 +126,8 @@ def screen(size=(100, 34)):
 @screen()
 async def test_opening_shows_the_scope_and_contacts_nothing(screen, aws):
     page = screen.page()
-    assert "Find AWS misconfigurations" in page and "eu-west-1" in page
-    assert "none, commands work without one" in page and "no scan yet" in page
+    assert "default profile" in page and "eu-west-1" in page and "no model" in page
+    assert screen.app.at_home
     assert isinstance(screen.app.focused, Prompt)
     assert aws.sign_in == [] and aws.scans == []
 
@@ -137,7 +137,7 @@ def test_page_is_paper_and_the_prompt_stays_visible(size):
     async def check(screen):
         assert screen.app.screen.styles.background.hex == theme.PAPER
         entry = screen.app.query_one("#entry").region
-        assert entry.height == 3 and entry.bottom <= size[1]
+        assert entry.height == 5 and entry.bottom <= size[1]
         assert entry.right <= size[0]
 
     globals()["screen"](size)(check)()
@@ -346,11 +346,11 @@ async def test_load_page_reads_a_file_opens_items_and_joins_findings(screen):
     assert "A saved snapshot is open" in screen.page()
     await screen.enter(f"/load {load}")
     page = " ".join(screen.page().split())
-    assert "LOAD AND SCALING" in page and "example-webhook-handler AWSH-LOAD" in page
+    assert "Load and scaling" in page and "example-webhook-handler AWSH-LOAD" in page
     assert "Also HIGH: Lambda URL does not require IAM authentication" in page
     await screen.enter("1")
     page = " ".join(screen.page().split())
-    assert "LOAD FINDING" in page and "of the limit" in page and "What to do" in page
+    assert "Load finding" in page and "of the limit" in page and "What to do" in page
     assert "eu-central-1" in screen.app.session.loads
     await screen.enter("/load nothing.json")
     assert "was not found" in screen.page()
@@ -427,7 +427,7 @@ def test_wide_screens_use_columns_and_narrow_ones_do_not():
     items = views.ordered_findings(list(session.scans.values()))
     page = views.findings_view(items, "Findings")
     narrow, wide = at_width(page, 100), at_width(page, 200)
-    assert narrow[0] == wide[0] == "FINDINGS"
+    assert narrow[0] == wide[0] == "Findings"
     first = next(line for line in wide if "Lambda URL does not" in line)
     assert "example-webhook-handler" in first and "AWSH-LAMBDA-001" in first
     assert "example-webhook-handler" not in next(
@@ -439,11 +439,42 @@ def test_wide_screens_use_columns_and_narrow_ones_do_not():
 
 
 @screen(size=(232, 43))
-async def test_wide_first_page_reaches_both_edges_without_scrolling(screen):
-    page, picture = screen.app.query_one("#page"), screen.app.query_one(Hero)
-    assert page.region.width == 232 and picture.region.width > 215
-    assert screen.app.query_one("#log").max_scroll_y == 0
-    assert "/leads" in "".join(at_width(screen.app.introduction(), 220))
+async def test_wide_conversation_has_a_side_column(screen):
+    app = screen.app
+    side, picture = app.query_one("#side"), app.query_one(Hero)
+    assert picture.region.width > 215 and not side.display
+    await screen.enter(f"/open {DEMO}")
+    assert side.display and not picture.display
+    facts = " ".join("\n".join(at_width(app.query_one("#facts").content, 32)).split())
+    assert "4 high" in facts and "2 to look at first" in facts and "s3 only partly" in facts
+    assert app.query_one("#main").region.right <= side.region.x
+    assert "leads" not in str(app.query_one("#totals").render())  # Not said twice.
+
+
+@screen()
+async def test_conversation_starts_with_the_first_command_and_clear_goes_home(screen):
+    app = screen.app
+    assert app.at_home and not app.query_one("#log").display
+    await screen.enter("/help")
+    assert not app.at_home and app.query_one("#log").display
+    assert not app.query_one("#side").display  # Too narrow for a second column.
+    await screen.enter("/clear")
+    assert app.at_home and not app.query_one("#log").children
+
+
+@pytest.mark.parametrize("lines", [[], ["/help"]])
+@pytest.mark.parametrize("size", [(80, 24), (100, 34), (232, 43)])
+def test_menu_opens_above_the_prompt_and_never_covers_it(size, lines):
+    async def check(screen):
+        for line in lines:
+            await screen.enter(line)
+        await screen.pilot.press("/")
+        await screen.pilot.pause()
+        menu, entry = screen.app.query_one("#menu").region, screen.app.query_one("#entry").region
+        assert menu.height >= 8 and menu.y >= 0
+        assert menu.bottom == entry.y and menu.x == entry.x
+
+    globals()["screen"](size)(check)()
 
 
 @screen()
@@ -480,7 +511,7 @@ async def test_unknown_command_history_and_clear(screen):
     await screen.enter("/region us-east-1")
     await screen.enter("/clear")
     page = screen.page()
-    assert "/nope" not in page and "Find AWS misconfigurations" in page and "us-east-1" in page
+    assert "/nope" not in page and screen.app.at_home and "us-east-1" in page
 
 
 @screen()
@@ -596,12 +627,9 @@ async def test_opening_picture_moves_only_while_it_can_be_seen(screen):
     assert picture.step == step + 1
     screen.app.app_focus = True
     await screen.enter(f"/open {DEMO}")
-    screen.app.query_one("#log").scroll_end(animate=False, immediate=True)
-    await screen.pilot.pause()
     step = picture.step
     picture.advance()
     assert picture.step == step
-    assert "READ-ONLY" not in str(screen.app.query_one("#edition").render())
 
 
 @pytest.mark.parametrize("size", [(0, 13), (20, 13), (59, 13), (92, 6)])
@@ -612,8 +640,11 @@ def test_tiny_space_gets_the_plain_name(size):
 @pytest.mark.parametrize("size", [(80, 24), (100, 34), (140, 45), (140, 30), (200, 26), (232, 43)])
 def test_first_page_fits_without_scrolling(size):
     async def check(screen):
-        assert screen.app.query_one("#log").max_scroll_y == 0
-        assert "It only reads." in screen.page()
+        app = screen.app
+        picture, entry, hints = (app.query_one(name).region for name in (Hero, "#entry", "#hints"))
+        assert 0 <= picture.y and picture.bottom < entry.y < entry.bottom < hints.y
+        assert hints.bottom < app.query_one("#edition").region.y < size[1]
+        assert "/scan to begin" in str(app.query_one("#keys").render())
 
     globals()["screen"](size)(check)()
 

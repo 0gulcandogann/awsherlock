@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- The screen is redesigned after the way other terminal harnesses work. The bar at the top is
+  gone. It opens on the moving title with the prompt in the middle, and turns into a
+  conversation with the first command.
+- What you type sits on a raised block with a purple edge. The prompt shows the profile, region
+  and model below the text, and the command menu opens right above it.
+- From 124 columns on, a side column shows the account, model, findings, leads and what was
+  checked only partly.
+- `/clear` returns to the opening page.
+
 ## v0.11.0 — 2026-12-23
 
 - The screen uses the whole terminal. From about 135 columns on, the opening picture reaches
