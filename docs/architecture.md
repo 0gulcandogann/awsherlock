@@ -48,6 +48,15 @@ scope, write files or call other AWS APIs. Collected text reaches it only as JSO
 results. A region is scanned as one scope together with IAM, because role correlation is
 scope-local. See the [design](superpowers/specs/2026-12-23-agent-core-design.md).
 
+## Interactive screen
+
+`screen/` is the default entrance for a person at a terminal. `app.py` handles input,
+commands and background work, `views.py` turns existing results into text, and `theme.py`
+and `mascot.py` hold the look. It reuses `agent/session.py`, so scans, limits and answer
+checks match `awsherlock agent`. AWS text is always passed as literal text, never markup.
+Textual is imported only here. See the
+[design](superpowers/specs/2026-12-23-harness-screen-design.md).
+
 ## Evidence boundaries
 
 Observed conditions cite exact Finding or Relationship references. Inferred

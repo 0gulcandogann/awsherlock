@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Typing `awsherlock` alone in a terminal now opens an interactive screen with slash
+  commands, numbered findings and leads, saved snapshots, HTML reports and optional
+  questions. Scans and reading need no model. In scripts and pipes the help text is
+  unchanged.
+- The screen's cat wears a tilted hard hat with a lambda.
+- New dependency: Textual 8, loaded only when the screen opens. Rich must now be 14.2 or
+  newer.
 - New `awsherlock agent` command: ask a question about an account or a saved snapshot,
   or hold a conversation. A Claude model chooses read-only scans and answers with check
   IDs. It runs on Amazon Bedrock, or on the Anthropic API with `--provider anthropic`.

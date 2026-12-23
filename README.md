@@ -37,7 +37,7 @@ has not yet been validated against a live AWS account.
 awsherlock scan --profile production
 ```
 
-[Installation](#installation) · [First scan](#first-scan) · [All CLI options](#command-reference) · [Ask the agent](#ask-the-agent) · [Reports](#reports) · [Checks and permissions](#checks-and-permissions) · [Troubleshooting](#troubleshooting)
+[Installation](#installation) · [First scan](#first-scan) · [All CLI options](#command-reference) · [Interactive screen](#the-interactive-screen) · [Ask the agent](#ask-the-agent) · [Reports](#reports) · [Checks and permissions](#checks-and-permissions) · [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -816,6 +816,41 @@ A failed resource listing can hide resources the scanner never learned about. Th
 
 > [!IMPORTANT]
 > Exit code `0` does not mean there are no security findings. If a scan is partial, AWSherlock still writes the available report before returning `1`.
+
+## The interactive screen
+
+Type `awsherlock` on its own to open a place to work: scan, read findings and ask questions
+without learning options first.
+
+```bash
+awsherlock
+```
+
+![The AWSherlock screen: the opening page and a list of findings from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/harness-screen.png)
+
+| Type | To |
+| --- | --- |
+| `/scan`, or `/scan iam,lambda` | Scan now, read-only |
+| `/findings`, `/findings high`, `/findings s3` | List findings, most severe first |
+| `/leads` | List related findings worth reviewing together |
+| A number | Open that item from the last list |
+| `/coverage` | See what could not be checked |
+| `/report`, or `/report name.html` | Save the HTML report. Existing files are never replaced. |
+| `/open facts.json` | Read a saved snapshot, without AWS |
+| `/profile`, `/profile production` | List or change AWS profiles |
+| `/region eu-west-1,us-east-1` | Change regions |
+| `/model bedrock`, `/model anthropic`, `/model none` | Choose where questions go |
+| `/help`, `/clear`, `/exit` | |
+
+Type `/` to see the commands; arrow keys and Tab choose. Page Up and Page Down scroll.
+Ctrl+C copies selected text, and pressed twice it leaves.
+
+**It works without a model.** Scans, findings, leads and reports need only AWS access. Any
+other text is a question, which needs the `awsherlock[agent]` extra and a model you choose
+with `/model`. No model is called before that, and your provider bills each question.
+
+The screen opens only in a terminal. In scripts and pipes, `awsherlock` alone still prints
+help, and every other command works as before.
 
 ## Ask the agent
 
