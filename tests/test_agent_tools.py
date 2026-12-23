@@ -58,8 +58,9 @@ def test_snapshot_session_has_no_scan_tool(demo, live):
         "get_investigation",
         "get_coverage",
         "describe_check",
+        "measure_load",
     ]
-    assert [tool.__name__ for tool in build_tools(demo)] == names[1:]
+    assert [tool.__name__ for tool in build_tools(demo)] == names[1:-1]
 
 
 def test_region_scan_keeps_iam_with_workloads_so_leads_survive(live):

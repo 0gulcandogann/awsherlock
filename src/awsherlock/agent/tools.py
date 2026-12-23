@@ -206,6 +206,26 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         document = report_to_dict(session.workflows(), session.scans.values())
         return _json({**document, **_page(document["findings"], offset, "findings")})
 
+    def measure_load(
+        regions: list[str] | None = None, refresh: bool = False, offset: int = 0
+    ) -> str:
+        """Measure 14 days of load: growth, throttling, closeness to limits and scaling settings.
+
+        Covers Lambda, DynamoDB, RDS, EC2 Auto Scaling and CodeBuild. Forecasts are estimates.
+        security_findings names problems on the same resource when a scan of it exists.
+
+        Args:
+            regions: Allowed regions to measure. Omit for every allowed region.
+            refresh: Measure again even if this region was measured before.
+            offset: Start position; use next_offset from the previous page.
+        """
+        from awsherlock.load.rules import report_to_dict
+
+        document = report_to_dict(
+            session.measure_load(regions, refresh=refresh), session.scans.values()
+        )
+        return _json({**document, **_page(document["findings"], offset, "findings")})
+
     tools = [
         list_findings,
         get_finding,
@@ -216,4 +236,6 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
     ]
     if session.workflow_root is not None:
         tools.append(scan_workflows)
+    if session.can_scan or session.loads:
+        tools.append(measure_load)
     return [run_scan, *tools] if session.can_scan else tools

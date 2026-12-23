@@ -22,6 +22,14 @@ def check_citations(answer: str, session: AgentSession) -> Citations:
     patterns = {pattern for pattern in _PATTERNS if pattern in upper}
     reported = {finding.id for scan in session.scans.values() for finding in scan.report.findings}
     reported |= session.workflow_checks
+    if session.loads:
+        from awsherlock.load.rules import evaluate
+
+        reported |= {
+            finding.check.identifier
+            for measurement in session.loads.values()
+            for finding in evaluate(measurement)
+        }
     if patterns:
         reported |= {
             lead["pattern_id"]

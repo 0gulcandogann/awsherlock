@@ -33,7 +33,7 @@ annotations; investigations do not reevaluate excluded findings into existence.
 Default scan JSON, Lead v2, Evidence Pack v1, Coverage Diagnostics v1, diff and
 Lead Delta contracts remain unchanged. Contextual output is a separate artifact.
 
-## Optional agent
+## Agent
 
 `agent/` answers questions with the pipeline above. `session.py` owns in-memory scans,
 the allowed regions and the scan limit. `tools.py` wraps collection, findings, leads,
@@ -47,6 +47,10 @@ The model selects and explains; it cannot create findings, change severities, wi
 scope, write files or call other AWS APIs. Collected text reaches it only as JSON tool
 results. A region is scanned as one scope together with IAM, because role correlation is
 scope-local. See the [design](superpowers/specs/2026-12-23-agent-core-design.md).
+
+`load/` measures CloudWatch metrics. `collect.py` turns 14 days into one value per day,
+`rules.py` turns those into trends and findings without AWS, and saved measurements go through
+the same rules. See the [design](superpowers/specs/2026-12-23-load-design.md).
 
 `subscription.py` asks the user's own Codex or Kiro instead, or opens Claude Code.
 `exchange.py` shares the scans with the MCP server that program starts, through a private

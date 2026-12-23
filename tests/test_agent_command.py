@@ -171,10 +171,10 @@ def test_wrong_snapshot_account_and_missing_file(agent):
     assert result.exit_code == 1 and "Could not read" in result.stderr
 
 
-def test_missing_extra_shows_the_install_command(monkeypatch):
+def test_missing_package_shows_the_repair_command(monkeypatch):
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
     result = run("Hi")
-    assert result.exit_code == 1 and 'awsherlock[agent]"' in result.stderr
+    assert result.exit_code == 1 and "pipx install --force awsherlock" in result.stderr
 
 
 def test_other_commands_never_import_the_optional_sdks():

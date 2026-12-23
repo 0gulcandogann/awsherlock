@@ -10,6 +10,7 @@ from awsherlock.aws.session import SessionError
 from awsherlock.coverage_intelligence import coverage_issue_rows
 from awsherlock.evaluation import Report, evaluate_snapshot
 from awsherlock.scanner import SERVICES
+from awsherlock.load.models import Measurement
 from awsherlock.snapshot import Snapshot, SnapshotError, capture_snapshot
 
 _WORKERS = 4
@@ -51,6 +52,8 @@ class AgentSession:
         self.workflow_root = workflow_root  # The only folder the workflow tool may read.
         self.workflow_checks: set[str] = set()
         self.workflow_gaps: list[str] = []
+        self.loads: dict[str, Measurement] = {}  # One per region.
+        self.used_loads: set[str] = set()
         self.scans: dict[str, Scan] = {}
         self.explained: set[str] = set()
         self._by_scope: dict[tuple[str, tuple[str, ...]], Scan] = {}
@@ -66,6 +69,7 @@ class AgentSession:
     def begin_question(self) -> None:
         self._scan_calls = 0
         self._used = {}
+        self.used_loads = set()
         self.workflow_gaps = []
 
     def used_scans(self) -> list[str]:
@@ -142,6 +146,42 @@ class AgentSession:
         self._used[scan_id] = scan
         return scan
 
+    def measure_load(
+        self, regions: list[str] | None = None, *, limit: int | None = None, refresh: bool = False
+    ) -> list[Measurement]:
+        """Measure each region once, or return saved measurements when AWS is not available."""
+        from awsherlock.load.collect import DEFAULT_LIMIT, measure
+
+        targets = list(dict.fromkeys(regions or self.regions or self.loads))
+        outside = [
+            region for region in targets if region not in self.regions and region not in self.loads
+        ]
+        if outside:
+            allowed = ", ".join(dict.fromkeys([*self.regions, *self.loads]))
+            raise AgentError(
+                f"Region not allowed in this session: {', '.join(outside)}. Allowed: {allowed}."
+            )
+        missing = [
+            region
+            for region in targets
+            if region in self.regions and (refresh or region not in self.loads)
+        ]
+        if missing:
+            if self.max_scans is not None and self._scan_calls >= self.max_scans:
+                raise AgentError(f"The scan limit of {self.max_scans} per question is reached.")
+            self._scan_calls += 1
+            context = self._signed_in()
+        for region in missing:
+            self.loads[region] = measure(
+                replace(context, region=region),
+                limit=limit or DEFAULT_LIMIT,
+                progress=self.progress,
+            )
+        if not targets:
+            raise AgentError("This session has no load measurements and cannot reach AWS.")
+        self.used_loads |= set(targets)
+        return [self.loads[region] for region in targets]
+
     def workflows(self):
         """Read the allowed folder again; files may have changed since the last question."""
         from awsherlock.workflows.reader import WorkflowError
@@ -174,7 +214,10 @@ class AgentSession:
         return [
             f"{service} ({region}): {explanation}" + (f" ({count} times)" if count > 1 else "")
             for (service, region, explanation), count in sorted(counts.items())
-        ] + self.workflow_gaps
+        ] + [
+            *self.workflow_gaps,
+            *(gap for region in sorted(self.used_loads) for gap in self.loads[region].gaps()),
+        ]
 
 
 def coverage_rows(scan: Scan) -> list[dict]:

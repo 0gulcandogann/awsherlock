@@ -1804,6 +1804,76 @@ def cicd_command(
     )
 
 
+@app.command("load")
+def load_command(
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="AWS profile to measure with.")
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option("--regions", help="Comma-separated regions. Default: the profile's region."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the measured AWS account."),
+    ] = None,
+    limit: Annotated[
+        int, typer.Option("--limit", min=1, max=1000, help="Most resources measured per service.")
+    ] = 50,
+    source: Annotated[
+        Path | None, typer.Option("--from", help="Read a saved load file instead of AWS.")
+    ] = None,
+    save: Annotated[
+        Path | None, typer.Option("--save", help="Also save what was measured to a new file.")
+    ] = None,
+    snapshot_path: Annotated[
+        Path | None,
+        typer.Option("--snapshot", help="Mark resources that have findings in this snapshot."),
+    ] = None,
+    output: Annotated[str, typer.Option("--output", help="console (default) or json.")] = "console",
+    fail_on: Annotated[
+        str | None,
+        typer.Option("--fail-on", help="Exit 3 for findings at or above: high or medium."),
+    ] = None,
+    color: Annotated[
+        str | None,
+        typer.Option(
+            "--color",
+            callback=color_option,
+            is_eager=True,
+            help="Terminal colors: auto, always or never.",
+        ),
+    ] = None,
+) -> None:
+    """Find growing load, limits you will hit and resources that cannot scale. Read-only."""
+    if output not in {"console", "json"}:
+        raise typer.BadParameter("Use console or json.", param_hint="--output")
+    if fail_on not in {None, "high", "medium"}:
+        raise typer.BadParameter("Use high or medium.", param_hint="--fail-on")
+    if source is not None and (profile or regions or expect_account):
+        raise typer.BadParameter("--from reads a file, so AWS options do not apply.")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.load.command import run_load
+
+    raise typer.Exit(
+        code=run_load(
+            profile=profile,
+            regions=selected_regions,
+            expect_account=expect_account,
+            limit=limit,
+            source=source,
+            save=save,
+            snapshot_path=snapshot_path,
+            output=output,
+            fail_on=fail_on,
+        )
+    )
+
+
 @app.command("agent")
 def agent_command(
     question: Annotated[

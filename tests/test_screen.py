@@ -299,10 +299,10 @@ async def test_question_without_a_model_costs_nothing(screen):
 
 
 @screen()
-async def test_model_choice_needs_the_extra(screen, monkeypatch):
+async def test_model_choice_needs_its_package(screen, monkeypatch):
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
     await screen.enter("/model bedrock")
-    assert "awsherlock[agent]" in screen.page() and screen.app.provider is None
+    assert "pipx install --force awsherlock" in screen.page() and screen.app.provider is None
 
 
 @screen()
@@ -334,6 +334,24 @@ async def test_chosen_model_answers_and_the_answer_is_checked(screen, monkeypatc
     await screen.enter("/model none")
     await screen.enter("Again?")
     assert asked == ["Keys?", "fail"]
+
+
+@screen()
+async def test_load_page_reads_a_file_opens_items_and_joins_findings(screen):
+    load = DEMO.with_name("demo-load.json")
+    await screen.enter(f"/open {DEMO}")
+    await screen.enter("/load")
+    assert "A saved snapshot is open" in screen.page()
+    await screen.enter(f"/load {load}")
+    page = " ".join(screen.page().split())
+    assert "LOAD AND SCALING" in page and "example-webhook-handler AWSH-LOAD" in page
+    assert "Also HIGH: Lambda URL does not require IAM authentication" in page
+    await screen.enter("1")
+    page = " ".join(screen.page().split())
+    assert "LOAD FINDING" in page and "of the limit" in page and "What to do" in page
+    assert "eu-central-1" in screen.app.session.loads
+    await screen.enter("/load nothing.json")
+    assert "was not found" in screen.page()
 
 
 @screen()

@@ -52,7 +52,7 @@ jobs:
           env -u GITHUB_ACTIONS -u FORCE_COLOR "$installed_python" -m pytest -q -m 'not browser'
           "$installed_python" .github/scripts/ci_checks.py
           "$installed_python" .github/scripts/release.py smoke
-      - name: Test the optional agent and MCP server without a model
+      - name: Test the agent and MCP server, and that older install commands still work
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then

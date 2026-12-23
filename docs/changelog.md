@@ -1,7 +1,18 @@
 # Changelog
 
-## Unreleased
+## v0.10.0 — 2026-12-23
 
+**The harness release.** It contains everything prepared as v0.6.0, which was not published
+on its own.
+
+- New `awsherlock load` command and `/load` page: 14 days of load for Lambda, DynamoDB, RDS,
+  EC2 Auto Scaling and CodeBuild, with seven checks for refused requests, close limits,
+  forecasts, growth and missing scaling. Resources with a security finding are marked. It uses
+  only metric reads that fall under CloudWatch's free requests, and says how many it made.
+- `pip install awsherlock` now installs the whole harness, including the agent and the MCP
+  server. The old `[agent]` and `[mcp]` extras still work and add nothing.
+- The README is now a short introduction. Its former content is in the
+  [reference](reference.md).
 - Questions can use a plan you already pay for: `awsherlock agent --provider codex` (ChatGPT)
   or `--provider kiro`, and `/model codex` or `/model kiro` in the screen. `awsherlock claude`
   and `/claude` open your own Claude Code with the read-only tools attached. AWSherlock never
@@ -30,15 +41,14 @@
   IDs. It runs on Amazon Bedrock, or on the Anthropic API with `--provider anthropic`.
 - New `awsherlock mcp` command: Kiro, Codex and other MCP clients can use the same seven
   read-only tools with their own model.
-- Both are optional extras, `awsherlock[agent]` and `awsherlock[mcp]`. Without them, every
-  other command behaves as before and no model is called.
+- Every other command behaves as before, and no model is called until you choose one.
 - Findings still come only from the existing checks. `awsherlock agent` itself compares cited IDs
   with scan results and prints coverage gaps, whether or not the model mentions them.
 - Tested with scripted model responses, demo data and one live question through Codex. It has
   not been run against a live AWS account.
 - Each `awsherlock agent` question is limited to 15 model turns, 3 scans and 200,000 tokens.
 
-## v0.6.0 — 2026-12-23
+## v0.6.0 — not published separately, part of v0.10.0
 
 **Visual report release.** Presentation only. Scan JSON, Lead v2, Evidence Pack v1, snapshot, diff and Lead
 Delta contracts are unchanged. The report stays one offline file with inline

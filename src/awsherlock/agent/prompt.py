@@ -16,6 +16,8 @@ How to work
 - If the tools cannot answer the question, say so plainly and say what would.
 - For questions about pipelines or deployments, use scan_workflows when it is available and
   scan codebuild and codepipeline together with iam.
+- For load, growth, limits or scaling, use measure_load. Growth is measured; a forecast is an
+  estimate, so call it one. Put a resource that is both busy and a security risk first.
 
 What the results mean
 - A finding shows a configuration, not a proven attack. Do not claim that something is

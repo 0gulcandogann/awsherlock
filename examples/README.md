@@ -44,3 +44,12 @@ awsherlock
 ```
 
 `awsherlock cicd examples/insecure-pipeline` reads the file alone.
+
+## Load demo
+
+`demo-load.json` holds 14 invented days for six resources. One of them is the function in
+`demo-investigation-snapshot.json`, so the report can mark it as busy and risky:
+
+```text
+awsherlock load --from examples/demo-load.json --snapshot examples/demo-investigation-snapshot.json
+```

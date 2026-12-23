@@ -44,6 +44,7 @@ class RootHelpGroup(TyperGroup):
             ),
             ("awsherlock identities facts.json", "Inspect saved IAM identities offline."),
             ("awsherlock cicd .", "Check GitHub Actions files; no AWS or GitHub access."),
+            ("awsherlock load --profile dev", "Find growing load and limits you will hit."),
             (
                 'awsherlock agent "What should I fix first?"',
                 "Ask an AI agent about your account.",

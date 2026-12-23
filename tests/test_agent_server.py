@@ -106,7 +106,7 @@ def test_setup_errors_never_use_standard_output(monkeypatch):
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
     result = CliRunner().invoke(app, ["mcp", "--snapshot", DEMO])
     assert result.exit_code == 1 and result.stdout == ""
-    assert 'awsherlock[mcp]"' in result.stderr
+    assert "pipx install --force awsherlock" in result.stderr
 
 
 @pytest.mark.parametrize(

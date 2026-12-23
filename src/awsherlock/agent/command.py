@@ -35,14 +35,15 @@ _ACTIVITY = {
     "get_coverage": "Checking coverage",
     "describe_check": "Looking up a check",
     "scan_workflows": "Reading workflow files",
+    "measure_load": "Measuring load",
 }
 
 
-def _missing_extra(module: str, extra: str) -> bool:
+def _missing_package(module: str) -> bool:
     if importlib.util.find_spec(module) is not None:
         return False
-    message("This command is an optional extra. Install it with:", style=YELLOW, err=True)
-    message(f'  pipx install --force "awsherlock[{extra}]"', err=True)
+    message(f"The {module} package is missing. Repair the installation with:", err=True)
+    message("  pipx install --force awsherlock", err=True)
     return True
 
 
@@ -190,7 +191,7 @@ def run_agent(
 ) -> int:
     """Answer one question, or hold a conversation, and return the exit code."""
     subscription = provider in AGENTS
-    if _missing_extra(*(("mcp", "mcp") if subscription else ("anthropic", "agent"))):
+    if _missing_package("mcp" if subscription else "anthropic"):
         return 1
 
     try:
@@ -247,7 +248,7 @@ def run_claude(
     workflows: Path | None = None,
 ) -> int:
     """Open the user's own Claude Code with the read-only tools attached."""
-    if _missing_extra("mcp", "mcp"):
+    if _missing_package("mcp"):
         return 1
     try:
         session = open_session(
@@ -277,7 +278,7 @@ def run_server(
     max_scans: int | None = None,
 ) -> int:
     """Serve the tools over stdio until the client disconnects."""
-    if _missing_extra("mcp", "mcp"):
+    if _missing_package("mcp"):
         return 1
     from awsherlock.agent import server
 

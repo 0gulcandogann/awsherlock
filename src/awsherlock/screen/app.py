@@ -35,6 +35,8 @@ from awsherlock.aws.session import SessionError
 from awsherlock.branding import terminal_text
 from awsherlock.html_report import HtmlScope
 from awsherlock.investigation_engine import build_investigations
+from awsherlock.load.models import LoadError, Measurement, read_measurements
+from awsherlock.load.rules import evaluate, security_links
 from awsherlock.leads import investigation_leads
 from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
@@ -47,9 +49,17 @@ from awsherlock.workflows.models import WorkflowReport
 from awsherlock.workflows.reader import WorkflowError
 from awsherlock.workflows.rules import scan_repository
 
-_FAILURES = (AgentError, SessionError, SnapshotError, WorkflowError, BotoCoreError, OSError)
+_FAILURES = (
+    AgentError,
+    SessionError,
+    SnapshotError,
+    WorkflowError,
+    LoadError,
+    BotoCoreError,
+    OSError,
+)
 _NEEDS_VALUE = {"/open", "/region"}
-_INSTALL = 'pipx install --force "awsherlock[{extra}]"'
+_REPAIR = "pipx install --force awsherlock"
 
 
 class Prompt(Input):
@@ -118,7 +128,10 @@ class HarnessApp(App[None]):
         self.regions: list[str] = []
         self.session: AgentSession | None = None
         self.scans: list[Scan] = []
-        self.items: list[views.FindingItem | views.LeadItem | views.WorkflowItem] = []
+        self.items: list[
+            views.FindingItem | views.LeadItem | views.WorkflowItem | views.LoadItem
+        ] = []
+        self.loads: list[Measurement] = []
         self.workflows: WorkflowReport | None = None
         self.workflow_root: Path | None = None
         self.shown = 0
@@ -137,6 +150,7 @@ class HarnessApp(App[None]):
             "/leads": self.command_leads,
             "/coverage": self.command_coverage,
             "/cicd": self.command_cicd,
+            "/load": self.command_load,
             "/report": self.command_report,
             "/open": self.command_open,
             "/profile": self.command_profile,
@@ -515,7 +529,9 @@ class HarnessApp(App[None]):
         elif self.shown >= len(self.items):
             self.problem("That was the end of the list.")
         else:
-            if isinstance(self.items[0], views.WorkflowItem):
+            if isinstance(self.items[0], views.LoadItem):
+                body = views.load_view(self.loads, self.items, start=self.shown)
+            elif isinstance(self.items[0], views.WorkflowItem):
                 body = views.workflows_view(self.workflows, self.items, start=self.shown)
             else:
                 body = views.findings_view(self.items, "Findings, continued", start=self.shown)
@@ -540,6 +556,9 @@ class HarnessApp(App[None]):
         if isinstance(item, views.WorkflowItem):
             self.show(views.workflow_view(item))
             return
+        if isinstance(item, views.LoadItem):
+            self.show(views.load_finding_view(item))
+            return
         result = build_investigations(item.scan.snapshot, report=item.scan.report)
         lead_id = item.lead["lead_id"]
         match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
@@ -561,6 +580,37 @@ class HarnessApp(App[None]):
             if self.session is not None:
                 self.session.workflow_root = self.workflow_root
         self.show(views.workflows_view(self.workflows, self.items))
+
+    def command_load(self, value: str) -> None:
+        """Measure AWS, or read a file saved by awsherlock load --save."""
+        session = self.session
+        if value:
+            measurements = read_measurements(Path(value.strip("\"'")).expanduser())
+            if session is not None:
+                session.loads = {entry.region: entry for entry in measurements}
+                self.agent = None  # The model may read the file now.
+            self.show_load(measurements)
+            return
+        if session is None:
+            self.problem("No region is set. Type /region eu-west-1, or another region.")
+            return
+        if not session.can_scan:
+            self.problem(
+                "A saved snapshot is open. Add a saved load file, or type /profile to return to AWS."
+            )
+            return
+        session.begin_question()
+        self.work_on("Measuring load", lambda: session.measure_load(refresh=True), self.show_load)
+
+    def show_load(self, measurements: list[Measurement]) -> None:
+        self.loads = measurements
+        self.items = [
+            views.LoadItem(finding, tuple(security_links(finding, self.scans)))
+            for entry in measurements
+            for finding in evaluate(entry)
+        ]
+        self.shown = views.PAGE
+        self.show(views.load_view(measurements, self.items))
 
     def command_report(self, value: str) -> None:
         if not self.need_scans():
@@ -612,7 +662,9 @@ class HarnessApp(App[None]):
         if provider not in {*DESTINATIONS, "none"}:
             self.show(views.models_view(self.model_name()))
             return
-        if provider != "none" and not self.has_extra("mcp" if provider in AGENTS else "agent"):
+        if provider != "none" and not self.has_package(
+            "mcp" if provider in AGENTS else "anthropic"
+        ):
             return
         plan = "Your provider bills each one."
         if provider == "codex":
@@ -634,17 +686,15 @@ class HarnessApp(App[None]):
             )
         )
 
-    def has_extra(self, extra: str) -> bool:
-        if importlib.util.find_spec("mcp" if extra == "mcp" else "anthropic") is not None:
+    def has_package(self, name: str) -> bool:
+        if importlib.util.find_spec(name) is not None:
             return True
-        self.problem(
-            f"This needs an optional extra. Install it with:\n{_INSTALL.format(extra=extra)}"
-        )
+        self.problem(f"The {name} package is missing. Repair the installation with:\n{_REPAIR}")
         return False
 
     def command_claude(self, value: str) -> None:
         """Give the terminal to Claude Code and return when the user closes it."""
-        if not self.has_extra("mcp"):
+        if not self.has_package("mcp"):
             return
         session = self.session
         if session is None:

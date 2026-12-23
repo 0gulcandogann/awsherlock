@@ -13,6 +13,8 @@ from rich.text import Text
 from awsherlock.agent.citations import Citations
 from awsherlock.agent.session import Scan, coverage_rows
 from awsherlock.branding import terminal_text
+from awsherlock.load.models import LoadFinding, Measurement
+from awsherlock.load.rules import number as number_text, shown_trend, sparkline, trends
 from awsherlock.models import Finding, Severity
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
@@ -24,6 +26,7 @@ COMMANDS = (
     ("/leads", "Related findings worth reviewing together"),
     ("/coverage", "What could not be checked"),
     ("/cicd", "Who can start your pipelines; add a repository folder"),
+    ("/load", "What is growing, near a limit or unable to scale"),
     ("/report", "Save the HTML report"),
     ("/open", "Load a saved snapshot file"),
     ("/profile", "Show or change the AWS profile"),
@@ -61,6 +64,12 @@ class LeadItem:
 class WorkflowItem:
     finding: WorkflowFinding
     links: tuple[RoleLink, ...]
+
+
+@dataclass(frozen=True)
+class LoadItem:
+    finding: LoadFinding
+    links: tuple[tuple[str, str, str], ...]  # Security findings on the same resource.
 
 
 def safe(value: object) -> str:
@@ -272,6 +281,84 @@ def workflow_view(item: WorkflowItem) -> RenderableType:
             ]
         ),
         *_list("AWS", [f"This job {text}." for text in reaches]),
+        *_paragraph("Risk", finding.check.risk),
+        *_paragraph("What to do", finding.check.remediation),
+        *_paragraph("References", finding.check.reference),
+    )
+
+
+def load_view(
+    measurements: list[Measurement], items: list[LoadItem], *, start: int = 0
+) -> RenderableType:
+    lines: list[RenderableType] = [
+        Text(
+            f"{count(len(entry.subjects), 'resource')} in {safe(entry.region)}, last 14 days, "
+            f"{count(entry.requests, 'CloudWatch request')}",
+            style=MUTED,
+        )
+        for entry in measurements
+    ]
+    table = Table.grid(padding=(0, 2, 0, 0), expand=True)
+    table.add_column(justify="right", style=MUTED, width=3)
+    table.add_column(width=10)
+    table.add_column(ratio=1, overflow="fold")
+    for number, item in enumerate(items[start : start + PAGE], start + 1):
+        finding, subject = item.finding, item.finding.subject
+        body = Text(finding.check.title, style=INK)
+        body.append(
+            f"\n{subject.service} {safe(subject.name)}  {finding.check.identifier}", style=MUTED
+        )
+        measured = shown_trend(finding)
+        if measured is not None:
+            body.append(f"\n{sparkline(measured.days)}", style=PURPLE)
+            body.append(f"  {measured.label.lower()}", style=MUTED)
+        body.append(f"\n{finding.detail}", style=MUTED)
+        for check, severity, title in item.links[:1]:
+            body.append(f"\nAlso {severity}: {safe(title)}  {check}", style=f"bold {ALERT}")
+        severity = Text(f" {finding.severity.value} ", style=_STYLES[finding.severity])
+        table.add_row(str(number), severity, body)
+    left = len(items) - start - PAGE
+    hint = "Type a number to open one."
+    if not items:
+        hint = "No findings. This does not mean there is room for more load."
+    elif left > 0:
+        hint = f"{left} more. Type /more to continue, or a number to open one."
+    lines += [Text(), table]
+    for gap in [gap for entry in measurements for gap in entry.gaps()] if start == 0 else ():
+        lines.append(Text(f"Not measured: {safe(gap)}", style=ALERT))
+    return section("Load and scaling", *lines, Text(f"\n{hint}", style=MUTED))
+
+
+def load_finding_view(item: LoadItem) -> RenderableType:
+    finding, subject = item.finding, item.finding.subject
+    table = Table.grid(padding=(0, 3, 0, 0))
+    table.add_column(style=MUTED, no_wrap=True)
+    table.add_column(style=PURPLE, no_wrap=True)
+    table.add_column(style=INK)
+    for trend in trends(subject).values():
+        text = f"{number_text(trend.recent)}{trend.unit}"
+        text = f"{text} this week" if trend.total else f"peak {text}"
+        if trend.change is not None:
+            text += f", {trend.change:+.0%}"
+        if trend.used is not None:
+            text += f", {trend.used:.0%} of the limit"
+        table.add_row(trend.label, sparkline(trend.days), text)
+    return section(
+        "Load finding",
+        Text(finding.check.title, style=f"bold {INK}"),
+        Text(),
+        facts(
+            [
+                ("Severity", finding.severity.value),
+                ("Check", finding.check.identifier),
+                ("Resource", f"{subject.service} {subject.kind} {subject.name}"),
+                ("Region", finding.region),
+                ("Seen", finding.detail),
+            ]
+        ),
+        Text(),
+        table,
+        *_list("Security", [f"{level}: {title} [{check}]" for check, level, title in item.links]),
         *_paragraph("Risk", finding.check.risk),
         *_paragraph("What to do", finding.check.remediation),
         *_paragraph("References", finding.check.reference),
