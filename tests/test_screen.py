@@ -767,6 +767,23 @@ async def test_only_changed_dots_are_sent_and_they_match_the_page(screen):
         assert all(letter == "?" or letter == there for letter, (there, _) in zip(sent, line))
 
 
+@screen(size=(100, 34))
+async def test_every_row_is_sent_again_in_turn(screen):
+    app, repaired = screen.app, set()
+    paint = app.backdrop.paint
+
+    def watch(y, line, paper):
+        repaired.add(y)
+        paint(y, line, paper)
+
+    app.backdrop.paint = watch
+    for _ in range(300):
+        await asyncio.sleep(0.01)
+        if len(repaired) == 34:
+            return
+    raise AssertionError(f"Rows {sorted(set(range(34)) - repaired)} were never repaired.")
+
+
 def test_wide_letters_keep_their_room():
     backdrop = Backdrop()
     backdrop.fit(40, 20, Region(0, 2, 40, 7))
@@ -827,6 +844,24 @@ def test_first_page_fits_without_scrolling(size):
             assert words.y <= top and top + len(mark.rows) <= words.bottom
 
     globals()["screen"](size)(check)()
+
+
+@screen(size=(140, 40))
+async def test_changed_window_size_gives_the_same_page_as_starting_with_it(screen):
+    def layout(app):
+        return [app.query_one(name).region for name in ("#hero", "#entry", "#hints", "#edition")]
+
+    await screen.pilot.resize_terminal(80, 24)
+    await screen.pilot.pause(0.1)
+    assert not screen.app.query_one("#page").has_class("wide")
+    fresh = HarnessApp()
+    async with fresh.run_test(size=(80, 24)) as pilot:
+        await pilot.pause(0.1)
+        assert layout(screen.app) == layout(fresh)
+        assert screen.app.backdrop.place == fresh.backdrop.place
+    await screen.pilot.resize_terminal(140, 40)
+    await screen.pilot.pause(0.1)
+    assert screen.app.query_one("#page").has_class("wide")
 
 
 def test_only_a_person_at_a_terminal_gets_the_screen(monkeypatch):

@@ -15,9 +15,10 @@ from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.events import Resize
 from textual.filter import LineFilter
 from textual.color import Color
-from textual.geometry import Region
+from textual.geometry import Region, Size
 from textual.strip import Strip
 from textual.theme import Theme
 from textual.widget import Widget
@@ -139,6 +140,8 @@ class HarnessApp(App[None]):
         self.backdrop = Backdrop()
         self._drawn = monotonic()
         self._rest = self._late = 0.0
+        self._row = 0
+        self._fitted: tuple[Size, Region] | None = None
         self.history: list[str] = []
         self.position = 0
         self._interrupted = -10.0
@@ -212,24 +215,39 @@ class HarnessApp(App[None]):
         """Timers may fire once more while the page is being built or taken down."""
         return self.is_running and bool(self.query("#page"))
 
-    def on_resize(self) -> None:
+    def on_resize(self, event: Resize) -> None:
         if not self.open:
             return
-        self.query_one("#page").set_class(self.size.width >= views.WIDE, "wide")
-        self.query_one("#hero").styles.height = max(7, min(14, self.size.height - 14))
+        width, height = event.size  # self.size still has the old one here.
+        self.query_one("#page").set_class(width >= views.WIDE, "wide")
+        self.query_one("#hero").styles.height = max(7, min(14, height - 14))
         self.refresh_status()
         self.call_after_refresh(self.fit_backdrop)
+        for delay in (0.3, 1.2):  # Some terminals drop what was drawn while they change size.
+            self.set_timer(delay, self.redraw_all)
+
+    def on_app_focus(self) -> None:
+        self.redraw_all()
+
+    def redraw_all(self) -> None:
+        if self.open:
+            self.fit_backdrop()
+            self.screen.refresh()
 
     def fit_backdrop(self) -> None:
-        """Give the particles the new size. In a conversation their center stays where it was."""
+        """Follow the page to a new size. In a conversation the center stays where it was."""
         if not self.open:
             return
-        width, height = self.size
-        space = self.query_one("#hero").region
-        if not space.area:
-            rows = max(7, min(14, height - 14))
-            space = Region(0, max(0, (height - rows - 9) // 2), width, rows)
-        self.backdrop.fit(width, height, space)
+        size, space = self.size, self.query_one("#hero").region
+        if not space.area:  # Not on the page now.
+            if self._fitted is not None and self._fitted[0] == size:
+                return
+            rows = max(7, min(14, size.height - 14))
+            space = Region(0, max(0, (size.height - rows - 9) // 2), size.width, rows)
+        if self._fitted == (size, space):
+            return
+        self._fitted = size, space
+        self.backdrop.fit(size.width, size.height, space)
         # A very narrow terminal gets the plain name.
         self.query_one("#hero", Static).update("" if self.backdrop.mark else views.name())
         self.set_mood()
@@ -245,8 +263,12 @@ class HarnessApp(App[None]):
             self._rest -= waited
             self._late += waited
             return
+        self.fit_backdrop()  # The page may have settled into its new size only now.
         self.backdrop.advance(min(0.2, waited + self._late))
         self._late = 0.0
+        # Only changed dots are sent below, so one full row in turn repairs whatever got lost.
+        self._row = (self._row + 1) % max(1, self.size.height)
+        self.screen.refresh(Region(0, self._row, self.size.width, 1))
         if not self.is_headless:
             codes = self.backdrop.update(COLOR_SYSTEMS[self.console.color_system or "standard"])
             if codes:
@@ -804,7 +826,7 @@ class HarnessApp(App[None]):
         self.query_one("#log").remove_children()
         self.query_one("#page").add_class("home")
         self.refresh_status()
-        self.call_after_refresh(self.fit_backdrop)
+        self.set_mood()
 
     # Questions
 

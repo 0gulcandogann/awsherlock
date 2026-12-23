@@ -9,6 +9,8 @@
   With the first command the title crumbles away and the particles fade behind the answer. They
   stay out of the way of text, speed up while something is being worked on and slow down while
   you read.
+- The page follows a changed window size at once, and repairs itself when a terminal drops part
+  of the picture.
 - Scans and questions show what is happening: a spinner, the current step, finished steps, a
   progress bar for scans and the time so far.
 - What you type sits on a raised block with a purple edge. The prompt shows the profile, region
