@@ -1753,9 +1753,9 @@ Version [0.4.0](releases/v0.4.0.md) adds opt-in Amazon Bedrock security scanning
 
 Important limits remain: AWSherlock does not simulate effective IAM permissions or prove attack paths. The Agents Classic Guardrail check evaluates only the current DRAFT configuration. Bedrock Runtime logging evidence covers that facility, not every Bedrock inference endpoint. AgentCore relationships cover the inventory-reported runtime version, not every historical or endpoint-pinned version. Worker count bounds service collector tasks, not AWS API requests per second. Missing relationships and incomplete coverage do not prove security.
 
-Version [0.3.0](https://github.com/0gulcandogann/awsherlock/releases/tag/v0.3.0) adds five opt-in security checks across RDS, GuardDuty and DynamoDB: public manual RDS snapshot restore access, non-cluster RDS instance storage encryption and public-access settings, regional GuardDuty detector posture, and DynamoDB table point-in-time recovery status. The seven-service default scan remains unchanged. Missing or denied reads remain incomplete coverage. See [validation and limits](#validation-and-limits) for the bounded live pilot and untested resource cases.
+Version [0.3.0](https://pypi.org/project/awsherlock/0.3.0/) adds five opt-in security checks across RDS, GuardDuty and DynamoDB: public manual RDS snapshot restore access, non-cluster RDS instance storage encryption and public-access settings, regional GuardDuty detector posture, and DynamoDB table point-in-time recovery status. The seven-service default scan remains unchanged. Missing or denied reads remain incomplete coverage. See [validation and limits](#validation-and-limits) for the bounded live pilot and untested resource cases.
 
-Version [0.2.0](https://github.com/0gulcandogann/awsherlock/releases/tag/v0.2.0) is published on GitHub, PyPI and TestPyPI. It adds offline `diff`, observed `history` and bounded investigation
+Version [0.2.0](https://pypi.org/project/awsherlock/0.2.0/) is published on GitHub, PyPI and TestPyPI. It adds offline `diff`, observed `history` and bounded investigation
 `leads`; exact expiring suppression records; opt-in automation exit thresholds;
 and a separate scanner CI workflow. Existing findings can also be exported as
 SARIF. Identity inventory/review views, guided scan setup, JSON scan preview,
