@@ -28,6 +28,7 @@ LOCAL_PREDICATES = {
     "UNOWNED-BROAD-IAM-WORKLOAD-ROLE": (("AWSH-IAM-007",), BROAD),
     "STALE-BROAD-IAM-ROLE": (("AWSH-IAM-009",), BROAD),
     "AI-WORKLOAD-BROAD-EXECUTION-ROLE": (),
+    "PIPELINE-ENTRY-BROAD-ROLE": (("AWSH-CB-001",), ("AWSH-CB-004",)),
 }
 
 
@@ -102,6 +103,7 @@ def _valid_locator(ref: dict) -> bool:
         ("lambda", "function"): "function:",
         ("ec2", "instance"): "instance/",
         ("bedrock", "agent"): "agent/",
+        ("codebuild", "project"): "project/",
     }
     prefix = prefixes.get((ref["service"], ref["resource_type"]))
     if prefix is None or not parts[5].startswith(prefix):

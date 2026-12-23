@@ -1,0 +1,71 @@
+"""Shared role reads for CodeBuild and CodePipeline."""
+
+import re
+
+from awsherlock.aws.context import ScanContext
+from awsherlock.collectors.common import InvalidResponse, items, text_field
+from awsherlock.models import (
+    Relationship,
+    RelationshipEvidence,
+    RelationshipType,
+    Resource,
+    ResourceRef,
+)
+
+_ROLE = re.compile(r"arn:aws[a-z-]*:iam::(?P<account>[0-9]{12}):role/(?:[^\s]+/)?(?P<name>[^/\s]+)")
+
+
+class RolePolicies:
+    """Attached policy ARNs per role, read once per collection."""
+
+    def __init__(self, context: ScanContext) -> None:
+        self._context = context
+        self._known: dict[str, list[str]] = {}
+
+    def read(self, role_arn: str) -> list[str]:
+        match = _ROLE.fullmatch(role_arn)
+        if match is None or match["account"] != self._context.account_id:
+            raise InvalidResponse()  # A role in another account cannot be read from here.
+        if role_arn not in self._known:
+            pages = self._context.client("iam").get_paginator("list_attached_role_policies")
+            self._known[role_arn] = [
+                text_field(policy.get("PolicyArn") if isinstance(policy, dict) else None)
+                for page in pages.paginate(RoleName=match["name"])
+                for policy in items(page, "AttachedPolicies")
+            ]
+        return list(self._known[role_arn])
+
+
+def reference(resource: Resource) -> ResourceRef:
+    return ResourceRef(
+        service=resource.service,
+        resource_type=resource.resource_type,
+        account_id=resource.account_id,
+        region=resource.region,
+        resource_id=resource.resource_id,
+        resource_arn=resource.resource_arn,
+    )
+
+
+def runs_as(resource: Resource, role_arn: str, operation: str) -> Relationship | None:
+    """Link a project or pipeline to its exact role in the same account."""
+    match = _ROLE.fullmatch(role_arn)
+    if match is None or match["account"] != resource.account_id:
+        return None
+    return Relationship(
+        source=reference(resource),
+        relationship_type=RelationshipType.RUNS_AS,
+        target=ResourceRef(
+            service="iam",
+            resource_type="role",
+            account_id=resource.account_id,
+            region=None,
+            resource_id=match["name"],
+            resource_arn=role_arn,
+        ),
+        evidence=(
+            RelationshipEvidence(
+                service=resource.service, fact="service_role", operation=operation
+            ),
+        ),
+    )

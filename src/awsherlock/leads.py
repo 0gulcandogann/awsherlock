@@ -417,6 +417,70 @@ def _ai_workload_broad_execution_role(context: CorrelationContext) -> tuple[Lead
     return tuple(candidates)
 
 
+def _pull_request_build_broad_role(context: CorrelationContext) -> tuple[Lead, ...]:
+    entries = _by_resource(context, "AWSH-CB-001")
+    roles = _by_resource(context, "AWSH-CB-004")
+    candidates = []
+    for key in sorted(entries.keys() & roles.keys()):
+        resource = context.resource_for(
+            key, resource_type="project", resource_arn=entries[key][0].resource_arn
+        )
+        if resource is None or resource.service != "codebuild":
+            continue
+        subject = resource_ref(resource)
+        edges = tuple(
+            edge
+            for edge in context.relationships_from.get(subject.logical_key, ())
+            if edge.relationship_type is RelationshipType.RUNS_AS
+            and edge.target.service == "iam"
+            and edge.target.resource_type == "role"
+        )
+        candidates.append(
+            Lead(
+                pattern_id="PIPELINE-ENTRY-BROAD-ROLE",
+                subjects=(subject,),
+                title="Pull requests can start a build that runs with a broad role",
+                priority=LeadPriority.HIGH,
+                related_resources=tuple(edge.target for edge in edges),
+                finding_refs=tuple(finding_ref(item) for item in entries[key] + roles[key]),
+                relationship_refs=tuple(relationship_ref(edge) for edge in edges),
+                observed=_statements(
+                    (
+                        (
+                            "PULL_REQUEST_STARTS_BUILD",
+                            "A pull request starts the build without approval or a contributor filter.",
+                        ),
+                        (
+                            "BUILD_BROAD_MANAGED_ROLE_POLICY",
+                            "The build role has a broad AWS-managed policy signal.",
+                        ),
+                    )
+                ),
+                unknown=_statements(
+                    (
+                        (
+                            "EFFECTIVE_IAM_PERMISSIONS_NOT_EVALUATED",
+                            "Effective IAM permissions were not evaluated.",
+                        ),
+                        (
+                            "REPOSITORY_VISIBILITY_NOT_EVALUATED",
+                            "Whether outsiders can open pull requests was not evaluated.",
+                        ),
+                    )
+                ),
+                not_proven=_statements(
+                    (
+                        ("ATTACK_PATH_NOT_PROVEN", "A confirmed attack path is not proven."),
+                        ("EXPLOITABILITY_NOT_PROVEN", "Exploitability is not proven."),
+                    )
+                ),
+                why_it_matters="Code from a pull request may run with a role that has broad AWS access.",
+                next_step="Require approval for pull request builds, then reduce the build role to what its builds need.",
+            )
+        )
+    return tuple(candidates)
+
+
 CORRELATION_RULES = (
     CorrelationRule(
         pattern_id="LAMBDA-URL-BROAD-ROLE",
@@ -452,6 +516,13 @@ CORRELATION_RULES = (
         priority=LeadPriority.MEDIUM,
         requires_relationships=True,
         correlate=_ai_workload_broad_execution_role,
+    ),
+    CorrelationRule(
+        pattern_id="PIPELINE-ENTRY-BROAD-ROLE",
+        title="Pull requests can start a build that runs with a broad role",
+        priority=LeadPriority.HIGH,
+        requires_relationships=False,
+        correlate=_pull_request_build_broad_role,
     ),
 )
 validate_correlation_rules(CORRELATION_RULES)

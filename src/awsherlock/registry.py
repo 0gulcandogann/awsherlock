@@ -7,6 +7,8 @@ from typing import Protocol
 
 from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.cloudtrail import collect_cloudtrail
+from awsherlock.collectors.codebuild import collect_codebuild
+from awsherlock.collectors.codepipeline import collect_codepipeline
 from awsherlock.collectors.bedrock import collect_bedrock
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.collectors.dynamodb import collect_dynamodb
@@ -25,6 +27,7 @@ from awsherlock.rules.dynamodb import DYNAMODB_RULES
 from awsherlock.rules.ec2 import EC2_RULES
 from awsherlock.rules.guardduty import GUARDDUTY_RULES
 from awsherlock.rules.iam import IAM_RULES
+from awsherlock.rules.pipelines import CODEBUILD_RULES, CODEPIPELINE_RULES, PipelineRule
 from awsherlock.rules.rds import RDS_RULES
 from awsherlock.rules.s3 import S3_RULES
 from awsherlock.rules.serverless import LAMBDA_RULES, SECRET_RULES
@@ -84,6 +87,8 @@ _SCOPES = {
     "guardduty": "Opt-in regional detector presence and enabled status. Optional protection plans and other Regions are not verified.",
     "dynamodb": "Opt-in regional table point-in-time recovery status. On-demand backups, restore success and other Regions are not verified.",
     "bedrock": "Opt-in regional Amazon Bedrock Runtime logging and Agents Classic DRAFT configuration indicators. Other inference endpoints, deployed aliases, published versions, effective permissions, reachability, prompts and model content are not evaluated.",
+    "codebuild": "Opt-in regional CodeBuild project settings: pull request triggers, names of plaintext variables, public results and attached role policies. Variable values, webhook secrets and buildspecs are never kept. Repository visibility, source-side protections and effective permissions are not evaluated.",
+    "codepipeline": "Opt-in regional CodePipeline source type, attached role policies and the CodeBuild projects a pipeline starts. Tokens, approvals, triggers and effective permissions are not evaluated.",
 }
 
 _S3_TITLES = (
@@ -316,6 +321,23 @@ _BEDROCK_CHECKS = (
     ),
 )
 
+
+def _pipeline_checks(rules: tuple[PipelineRule, ...]) -> tuple[CheckSpec, ...]:
+    return tuple(
+        _check(
+            f"AWSH-{rule.prefix}-{rule.number:03}",
+            rule.service,
+            rule,
+            rule.severity,
+            (rule.reference,),
+        )
+        for rule in rules
+    )
+
+
+_CODEBUILD_CHECKS = _pipeline_checks(CODEBUILD_RULES)
+_CODEPIPELINE_CHECKS = _pipeline_checks(CODEPIPELINE_RULES)
+
 SERVICE_SPECS = (
     ServiceSpec(
         identifier="iam",
@@ -481,6 +503,45 @@ SERVICE_SPECS = (
         evaluators=BEDROCK_RULES,
         checks=_BEDROCK_CHECKS,
         completed_operations=("ListAgents",),
+    ),
+    ServiceSpec(
+        identifier="codebuild",
+        check_prefix="CB",
+        scope=_SCOPES["codebuild"],
+        default_enabled=False,
+        collector=collect_codebuild,
+        resource_facts=_resource_facts(
+            {
+                "project": {
+                    "pull_request_access",
+                    "secret_like_names",
+                    "results_public",
+                    "service_role",
+                    "role_policies",
+                }
+            }
+        ),
+        evaluators=CODEBUILD_RULES,
+        checks=_CODEBUILD_CHECKS,
+    ),
+    ServiceSpec(
+        identifier="codepipeline",
+        check_prefix="CP",
+        scope=_SCOPES["codepipeline"],
+        default_enabled=False,
+        collector=collect_codepipeline,
+        resource_facts=_resource_facts(
+            {
+                "pipeline": {
+                    "legacy_github_source",
+                    "build_projects",
+                    "service_role",
+                    "role_policies",
+                }
+            }
+        ),
+        evaluators=CODEPIPELINE_RULES,
+        checks=_CODEPIPELINE_CHECKS,
     ),
 )
 

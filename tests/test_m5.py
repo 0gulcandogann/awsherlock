@@ -757,6 +757,6 @@ def test_ai_lead_replays_offline_without_aws_clients(monkeypatch):
 
 
 def test_m5_counts_and_rule_registry():
-    assert len(CORRELATION_RULES) == 5
-    assert CORRELATION_RULES[-1].pattern_id == "AI-WORKLOAD-BROAD-EXECUTION-ROLE"
-    assert CORRELATION_RULES[-1].priority.value == "MEDIUM"
+    assert len(CORRELATION_RULES) == 6
+    assert CORRELATION_RULES[4].pattern_id == "AI-WORKLOAD-BROAD-EXECUTION-ROLE"
+    assert CORRELATION_RULES[4].priority.value == "MEDIUM"

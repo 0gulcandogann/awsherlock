@@ -21,4 +21,17 @@ def describe_check(check_id: str) -> dict[str, str] | None:
                 "Remediation": spec.remediation,
                 "Scope": spec.scope_limitations,
             }
+    from awsherlock.workflows.rules import CHECKS
+
+    for check in CHECKS:
+        if check.identifier == requested:
+            return {
+                "Check": check.identifier,
+                "Title": check.title,
+                "Service": "GitHub Actions workflow files",
+                "Required fact": "A readable file in .github/workflows",
+                "Remediation": check.remediation,
+                "Scope": "Local files only; run awsherlock cicd. GitHub settings, job "
+                "conditions and approvals are not evaluated.",
+            }
     return None

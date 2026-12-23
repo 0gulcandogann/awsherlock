@@ -38,6 +38,8 @@ OBSERVED_CHECKS = {
     "IAM_BROAD_PERMISSION_FINDING": frozenset({"AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003"}),
     "IAM_ROLE_OWNER_MISSING": frozenset({"AWSH-IAM-007"}),
     "IAM_ROLE_STALE_USAGE": frozenset({"AWSH-IAM-009"}),
+    "PULL_REQUEST_STARTS_BUILD": frozenset({"AWSH-CB-001"}),
+    "BUILD_BROAD_MANAGED_ROLE_POLICY": frozenset({"AWSH-CB-004"}),
 }
 RELATIONSHIP_STATEMENTS = frozenset(
     {
@@ -52,13 +54,15 @@ FACTOR_POLICY = (
     (
         "CONFIGURATION_EXPOSURE",
         2,
-        frozenset({"AWSH-LAMBDA-001", "AWSH-EC2-005"}),
-        "Public addressing or URL authentication configuration warrants exposure review; reachability is unknown.",
+        frozenset({"AWSH-LAMBDA-001", "AWSH-EC2-005", "AWSH-CB-001"}),
+        "Public addressing, URL authentication or pull request configuration warrants exposure review; reachability is unknown.",
     ),
     (
         "BROAD_PERMISSION_INDICATOR",
         2,
-        frozenset({"AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003", "AWSH-LAMBDA-002"}),
+        frozenset(
+            {"AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003", "AWSH-LAMBDA-002", "AWSH-CB-004"}
+        ),
         "Broad policy configuration warrants permission review; effective permissions are unknown.",
     ),
     (
