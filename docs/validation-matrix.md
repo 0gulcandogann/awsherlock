@@ -1,11 +1,12 @@
 # Real-AWS validation matrix
 
-[README](../README.md) · [Pilot procedure](pilot.md) · [Checks and permissions](../README.md#checks-and-permissions)
+[README](../README.md) · [Pilot procedure](pilot.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 42 registered checks: 29 default, six opt-in
+evaluation pipeline. There are 48 registered checks: 29 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
-one opt-in DynamoDB check and two opt-in Bedrock checks. A bounded v0.3.0 live pilot exercised empty RDS and
+one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks and
+two opt-in CodePipeline checks. A bounded v0.3.0 live pilot exercised empty RDS and
 DynamoDB listings plus an absent GuardDuty detector in one account/region; the
 GuardDuty case produced `AWSH-GD-001` with complete coverage and matched offline
 replay. Other check scenarios and resource-dependent positive/negative pairs
@@ -39,6 +40,8 @@ still block reads. Check selection restricts evaluation, not collection, so
 | RDS (opt-in) | `rds:DescribeDBSnapshots`, `rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshots`, `rds:DescribeDBClusterSnapshotAttributes`, `rds:DescribeDBInstances` |
 | GuardDuty (opt-in) | `guardduty:ListDetectors`, `guardduty:GetDetector` |
 | DynamoDB (opt-in) | `dynamodb:ListTables`, `dynamodb:DescribeContinuousBackups` |
+| CodeBuild (opt-in) | `codebuild:ListProjects`, `codebuild:BatchGetProjects`, `iam:ListAttachedRolePolicies` |
+| CodePipeline (opt-in) | `codepipeline:ListPipelines`, `codepipeline:GetPipeline`, `iam:ListAttachedRolePolicies` |
 | Governance | IAM bundle; `iam:ListRoleTags`, `iam:ListUserTags` when tags are absent from authorization details; `iam:GetPolicy`, `iam:GetPolicyVersion` for unresolved managed-policy joins; workload context uses `lambda:ListFunctions`, `ec2:DescribeInstances`, `iam:GetInstanceProfile` |
 
 Single-account authentication resolves `sts:GetCallerIdentity`; cross-account

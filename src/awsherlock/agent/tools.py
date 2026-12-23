@@ -1,0 +1,241 @@
+"""Read-only tools the agent can call. Every result is JSON text."""
+
+from collections import Counter
+from collections.abc import Callable
+import json
+from typing import Literal
+
+from awsherlock.agent.session import AgentError, AgentSession, Scan, coverage_rows
+from awsherlock.catalog import describe_check as check_details
+from awsherlock.investigation_engine import build_investigations
+from awsherlock.leads import investigation_leads
+from awsherlock.models import Severity
+
+PAGE_SIZE = 50
+SeverityName = Literal["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+
+
+def _json(document: dict) -> str:
+    return json.dumps(document, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
+
+def _page(rows: list, offset: int, name: str) -> dict:
+    if offset < 0:
+        raise AgentError("offset must be 0 or greater.")
+    end = offset + PAGE_SIZE
+    return {
+        name: rows[offset:end],
+        "total": len(rows),
+        "next_offset": end if end < len(rows) else None,
+    }
+
+
+def _summary(scan: Scan) -> dict:
+    severity = Counter(finding.severity for finding in scan.report.findings)
+    return {
+        "scan_id": scan.scan_id,
+        "account_id": scan.snapshot.metadata.account_id,
+        "region": scan.snapshot.metadata.region,
+        "collected_at": scan.snapshot.metadata.started_at.isoformat(),
+        "services": sorted(scan.snapshot.services),
+        "findings": {level.value: severity[level] for level in Severity},
+        "coverage": {row["service"]: row["status"] for row in scan.report.coverage},
+        "incomplete": scan.report.incomplete,
+    }
+
+
+def scan_summaries(session: AgentSession) -> list[dict]:
+    return [_summary(scan) for scan in session.scans.values()]
+
+
+def build_tools(session: AgentSession) -> list[Callable[..., str]]:
+    """Bind the tools to one session. Docstrings are the model's instructions."""
+
+    def run_scan(
+        services: list[str], regions: list[str] | None = None, refresh: bool = False
+    ) -> str:
+        """Scan AWS configuration, read-only, and return a summary per region.
+
+        Request related services together. Leads that connect a workload to its role need
+        iam in the same scan as lambda, ec2 or bedrock.
+
+        Args:
+            services: Any of iam, s3, ec2, lambda, secretsmanager, cloudtrail, kms, rds,
+                guardduty, dynamodb, bedrock, codebuild, codepipeline.
+            regions: Allowed regions to scan. Omit to scan every allowed region.
+            refresh: Scan again even if this scope was scanned before. Use it when the
+                configuration may have changed, for example after a fix.
+        """
+        scans = session.run_scan(services, regions, refresh=refresh)
+        return _json({"scans": [_summary(scan) for scan in scans]})
+
+    def list_findings(
+        scan_id: str,
+        severity: SeverityName | None = None,
+        service: str | None = None,
+        offset: int = 0,
+    ) -> str:
+        """List findings from a scan, up to 50 at a time.
+
+        Args:
+            scan_id: Scan ID, for example scan-1.
+            severity: Only this severity.
+            service: Only this service.
+            offset: Start position; use next_offset from the previous page.
+        """
+        rows = [
+            {
+                "index": index,
+                "check_id": finding.id,
+                "severity": finding.severity.value,
+                "title": finding.title,
+                "service": finding.service,
+                "region": finding.region,
+                "resource_id": finding.resource_id,
+            }
+            for index, finding in enumerate(session.get(scan_id).report.findings)
+            if severity in (None, finding.severity.value) and service in (None, finding.service)
+        ]
+        return _json(_page(rows, offset, "findings"))
+
+    def get_finding(scan_id: str, index: int) -> str:
+        """Get one finding with its evidence, risk, remediation and references.
+
+        Args:
+            scan_id: Scan ID, for example scan-1.
+            index: The index shown by list_findings.
+        """
+        findings = session.get(scan_id).report.findings
+        if not findings:
+            raise AgentError("This scan has no findings.")
+        if not 0 <= index < len(findings):
+            raise AgentError(f"index must be from 0 to {len(findings) - 1}.")
+        return _json(findings[index].to_dict())
+
+    def list_leads(scan_id: str, offset: int = 0) -> str:
+        """List what to look at first: findings joined on one workload and its role.
+
+        Leads are review priorities, not proven attacks.
+
+        Args:
+            scan_id: Scan ID, for example scan-1.
+            offset: Start position; use next_offset from the previous page.
+        """
+        scan = session.get(scan_id)
+        rows = [
+            {name: lead[name] for name in ("lead_id", "pattern_id", "title", "priority")}
+            | {
+                "resources": [
+                    f"{item['service']} {item['resource_type']} {item['resource_id']}"
+                    for item in [*lead["subjects"], *lead["related_resources"]]
+                ]
+            }
+            for lead in investigation_leads(scan.snapshot, report=scan.report)["leads"]
+        ]
+        return _json(_page(rows, offset, "leads"))
+
+    def get_investigation(scan_id: str, lead_id: str) -> str:
+        """Get what is observed, inferred and unknown for one lead, and what to do next.
+
+        Args:
+            scan_id: Scan ID, for example scan-1.
+            lead_id: The full lead_id shown by list_leads.
+        """
+        scan = session.get(scan_id)
+        result = build_investigations(scan.snapshot, report=scan.report)
+        match = next((item for item in result.investigations if item.lead_id == lead_id), None)
+        if match is None:
+            raise AgentError("Unknown lead ID. Use a full lead_id from list_leads.")
+        detail = match.to_dict()
+
+        def conditions(name: str) -> list[dict]:
+            return [
+                {"text": item["text"], "assumptions": item["assumptions"]} for item in detail[name]
+            ]
+
+        return _json(
+            {
+                "lead_id": detail["lead_id"],
+                "pattern_id": detail["pattern_id"],
+                "title": detail["title"],
+                "priority": detail["priority"],
+                "priority_status": detail["priority_status"],
+                "priority_reasons": [item["explanation"] for item in detail["priority_factors"]],
+                "observed": conditions("observed"),
+                "inferred": conditions("inferred"),
+                "unknown": conditions("unknown"),
+                "supporting_findings": [
+                    item["reference"] for item in detail["supporting_findings"]
+                ],
+                "relationships": [item["reference"] for item in detail["supporting_relationships"]],
+                "next_steps": [item["text"] for item in detail["recommended_actions"]],
+                "coverage_gaps": len(detail["coverage_gaps"]),
+            }
+        )
+
+    def get_coverage(scan_id: str) -> str:
+        """Show what a scan could not check and why. No finding does not mean secure.
+
+        Args:
+            scan_id: Scan ID, for example scan-1.
+        """
+        return _json({"scan_id": scan_id, "services": coverage_rows(session.get(scan_id))})
+
+    def describe_check(check_id: str) -> str:
+        """Explain a check, its remediation and its limits. This is not a scan result.
+
+        Args:
+            check_id: Check ID, for example AWSH-S3-001.
+        """
+        details = check_details(check_id)
+        if details is None:
+            raise AgentError(f"Unknown check ID: {check_id}.")
+        session.explained.add(details["Check"])
+        return _json(details)
+
+    def scan_workflows(offset: int = 0) -> str:
+        """Check the repository's GitHub Actions files: who can start them, which AWS role they
+        enter. Scan iam first to learn what the roles can do. Branch protection, approvals and
+        repository visibility are unknown.
+
+        Args:
+            offset: Start position; use next_offset from the previous page.
+        """
+        from awsherlock.workflows.links import report_to_dict
+
+        document = report_to_dict(session.workflows(), session.scans.values())
+        return _json({**document, **_page(document["findings"], offset, "findings")})
+
+    def measure_load(
+        regions: list[str] | None = None, refresh: bool = False, offset: int = 0
+    ) -> str:
+        """Measure 14 days of load: growth, throttling, closeness to limits and scaling settings.
+
+        Covers Lambda, DynamoDB, RDS, EC2 Auto Scaling and CodeBuild. Forecasts are estimates.
+        security_findings names problems on the same resource when a scan of it exists.
+
+        Args:
+            regions: Allowed regions to measure. Omit for every allowed region.
+            refresh: Measure again even if this region was measured before.
+            offset: Start position; use next_offset from the previous page.
+        """
+        from awsherlock.load.rules import report_to_dict
+
+        document = report_to_dict(
+            session.measure_load(regions, refresh=refresh), session.scans.values()
+        )
+        return _json({**document, **_page(document["findings"], offset, "findings")})
+
+    tools = [
+        list_findings,
+        get_finding,
+        list_leads,
+        get_investigation,
+        get_coverage,
+        describe_check,
+    ]
+    if session.workflow_root is not None:
+        tools.append(scan_workflows)
+    if session.can_scan or session.loads:
+        tools.append(measure_load)
+    return [run_scan, *tools] if session.can_scan else tools

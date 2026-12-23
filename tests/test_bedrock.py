@@ -751,7 +751,7 @@ def test_snapshot_roundtrip_offline_reports_and_no_relationships(monkeypatch):
         finding.to_dict() for finding in live_report.findings
     ]
     assert offline_report.coverage == live_report.coverage
-    assert replay.relationships == () and len(CORRELATION_RULES) == 5
+    assert replay.relationships == () and len(CORRELATION_RULES) == 6
     factory.assert_not_called()
     for rendered in (
         render_json(offline_report),
@@ -807,11 +807,11 @@ def test_snapshot_rejects_invalid_logging_facts(fact):
 
 
 def test_registry_counts_opt_in_order_and_metadata():
-    assert len(SERVICE_SPECS) == 11
+    assert len(SERVICE_SPECS) == 13
     assert len(DEFAULT_SERVICES) == 7
-    assert len(check_specs()) == 42
-    assert len(CORRELATION_RULES) == 5
-    assert SERVICE_SPECS[-1].identifier == "bedrock"
+    assert len(check_specs()) == 48
+    assert len(CORRELATION_RULES) == 6
+    assert SERVICE_SPECS[10].identifier == "bedrock"
     assert service_spec("bedrock").default_enabled is False
     assert service_spec("bedrock").completed_operations == ("ListAgents",)
     assert [check.identifier for check in service_spec("bedrock").checks] == [

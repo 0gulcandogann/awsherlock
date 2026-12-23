@@ -143,6 +143,18 @@ _COLLECTION_OPERATIONS = {
             "Region",
         }
     ),
+    "codebuild": frozenset(
+        {
+            "BatchGetProjects",
+            "ListAttachedRolePolicies",
+            "ListProjects",
+            "Region",
+            "WebhookFilters",
+        }
+    ),
+    "codepipeline": frozenset(
+        {"GetPipeline", "ListAttachedRolePolicies", "ListPipelines", "Region"}
+    ),
 }
 
 _MESSAGE_REASONS = {

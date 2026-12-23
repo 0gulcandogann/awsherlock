@@ -8,7 +8,7 @@ adds no dependencies or AWS API calls.
 
 1. `aws/session.py` verifies the caller/expected account and creates `ScanContext`.
    Collectors receive that context and use its cached SDK clients.
-2. `registry.py` describes 11 services, seven default selections, 42 checks and
+2. `registry.py` describes 13 services, seven default selections, 48 checks and
    normalized fact allowlists. Collectors retain valid facts alongside sanitized
    `CollectionIssue` failures. No secret-value retrieval occurs.
 3. `snapshot.py` saves normalized Resources and positive Relationships as schema
@@ -32,6 +32,50 @@ Supplied evaluation reports retain check/resource selectors and suppression
 annotations; investigations do not reevaluate excluded findings into existence.
 Default scan JSON, Lead v2, Evidence Pack v1, Coverage Diagnostics v1, diff and
 Lead Delta contracts remain unchanged. Contextual output is a separate artifact.
+
+## Agent
+
+`agent/` answers questions with the pipeline above. `session.py` owns in-memory scans,
+the allowed regions and the scan limit. `tools.py` wraps collection, findings, leads,
+investigations and coverage as read-only JSON functions. `loop.py` runs Claude on Amazon
+Bedrock or the Anthropic API and is the only module that imports the optional Anthropic
+SDK. `server.py` offers the same tools over MCP and is the only module that imports the MCP
+SDK. `citations.py` compares cited IDs with reports, and `command.py` prints citations and
+gaps itself. Neither SDK is loaded by any other command.
+
+The model selects and explains; it cannot create findings, change severities, widen the
+scope, write files or call other AWS APIs. Collected text reaches it only as JSON tool
+results. A region is scanned as one scope together with IAM, because role correlation is
+scope-local. See the [design](superpowers/specs/2026-12-23-agent-core-design.md).
+
+`load/` measures CloudWatch metrics. `collect.py` turns 14 days into one value per day,
+`rules.py` turns those into trends and findings without AWS, and saved measurements go through
+the same rules. See the [design](superpowers/specs/2026-12-23-load-design.md).
+
+`subscription.py` asks the user's own Codex or Kiro instead, or opens Claude Code.
+`exchange.py` shares the scans with the MCP server that program starts, through a private
+temporary folder. See the [design](superpowers/specs/2026-12-23-subscriptions-design.md).
+
+## Interactive screen
+
+`screen/` is the default entrance for a person at a terminal. `app.py` handles input,
+commands and background work, `views.py` turns existing results into text, and `theme.py`
+and `hero.py` hold the look. It reuses `agent/session.py`, so scans, limits and answer
+checks match `awsherlock agent`. AWS text is always passed as literal text, never markup.
+Textual is imported only here. See the
+[design](superpowers/specs/2026-12-23-harness-screen-design.md).
+
+## Pipelines
+
+CodeBuild and CodePipeline are ordinary registered services. `BatchGetProjects` returns
+plaintext variable values and webhook secrets, so `collectors/codebuild.py` turns the
+response into facts immediately and keeps names only.
+
+`workflows/` reads GitHub Actions files from one local folder: `reader.py` parses bounded,
+untrusted YAML, `rules.py` holds the five AWSH-GHA checks, and `links.py` joins a job to a
+role in an existing scan by exact ARN. Workflow findings are not `Finding` objects, because
+a file has no AWS account, and they are never saved in snapshots. See the
+[design](superpowers/specs/2026-12-23-cicd-design.md).
 
 ## Evidence boundaries
 

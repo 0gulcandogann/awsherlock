@@ -1,0 +1,246 @@
+"""Scans held in memory for one agent session, with its fixed scope and limits."""
+
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from awsherlock.aws.context import ScanContext
+from awsherlock.aws.session import SessionError
+from awsherlock.coverage_intelligence import coverage_issue_rows
+from awsherlock.evaluation import Report, evaluate_snapshot
+from awsherlock.scanner import SERVICES
+from awsherlock.load.models import Measurement
+from awsherlock.snapshot import Snapshot, SnapshotError, capture_snapshot
+
+_WORKERS = 4
+
+
+class AgentError(Exception):
+    """An expected failure whose message is safe for the model and the user."""
+
+
+@dataclass(frozen=True)
+class Scan:
+    scan_id: str
+    snapshot: Snapshot
+    report: Report
+
+
+class AgentSession:
+    """Own every scan and decide what the model is allowed to scan."""
+
+    def __init__(
+        self,
+        *,
+        connect: Callable[[], ScanContext] | None = None,
+        regions: Sequence[str] = (),
+        snapshot: Snapshot | None = None,
+        max_scans: int | None = 3,
+        progress: Callable[[str, int, int], None] | None = None,
+        workflow_root: Path | None = None,
+        profile: str | None = None,
+        expect_account: str | None = None,
+    ) -> None:
+        self._connect = connect  # Called once, at the first scan.
+        self._context: ScanContext | None = None
+        self.regions = tuple(regions)
+        self.max_scans = max_scans
+        self.profile = profile  # Kept so another process can open the same scope.
+        self.expect_account = expect_account
+        self.progress = progress
+        self.workflow_root = workflow_root  # The only folder the workflow tool may read.
+        self.workflow_checks: set[str] = set()
+        self.workflow_gaps: list[str] = []
+        self.loads: dict[str, Measurement] = {}  # One per region.
+        self.used_loads: set[str] = set()
+        self.scans: dict[str, Scan] = {}
+        self.explained: set[str] = set()
+        self._by_scope: dict[tuple[str, tuple[str, ...]], Scan] = {}
+        self._used: dict[str, Scan] = {}
+        self._scan_calls = 0
+        if snapshot is not None:
+            self.add_snapshot(snapshot)
+
+    @property
+    def can_scan(self) -> bool:
+        return self._connect is not None
+
+    def begin_question(self) -> None:
+        self._scan_calls = 0
+        self._used = {}
+        self.used_loads = set()
+        self.workflow_gaps = []
+
+    def used_scans(self) -> list[str]:
+        return list(self._used)
+
+    def add_snapshot(self, snapshot: Snapshot) -> Scan:
+        scan = Scan(f"scan-{len(self.scans) + 1}", snapshot, evaluate_snapshot(snapshot))
+        self.scans[scan.scan_id] = scan
+        return scan
+
+    def _signed_in(self) -> ScanContext:
+        if self._context is None:
+            assert self._connect is not None
+            try:
+                self._context = self._connect()
+            except SessionError as error:
+                raise AgentError(str(error)) from None
+        return self._context
+
+    def run_scan(
+        self, services: list[str], regions: list[str] | None = None, *, refresh: bool = False
+    ) -> list[Scan]:
+        """Scan each region as one scope, so workload and IAM role facts stay joined."""
+        if self._connect is None:
+            raise AgentError("This session answers from a saved snapshot and cannot scan AWS.")
+        selected = tuple(service for service in SERVICES if service in services)
+        unknown = sorted(set(services) - set(SERVICES))
+        if unknown:
+            raise AgentError(f"Unsupported service: {', '.join(unknown)}.")
+        if not selected:
+            raise AgentError("Choose at least one service.")
+        targets = list(dict.fromkeys(regions)) if regions else list(self.regions)
+        outside = [region for region in targets if region not in self.regions]
+        if outside:
+            raise AgentError(
+                f"Region not allowed in this session: {', '.join(outside)}. "
+                f"Allowed: {', '.join(self.regions)}."
+            )
+        missing = [
+            region for region in targets if refresh or (region, selected) not in self._by_scope
+        ]
+        if missing:
+            if self.max_scans is not None and self._scan_calls >= self.max_scans:
+                raise AgentError(
+                    f"The scan limit of {self.max_scans} per question is reached. "
+                    "Answer from the scans you have and say what is missing."
+                )
+            self._scan_calls += 1
+            context = self._signed_in()
+        for region in missing:
+            try:
+                snapshot = capture_snapshot(
+                    replace(
+                        context,
+                        region=region,
+                        trail_status_cache={},
+                        trail_selector_cache={},
+                    ),
+                    list(selected),
+                    self.progress,
+                    max_workers=min(_WORKERS, len(selected)),
+                )
+            except SnapshotError as error:
+                raise AgentError(f"The scan failed: {error}") from None
+            self._by_scope[region, selected] = self.add_snapshot(snapshot)
+        return [self.get(self._by_scope[region, selected].scan_id) for region in targets]
+
+    def get(self, scan_id: str) -> Scan:
+        """Return a scan and remember that the current question relied on it."""
+        scan = self.scans.get(scan_id)
+        if scan is None:
+            known = ", ".join(self.scans) or "none yet"
+            raise AgentError(f"Unknown scan ID. Available scans: {known}.")
+        self._used[scan_id] = scan
+        return scan
+
+    def measure_load(
+        self, regions: list[str] | None = None, *, limit: int | None = None, refresh: bool = False
+    ) -> list[Measurement]:
+        """Measure each region once, or return saved measurements when AWS is not available."""
+        from awsherlock.load.collect import DEFAULT_LIMIT, measure
+
+        targets = list(dict.fromkeys(regions or self.regions or self.loads))
+        outside = [
+            region for region in targets if region not in self.regions and region not in self.loads
+        ]
+        if outside:
+            allowed = ", ".join(dict.fromkeys([*self.regions, *self.loads]))
+            raise AgentError(
+                f"Region not allowed in this session: {', '.join(outside)}. Allowed: {allowed}."
+            )
+        missing = [
+            region
+            for region in targets
+            if region in self.regions and (refresh or region not in self.loads)
+        ]
+        if missing:
+            if self.max_scans is not None and self._scan_calls >= self.max_scans:
+                raise AgentError(f"The scan limit of {self.max_scans} per question is reached.")
+            self._scan_calls += 1
+            context = self._signed_in()
+        for region in missing:
+            self.loads[region] = measure(
+                replace(context, region=region),
+                limit=limit or DEFAULT_LIMIT,
+                progress=self.progress,
+            )
+        if not targets:
+            raise AgentError("This session has no load measurements and cannot reach AWS.")
+        self.used_loads |= set(targets)
+        return [self.loads[region] for region in targets]
+
+    def workflows(self):
+        """Read the allowed folder again; files may have changed since the last question."""
+        from awsherlock.workflows.reader import WorkflowError
+        from awsherlock.workflows.rules import scan_repository
+
+        if self.workflow_root is None:
+            raise AgentError("No repository folder was given for this session.")
+        try:
+            report = scan_repository(self.workflow_root)
+        except WorkflowError as error:
+            raise AgentError(str(error)) from None
+        except OSError:
+            raise AgentError("The repository folder could not be read.") from None
+        self.workflow_checks = {finding.check.identifier for finding in report.findings}
+        self.workflow_gaps = [
+            f"workflow file {issue.path}: {issue.message}" for issue in report.issues
+        ]
+        return report
+
+    def gaps(self) -> list[str]:
+        """Describe incomplete coverage in the scans this question used."""
+        counts: Counter[tuple[str, str, str]] = Counter()
+        for scan in self._used.values():
+            region = scan.snapshot.metadata.region or "no region"
+            for row in coverage_rows(scan):
+                for issue in row["issues"]:
+                    counts[row["service"], region, issue["explanation"]] += 1
+                if row["status"] != "COMPLETE" and not row["issues"]:
+                    counts[row["service"], region, f"Coverage is {row['status']}."] += 1
+        return [
+            f"{service} ({region}): {explanation}" + (f" ({count} times)" if count > 1 else "")
+            for (service, region, explanation), count in sorted(counts.items())
+        ] + [
+            *self.workflow_gaps,
+            *(gap for region in sorted(self.used_loads) for gap in self.loads[region].gaps()),
+        ]
+
+
+def coverage_rows(scan: Scan) -> list[dict]:
+    """Coverage with sanitized reasons; raw AWS messages stay out."""
+    return [
+        {
+            "service": entry["service"],
+            "status": entry["status"],
+            "resources": entry["resources"],
+            "issues": [
+                {
+                    "reason": issue["reason_code"],
+                    "explanation": issue["explanation"],
+                    "operation": issue["operation"],
+                    "resource_id": issue["resource_id"],
+                }
+                for issue in coverage_issue_rows(
+                    entry["account_id"],
+                    scan.snapshot.metadata.region,
+                    entry["service"],
+                    entry["issues"],
+                )
+            ],
+        }
+        for entry in scan.report.coverage
+    ]

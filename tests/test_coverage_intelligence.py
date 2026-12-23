@@ -330,10 +330,10 @@ def test_cli_help_json_console_exit_and_offline_zero_client(monkeypatch, tmp_pat
     assert console.exit_code == 0 and "Completeness is not proven" in console.stdout
 
 
-def test_root_help_and_readme_discover_conservative_coverage_command():
+def test_root_help_and_reference_discover_conservative_coverage_command():
     root = CliRunner().invoke(app, ["--help"])
     assert root.exit_code == 0 and "awsherlock coverage facts.json" in root.stdout
-    readme = Path("README.md").read_text(encoding="utf-8")
+    readme = Path("docs/reference.md").read_text(encoding="utf-8")
     for text in (
         "awsherlock coverage snapshot.json --output json",
         "coverage-diagnostics",

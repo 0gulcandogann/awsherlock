@@ -18,6 +18,7 @@ class RootHelpGroup(TyperGroup):
         table.add_column(style=GREEN, ratio=1)
         table.add_column(style=CYAN, ratio=1)
         for command, description in (
+            ("awsherlock", "Open the interactive screen."),
             ("awsherlock profiles list", "List local profiles; no AWS calls."),
             ("awsherlock guide", "Choose profile, region and services locally."),
             (
@@ -42,6 +43,12 @@ class RootHelpGroup(TyperGroup):
                 "Explain recorded evidence and uncertainty offline.",
             ),
             ("awsherlock identities facts.json", "Inspect saved IAM identities offline."),
+            ("awsherlock cicd .", "Check GitHub Actions files; no AWS or GitHub access."),
+            ("awsherlock load --profile dev", "Find growing load and limits you will hit."),
+            (
+                'awsherlock agent "What should I fix first?"',
+                "Ask an AI agent about your account.",
+            ),
             ("awsherlock --describe-check AWSH-CT-001", "Explain a check offline."),
             ("awsherlock --update", "Update from GitHub main; internet required."),
             ("awsherlock --version", "Verify the installed version after updating."),
@@ -53,8 +60,8 @@ class RootHelpGroup(TyperGroup):
             "\nPut scan options after scan; snapshot options after snapshot. "
             "Help does not contact AWS. Replace example profiles and account IDs.\n\n"
             "Clone-based pipx install unchanged? Pull the clone and reinstall.\n"
-            "https://github.com/0gulcandogann/awsherlock#update-or-remove\n\n"
-            "Full reference: https://github.com/0gulcandogann/awsherlock#command-reference",
+            "https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#update-or-remove\n\n"
+            "Full reference: https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#command-reference",
             style=YELLOW,
         )
         console.print(

@@ -4,9 +4,9 @@ For v0.5.1 contextual investigations, use the supplemental
 [read-only validation procedure](investigation-validation.md). Its live ledger
 starts NOT EXECUTED; historical results below do not validate the new engine.
 
-[README](../README.md) · [42-check matrix](validation-matrix.md)
+[README](../README.md) · [48-check matrix](validation-matrix.md)
 
-This guide accompanies the 42-check validation matrix and prepares a read-only pilot. A bounded v0.3.0 pilot scanned existing
+This guide accompanies the 48-check validation matrix and prepares a read-only pilot. A bounded v0.3.0 pilot scanned existing
 resources in one account and `eu-central-1`: RDS and DynamoDB had empty listings,
 while the absence of a GuardDuty detector produced `AWSH-GD-001`. All three
 collections were complete, and same-collection snapshot replay matched live
@@ -55,7 +55,7 @@ after recording that baseline. Estimates exclude AWS access and reader waiting.
 
 ## Separate opt-in identity pilot
 
-Use the documented [inventory schema](../README.md#identity-governance-and-ai-attribution).
+Use the documented [inventory schema](reference.md#identity-governance-and-ai-attribution).
 Record the exact inventory revision and whether it claims completeness for the
 target account. A partial/missing list cannot establish approval. Start with:
 

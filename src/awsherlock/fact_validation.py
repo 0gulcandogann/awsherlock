@@ -52,7 +52,16 @@ SCHEMAS = {
     ("rds", "publicly_accessible"): bool,
     ("guardduty", "enabled_detector_present"): bool,
     ("dynamodb", "pitr_enabled"): bool,
+    ("codebuild", "secret_like_names"): [str],
+    ("codebuild", "results_public"): bool,
+    ("codebuild", "service_role"): str,
+    ("codebuild", "role_policies"): [str],
+    ("codepipeline", "legacy_github_source"): bool,
+    ("codepipeline", "build_projects"): [{"region": str, "project": str}],
+    ("codepipeline", "service_role"): str,
+    ("codepipeline", "role_policies"): [str],
 }
+_PULL_REQUEST_ACCESS = {"none", "open", "unfiltered", "filtered", "approval"}
 
 _BEDROCK_AGENT_STATUSES = {
     "CREATING",
@@ -185,6 +194,10 @@ def validate_resource_facts(resource: Resource) -> None:
             continue
         if resource.service == "s3":
             validate_fact(fact, value)
+            continue
+        if resource.service == "codebuild" and fact == "pull_request_access":
+            if not isinstance(value, str) or value not in _PULL_REQUEST_ACCESS:
+                raise ValueError("Invalid pull request access")
             continue
         if resource.service == "ec2" and fact == "ingress":
             if not isinstance(value, list):

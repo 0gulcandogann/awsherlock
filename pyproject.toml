@@ -5,8 +5,8 @@ build-backend = "hatchling.build"
 [project]
 name = "awsherlock"
 dynamic = ["version"]
-description = "Open-source AWS security scanner with evidence-aware investigations and standalone reports."
-keywords = ["aws", "security", "scanner", "cloud"]
+description = "A read-only AWS security harness: scan accounts and pipelines, measure load, and ask with the AI plan you already have."
+keywords = ["aws", "security", "scanner", "cloud", "harness", "agent", "mcp", "ci-cd"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
@@ -26,11 +26,18 @@ authors = [
 dependencies = [
   "boto3>=1.43.94,<2",
   "typer>=0.12,<1.0",
-  "rich>=13,<15",
-  "jinja2>=3.1,<4"
+  "rich>=14.2,<15",
+  "jinja2>=3.1,<4",
+  "textual>=8.2,<9",
+  "pyyaml>=6.0.2,<7",
+  "anthropic[bedrock]>=1.17,<2",
+  "mcp>=2.4,<3"
 ]
 
 [project.optional-dependencies]
+# Empty since the harness became the default install. Kept so older commands still work.
+agent = []
+mcp = []
 dev = [
   "pytest>=8.4,<10",
   "build>=1.2,<2",
@@ -43,7 +50,7 @@ dev = [
 awsherlock = "awsherlock.cli:app"
 
 [project.urls]
-Documentation = "https://github.com/0gulcandogann/awsherlock#readme"
+Documentation = "https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md"
 Repository = "https://github.com/0gulcandogann/awsherlock"
 Issues = "https://github.com/0gulcandogann/awsherlock/issues"
 

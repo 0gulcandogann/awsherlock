@@ -32,3 +32,29 @@ def test_demo_reports_match_snapshot(monkeypatch, tmp_path):
         assert result.exit_code == 1
         assert "Invalid" not in result.output
     assert (tmp_path / "demo.html").is_file()
+
+
+def test_investigation_demo_report_matches_snapshot(tmp_path):
+    source = EXAMPLES / "demo-investigation-snapshot.json"
+    output = tmp_path / "investigation.html"
+    result = CliRunner().invoke(
+        app, ["scan", str(source), "--output", "html", "--report-file", str(output)]
+    )
+    assert result.exit_code == 1  # The synthetic snapshot has incomplete coverage.
+    assert (EXAMPLES / "demo-investigation-report.html").read_text(
+        encoding="utf-8"
+    ) == output.read_text(encoding="utf-8")
+
+
+def test_pipeline_demo_joins_the_demo_role():
+    from awsherlock.agent.session import AgentSession
+    from awsherlock.workflows.links import report_to_dict
+    from awsherlock.workflows.rules import scan_repository
+
+    session = AgentSession(snapshot=read_snapshot(EXAMPLES / "demo-investigation-snapshot.json"))
+    document = report_to_dict(
+        scan_repository(EXAMPLES / "insecure-pipeline"), session.scans.values()
+    )
+    checks = [finding["check_id"] for finding in document["findings"]]
+    assert checks == ["AWSH-GHA-002", "AWSH-GHA-003", "AWSH-GHA-004"]
+    assert document["findings"][0]["lead"] == "PIPELINE-ENTRY-BROAD-ROLE"

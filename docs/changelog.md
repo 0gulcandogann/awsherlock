@@ -1,8 +1,56 @@
 # Changelog
 
-## Unreleased — visual report
+## v0.10.0 — 2026-12-23
 
-Presentation only. Scan JSON, Lead v2, Evidence Pack v1, snapshot, diff and Lead
+**The harness release.** It contains everything prepared as v0.6.0, which was not published
+on its own.
+
+- New `awsherlock load` command and `/load` page: 14 days of load for Lambda, DynamoDB, RDS,
+  EC2 Auto Scaling and CodeBuild, with seven checks for refused requests, close limits,
+  forecasts, growth and missing scaling. Resources with a security finding are marked. It uses
+  only metric reads that fall under CloudWatch's free requests, and says how many it made.
+- `pip install awsherlock` now installs the whole harness, including the agent and the MCP
+  server. The old `[agent]` and `[mcp]` extras still work and add nothing.
+- The README is now a short introduction. Its former content is in the
+  [reference](reference.md).
+- Questions can use a plan you already pay for: `awsherlock agent --provider codex` (ChatGPT)
+  or `--provider kiro`, and `/model codex` or `/model kiro` in the screen. `awsherlock claude`
+  and `/claude` open your own Claude Code with the read-only tools attached. AWSherlock never
+  reads your sign-in. Tried with one real question through Codex, on demo data.
+- The agent now reads leads before it answers what is riskiest or comes first.
+- New `awsherlock cicd` command and `/cicd` page: five checks for GitHub Actions workflow
+  files, read locally without a GitHub token. With an AWS profile it also shows what each
+  workflow's role can do.
+- New opt-in services `codebuild` (four checks) and `codepipeline` (two checks), and the Lead
+  `PIPELINE-ENTRY-BROAD-ROLE` for builds a pull request can start with a broad role.
+- CodeBuild returns plaintext variable values. AWSherlock keeps only names; a test plants a
+  value and checks every output for it.
+- `agent` and `mcp` accept `--workflows FOLDER`.
+- New dependency: PyYAML 6.
+- Typing `awsherlock` alone in a terminal now opens an interactive screen with slash
+  commands, numbered findings and leads, saved snapshots, HTML reports and optional
+  questions. Scans and reading need no model. In scripts and pipes the help text is
+  unchanged.
+- The screen opens with an orange AWS and a purple SHERLOCK that collide in the S they
+  share, drawn from dots on a paper background. The dots flow into the S while the picture
+  is in view; set `TEXTUAL_ANIMATIONS=none` to keep it still.
+- New dependency: Textual 8, loaded only when the screen opens. Rich must now be 14.2 or
+  newer.
+- New `awsherlock agent` command: ask a question about an account or a saved snapshot,
+  or hold a conversation. A Claude model chooses read-only scans and answers with check
+  IDs. It runs on Amazon Bedrock, or on the Anthropic API with `--provider anthropic`.
+- New `awsherlock mcp` command: Kiro, Codex and other MCP clients can use the same seven
+  read-only tools with their own model.
+- Every other command behaves as before, and no model is called until you choose one.
+- Findings still come only from the existing checks. `awsherlock agent` itself compares cited IDs
+  with scan results and prints coverage gaps, whether or not the model mentions them.
+- Tested with scripted model responses, demo data and one live question through Codex. It has
+  not been run against a live AWS account.
+- Each `awsherlock agent` question is limited to 15 model turns, 3 scans and 200,000 tokens.
+
+## v0.6.0 — not published separately, part of v0.10.0
+
+**Visual report release.** Presentation only. Scan JSON, Lead v2, Evidence Pack v1, snapshot, diff and Lead
 Delta contracts are unchanged. The report stays one offline file with inline
 CSS, JS and SVG, no external fonts, libraries or images.
 
@@ -32,8 +80,9 @@ CSS, JS and SVG, no external fonts, libraries or images.
   two per row on phones with scaling icons, and long condition codes break after
   underscores instead of mid-word.
 - Inline cloud-and-magnifier favicon (a `data:` URI, no external file).
-- Own inline SVG glyphs for 11 services plus a generic fallback, with AWS-style
-  category colors. Color is never the only signal; labels name each service.
+- AWS Architecture Icons for 11 services, embedded as inline SVG, plus a generic
+  fallback and AWS-style category colors. Color is never the only signal; labels
+  name each service. See the [third-party notices](third-party-notices.md).
 - Motion: one hero scan sweep, counting stat tiles, filling severity bars, and a
   staged reveal of graph nodes and edges. All motion is opt-in through
   `prefers-reduced-motion: no-preference` and is removed in print.
@@ -44,7 +93,13 @@ CSS, JS and SVG, no external fonts, libraries or images.
   Screenshots are in `docs/assets/`.
 - New synthetic `examples/demo-investigation-snapshot.json` (two Leads) built by
   `scripts/build_investigation_demo.py`. `examples/demo-report.html` was
-  regenerated because the report now carries the inline glyph sprite.
+  regenerated because the report now carries the inline icon sprite.
+- The release smoke check accepts the report's inline `data:` favicon and still
+  rejects any remote asset.
+- The terminal banner's right ear is one continuous line again. A row that was two
+  characters short had shifted its tip.
+- Tests cover newer botocore releases, which retry expired tokens. Attempts stay
+  bounded and the affected coverage stays incomplete. Scanner code is unchanged.
 
 ## v0.5.1 — 2026-10-21
 

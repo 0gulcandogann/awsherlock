@@ -3,6 +3,7 @@
 import json
 from unittest.mock import Mock
 
+import boto3
 import pytest
 from botocore.awsrequest import AWSResponse
 from botocore.config import Config
@@ -26,8 +27,6 @@ def response(status, body):
 
 @pytest.mark.parametrize("recovers", [True, False])
 def test_sdk_throttling_retries_are_bounded_and_one_logical_call(monkeypatch, recovers):
-    import boto3
-
     client = boto3.client(
         "kms",
         region_name="eu-west-1",
@@ -53,13 +52,38 @@ def test_sdk_throttling_retries_are_bounded_and_one_logical_call(monkeypatch, re
         assert "payload-secret" not in json.dumps(report.to_dict())
 
 
-@pytest.mark.parametrize("code", ["AccessDeniedException", "ExpiredTokenException"])
-def test_sdk_does_not_retry_nontransient_denial(monkeypatch, code):
+def test_sdk_does_not_retry_access_denial(monkeypatch):
     client = sdk_client("kms")
-    transport = Mock(return_value=response(400, {"__type": code, "message": "secret"}))
+    transport = Mock(
+        return_value=response(400, {"__type": "AccessDeniedException", "message": "secret"})
+    )
     monkeypatch.setattr(client._endpoint.http_session, "send", transport)
     report = evaluate_snapshot(capture_snapshot(context(client), ["kms"]))
     assert transport.call_count == 1 and report.incomplete
+
+
+def test_expired_token_attempts_are_bounded_and_coverage_stays_incomplete(monkeypatch):
+    # Newer botocore releases retry expired tokens; older supported ones fail at once.
+    client = boto3.client(
+        "kms",
+        region_name="eu-west-1",
+        aws_access_key_id="synthetic",
+        aws_secret_access_key="synthetic",
+        config=Config(retries={"mode": "standard", "total_max_attempts": 3}),
+    )
+    transport = Mock(
+        side_effect=lambda request: response(
+            400, {"__type": "ExpiredTokenException", "message": "payload-secret"}
+        )
+    )
+    monkeypatch.setattr(client._endpoint.http_session, "send", transport)
+    monkeypatch.setattr("botocore.endpoint.time.sleep", lambda seconds: None)
+    with ScanMeasurements() as measurements:
+        report = evaluate_snapshot(capture_snapshot(context(client, measurements), ["kms"]))
+        assert 1 <= transport.call_count <= 3
+        assert operation_counts(measurements) == {"ListKeys": 1}
+    assert report.incomplete
+    assert "payload-secret" not in json.dumps(report.to_dict())
 
 
 @pytest.mark.parametrize(

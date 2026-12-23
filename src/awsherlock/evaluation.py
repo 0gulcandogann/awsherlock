@@ -272,6 +272,23 @@ def dynamodb_missing_fact_issue(
     )
 
 
+def pipeline_missing_fact_issue(
+    resource: Resource, identifier: str, fact: str, collection_issues: list[CollectionIssue]
+) -> dict:
+    """Explain an absent CodeBuild or CodePipeline fact without its settings."""
+    failed = any(issue.resource_id == resource.resource_id for issue in collection_issues)
+    reason = (
+        "a related collection issue is recorded separately"
+        if failed
+        else "the fact is absent from this snapshot"
+    )
+    return asdict(
+        CollectionIssue(
+            resource.resource_id, "RequiredFact", f"{identifier} requires {fact}; {reason}."
+        )
+    )
+
+
 def bedrock_missing_fact_issue(
     resource: Resource, identifier: str, fact: str, collection_issues: list[CollectionIssue]
 ) -> dict:
@@ -624,6 +641,12 @@ def evaluate_snapshot(
                     elif service == "dynamodb":
                         issues.append(
                             dynamodb_missing_fact_issue(resource, identifier, collection.issues)
+                        )
+                    elif service in {"codebuild", "codepipeline"}:
+                        issues.append(
+                            pipeline_missing_fact_issue(
+                                resource, identifier, fact, collection.issues
+                            )
                         )
                     elif service == "bedrock":
                         issues.append(

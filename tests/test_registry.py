@@ -29,8 +29,10 @@ EXPECTED_SERVICES = (
     "guardduty",
     "dynamodb",
     "bedrock",
+    "codebuild",
+    "codepipeline",
 )
-EXPECTED_COUNTS = (12, 5, 6, 3, 3, 4, 2, 3, 1, 1, 2)
+EXPECTED_COUNTS = (12, 5, 6, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2)
 EXPECTED_IDS = (
     *(f"AWSH-IAM-{number:03}" for number in range(1, 13)),
     *(f"AWSH-S3-{number:03}" for number in range(1, 6)),
@@ -44,6 +46,9 @@ EXPECTED_IDS = (
     "AWSH-DDB-001",
     "AWSH-BEDROCK-001",
     "AWSH-BEDROCK-002",
+    *(f"AWSH-CB-{number:03}" for number in range(1, 5)),
+    "AWSH-CP-001",
+    "AWSH-CP-002",
 )
 
 
@@ -457,6 +462,26 @@ def _runtime_parity_resources() -> dict[str, Resource]:
     cases["AWSH-GD-001"] = _resource(
         "regional-summary", {"enabled_detector_present": False}, service="guardduty"
     )
+    build = _resource(
+        "project",
+        {
+            "pull_request_access": "open",
+            "secret_like_names": ["API_TOKEN"],
+            "results_public": True,
+            "role_policies": ["arn:aws:iam::aws:policy/AdministratorAccess"],
+        },
+        service="codebuild",
+    )
+    cases.update({f"AWSH-CB-{number:03}": build for number in range(1, 5)})
+    pipeline = _resource(
+        "pipeline",
+        {
+            "legacy_github_source": True,
+            "role_policies": ["arn:aws:iam::aws:policy/PowerUserAccess"],
+        },
+        service="codepipeline",
+    )
+    cases.update({"AWSH-CP-001": pipeline, "AWSH-CP-002": pipeline})
     cases["AWSH-DDB-001"] = _resource("table", {"pitr_enabled": False}, service="dynamodb")
     cases["AWSH-BEDROCK-001"] = _resource(
         "agent",

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from email.parser import Parser
 import hashlib
 from html.parser import HTMLParser
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -98,6 +99,13 @@ def artifacts(dist: Path) -> tuple[str, dict[str, str]]:
         "/investigation_graph.py",
         "/templates/contextual.html",
         "/templates/contextual_report.html",
+        "/agent/command.py",
+        "/agent/loop.py",
+        "/agent/server.py",
+        "/screen/app.py",
+        "/screen/hero.py",
+        "/workflows/rules.py",
+        "/collectors/codebuild.py",
         "/LICENSE",
     }
     for members in (names, source_names):
@@ -157,9 +165,9 @@ class OfflineAssets(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
         # The only <link> a report may carry is its inline data: favicon; nothing may load remotely.
-        inline_icon = attributes.get("rel") == "icon" and str(attributes.get("href", "")).startswith(
-            "data:image/svg+xml,"
-        )
+        inline_icon = attributes.get("rel") == "icon" and str(
+            attributes.get("href", "")
+        ).startswith("data:image/svg+xml,")
         if (tag in {"script", "img", "iframe"} and "src" in attributes) or (
             tag == "link" and "href" in attributes and not inline_icon
         ):
@@ -500,6 +508,10 @@ def smoke(dist: Path) -> None:
         ):
             raise ValueError("Installed contextual HTML smoke failed")
         OfflineAssets().feed(contextual_html)
+        if importlib.util.find_spec("anthropic") is None:
+            result = runner.invoke(app, ["agent", "Synthetic?", "--snapshot", str(function_path)])
+            if result.exit_code != 1 or "awsherlock[agent]" not in result.output:
+                raise ValueError("Installed agent without its extra did not explain the install")
         result = runner.invoke(app, ["coverage", str(function_path), "--output", "json"])
         coverage = json.loads(result.stdout)
         if result.exit_code not in {0, 1} or coverage.get("kind") != "coverage-diagnostics":

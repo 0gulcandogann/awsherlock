@@ -5,6 +5,7 @@ from pathlib import Path
 from contextlib import nullcontext
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -571,6 +572,16 @@ def request_options(
     return options
 
 
+def opens_screen() -> bool:
+    """Open the harness only for a person at a terminal, never inside a script or pipe."""
+    return (
+        sys.stdin is not None
+        and sys.stdin.isatty()
+        and sys.stdout.isatty()
+        and os.environ.get("TERM") != "dumb"
+    )
+
+
 def show_version(value: bool) -> None:
     """Print the version before processing commands."""
     if value:
@@ -738,6 +749,11 @@ def main(
         update_installation()
         raise typer.Exit()
     if ctx.invoked_subcommand is None:
+        if opens_screen():
+            from awsherlock.screen.app import run_screen
+
+            run_screen()
+            raise typer.Exit()
         message(terminal_banner(), style=ORANGE)
         typer.echo(ctx.get_help())
 
@@ -1730,6 +1746,328 @@ def guide(
             command += f" {flag} {_shell_argument(value)}"
     message("Run this command to scan:")
     typer.echo(terminal_text(command))
+
+
+@app.command("cicd")
+def cicd_command(
+    folder: Annotated[
+        Path, typer.Argument(help="Repository folder that contains .github/workflows.")
+    ] = Path("."),
+    profile: Annotated[
+        str | None,
+        typer.Option("--profile", help="Also scan AWS pipelines and roles with this profile."),
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option("--regions", help="Also scan AWS in these comma-separated regions."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
+    ] = None,
+    output: Annotated[str, typer.Option("--output", help="console (default) or json.")] = "console",
+    fail_on: Annotated[
+        str | None,
+        typer.Option("--fail-on", help="Exit 3 for findings at or above: high or medium."),
+    ] = None,
+    color: Annotated[
+        str | None,
+        typer.Option(
+            "--color",
+            callback=color_option,
+            is_eager=True,
+            help="Terminal colors: auto, always or never.",
+        ),
+    ] = None,
+) -> None:
+    """Find who can start your pipelines and which AWS roles they enter. Files stay local."""
+    if output not in {"console", "json"}:
+        raise typer.BadParameter("Use console or json.", param_hint="--output")
+    if fail_on not in {None, "high", "medium"}:
+        raise typer.BadParameter("Use high or medium.", param_hint="--fail-on")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.workflows.command import run_cicd
+
+    raise typer.Exit(
+        code=run_cicd(
+            folder,
+            profile=profile,
+            regions=selected_regions,
+            expect_account=expect_account,
+            output=output,
+            fail_on=fail_on,
+        )
+    )
+
+
+@app.command("load")
+def load_command(
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="AWS profile to measure with.")
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option("--regions", help="Comma-separated regions. Default: the profile's region."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the measured AWS account."),
+    ] = None,
+    limit: Annotated[
+        int, typer.Option("--limit", min=1, max=1000, help="Most resources measured per service.")
+    ] = 50,
+    source: Annotated[
+        Path | None, typer.Option("--from", help="Read a saved load file instead of AWS.")
+    ] = None,
+    save: Annotated[
+        Path | None, typer.Option("--save", help="Also save what was measured to a new file.")
+    ] = None,
+    snapshot_path: Annotated[
+        Path | None,
+        typer.Option("--snapshot", help="Mark resources that have findings in this snapshot."),
+    ] = None,
+    output: Annotated[str, typer.Option("--output", help="console (default) or json.")] = "console",
+    fail_on: Annotated[
+        str | None,
+        typer.Option("--fail-on", help="Exit 3 for findings at or above: high or medium."),
+    ] = None,
+    color: Annotated[
+        str | None,
+        typer.Option(
+            "--color",
+            callback=color_option,
+            is_eager=True,
+            help="Terminal colors: auto, always or never.",
+        ),
+    ] = None,
+) -> None:
+    """Find growing load, limits you will hit and resources that cannot scale. Read-only."""
+    if output not in {"console", "json"}:
+        raise typer.BadParameter("Use console or json.", param_hint="--output")
+    if fail_on not in {None, "high", "medium"}:
+        raise typer.BadParameter("Use high or medium.", param_hint="--fail-on")
+    if source is not None and (profile or regions or expect_account):
+        raise typer.BadParameter("--from reads a file, so AWS options do not apply.")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.load.command import run_load
+
+    raise typer.Exit(
+        code=run_load(
+            profile=profile,
+            regions=selected_regions,
+            expect_account=expect_account,
+            limit=limit,
+            source=source,
+            save=save,
+            snapshot_path=snapshot_path,
+            output=output,
+            fail_on=fail_on,
+        )
+    )
+
+
+@app.command("agent")
+def agent_command(
+    question: Annotated[
+        str | None,
+        typer.Argument(help="Question to answer. Omit it to start a conversation."),
+    ] = None,
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="AWS profile to scan with.")
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option(
+            "--regions",
+            help="Comma-separated regions the agent may scan. Default: the profile's region.",
+        ),
+    ] = None,
+    snapshot_path: Annotated[
+        Path | None,
+        typer.Option("--snapshot", help="Answer from a saved snapshot instead of scanning AWS."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
+    ] = None,
+    workflows: Annotated[
+        Path | None,
+        typer.Option("--workflows", help="Repository folder whose workflow files may be read."),
+    ] = None,
+    provider: Annotated[
+        str,
+        typer.Option(
+            "--provider",
+            help="Who answers: bedrock (default), anthropic, codex (ChatGPT plan) or kiro.",
+        ),
+    ] = "bedrock",
+    model: Annotated[
+        str | None,
+        typer.Option("--model", help="Model ID, or Bedrock inference profile ID."),
+    ] = None,
+    model_profile: Annotated[
+        str | None,
+        typer.Option("--model-profile", help="AWS profile for Bedrock. Default: --profile."),
+    ] = None,
+    model_region: Annotated[
+        str | None,
+        typer.Option("--model-region", help="Bedrock region. Default: the first scanned region."),
+    ] = None,
+    max_turns: Annotated[
+        int, typer.Option("--max-turns", min=1, max=100, help="Model turns allowed per question.")
+    ] = 15,
+    color: Annotated[
+        str | None,
+        typer.Option(
+            "--color",
+            callback=color_option,
+            is_eager=True,
+            help="Terminal colors: auto, always or never.",
+        ),
+    ] = None,
+) -> None:
+    """Ask an AI agent about your scans. Read-only; can use your ChatGPT or Kiro plan."""
+    if question is not None and not question.strip():
+        raise typer.BadParameter("The question is empty.", param_hint="QUESTION")
+    if snapshot_path is not None and regions is not None:
+        raise typer.BadParameter("--snapshot cannot be combined with --regions.")
+    if provider == "claude":
+        raise typer.BadParameter(
+            "Claude plans work in Claude Code. Run awsherlock claude to open it with these tools."
+        )
+    if provider not in {"bedrock", "anthropic", "codex", "kiro"}:
+        raise typer.BadParameter("Use bedrock, anthropic, codex or kiro.", param_hint="--provider")
+    if provider != "bedrock" and (model_profile is not None or model_region is not None):
+        raise typer.BadParameter("--model-profile and --model-region apply to Bedrock only.")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_region(model_region)
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.agent.command import run_agent
+
+    raise typer.Exit(
+        code=run_agent(
+            question,
+            profile=profile,
+            regions=selected_regions,
+            snapshot_path=snapshot_path,
+            expect_account=expect_account,
+            workflows=workflows,
+            provider=provider,
+            model=model,
+            model_profile=model_profile,
+            model_region=model_region,
+            max_turns=max_turns,
+        )
+    )
+
+
+@app.command("claude")
+def claude_command(
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="AWS profile to scan with.")
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option(
+            "--regions",
+            help="Comma-separated regions that may be scanned. Default: the profile's region.",
+        ),
+    ] = None,
+    snapshot_path: Annotated[
+        Path | None,
+        typer.Option("--snapshot", help="Use a saved snapshot instead of scanning AWS."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
+    ] = None,
+    workflows: Annotated[
+        Path | None,
+        typer.Option("--workflows", help="Repository folder whose workflow files may be read."),
+    ] = None,
+) -> None:
+    """Open your own Claude Code with AWSherlock's read-only tools; uses your Claude plan."""
+    if snapshot_path is not None and regions is not None:
+        raise typer.BadParameter("--snapshot cannot be combined with --regions.")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.agent.command import run_claude
+
+    raise typer.Exit(
+        code=run_claude(
+            profile=profile,
+            regions=selected_regions,
+            snapshot_path=snapshot_path,
+            expect_account=expect_account,
+            workflows=workflows,
+        )
+    )
+
+
+@app.command("mcp")
+def mcp_command(
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="AWS profile to scan with.")
+    ] = None,
+    regions: Annotated[
+        str | None,
+        typer.Option(
+            "--regions",
+            help="Comma-separated regions that may be scanned. Default: the profile's region.",
+        ),
+    ] = None,
+    snapshot_path: Annotated[
+        Path | None,
+        typer.Option("--snapshot", help="Serve a saved snapshot instead of scanning AWS."),
+    ] = None,
+    expect_account: Annotated[
+        str | None,
+        typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
+    ] = None,
+    workflows: Annotated[
+        Path | None,
+        typer.Option("--workflows", help="Repository folder whose workflow files may be read."),
+    ] = None,
+    session_dir: Annotated[
+        Path | None, typer.Option("--session-dir", hidden=True, exists=True, file_okay=False)
+    ] = None,
+    max_scans: Annotated[int | None, typer.Option("--max-scans", hidden=True, min=1)] = None,
+) -> None:
+    """Serve read-only scan tools to Kiro, Codex and other MCP clients; they start this."""
+    if snapshot_path is not None and regions is not None:
+        raise typer.BadParameter("--snapshot cannot be combined with --regions.")
+    try:
+        selected_regions = parse_regions(regions) if regions is not None else None
+        validate_account_id(expect_account)
+    except SessionError as error:
+        raise typer.BadParameter(str(error)) from None
+    from awsherlock.agent.command import run_server
+
+    raise typer.Exit(
+        code=run_server(
+            profile=profile,
+            regions=selected_regions,
+            snapshot_path=snapshot_path,
+            expect_account=expect_account,
+            workflows=workflows,
+            session_dir=session_dir,
+            max_scans=max_scans,
+        )
+    )
 
 
 @app.command("identities")
