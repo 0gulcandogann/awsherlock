@@ -153,6 +153,10 @@ def test_finding_detail_uses_the_listed_index(demo):
 
 def test_investigation_keeps_observed_and_unknown_apart(demo):
     lead = call(demo, "list_leads", scan_id="scan-1")["leads"][0]
+    assert lead["resources"] == [
+        "lambda function example-webhook-handler",
+        "iam role example-webhook-role",
+    ]
     detail = call(demo, "get_investigation", scan_id="scan-1", lead_id=lead["lead_id"])
     assert detail["lead_id"] == lead["lead_id"]
     assert detail["observed"] and detail["unknown"] and detail["next_steps"]

@@ -77,7 +77,7 @@ def test_client_reads_a_snapshot_with_parallel_calls():
         ],
     )
     assert "run_scan" not in answer["tools"] and all(answer["tools"].values())
-    assert "scan-1" in answer["instructions"]
+    assert "scan-1" in answer["instructions"] and "list_leads" in answer["instructions"]
     leads, findings, coverage, unknown, invalid = answer["results"]
     assert not leads[0] and len(json.loads(leads[1])["leads"]) == 2
     assert not findings[0] and json.loads(findings[1])["total"] == 4
