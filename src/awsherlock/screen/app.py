@@ -1,8 +1,8 @@
 """The harness screen: one page, one prompt, read-only scans and optional questions."""
 
+import importlib.util
 from collections.abc import Callable
 from datetime import datetime
-import importlib.util
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -11,12 +11,15 @@ import boto3
 from botocore.exceptions import BotoCoreError
 from rich.console import RenderableType
 from rich.rule import Rule
+from rich.segment import Segment
 from rich.table import Table
 from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.geometry import Region, Size
+from textual.strip import Strip
 from textual.theme import Theme
 from textual.widget import Widget
 from textual.widgets import Input, Markdown, OptionList, Static
@@ -37,7 +40,7 @@ from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import theme, views
-from awsherlock.screen.hero import hero
+from awsherlock.screen.hero import FRAMES_PER_SECOND, STEPS, Frame, changes, frame
 from awsherlock.snapshot import SnapshotError
 from awsherlock.workflows.links import link_roles
 from awsherlock.workflows.models import WorkflowReport
@@ -61,12 +64,42 @@ class Prompt(Input):
     ]
 
 
-class Hero(Static):
-    """Redraw the opening picture for the space it has."""
+class Hero(Widget):
+    """The opening picture. It moves only while somebody can see it."""
+
+    step = 0
+    picture: Frame = []
+
+    def on_mount(self) -> None:
+        if self.app.animation_level != "none":  # TEXTUAL_ANIMATIONS=none keeps it still.
+            self.set_interval(1 / FRAMES_PER_SECOND, self.advance)
+
+    def rows(self) -> int:
+        return max(7, min(13, self.app.size.height - 16))  # Keep the first page unscrolled.
+
+    def get_content_height(self, container: Size, viewport: Size, width: int) -> int:
+        return len(frame(width, self.rows()))
 
     def on_resize(self) -> None:
-        rows = max(7, min(13, self.app.size.height - 16))  # Keep the first page unscrolled.
-        self.update(hero(self.size.width, rows))
+        self.picture = frame(self.size.width, self.rows(), self.step)
+        self.refresh()
+
+    def render_line(self, y: int) -> Strip:
+        if y >= len(self.picture):
+            return Strip.blank(self.size.width, self.rich_style)
+        line = Strip([Segment(letter, style) for letter, style in self.picture[y]])
+        line = line.apply_style(self.rich_style).simplify()
+        return line.adjust_cell_length(self.size.width, self.rich_style)
+
+    def advance(self) -> None:
+        if not (self.app.app_focus and self.region.overlaps(self.app.query_one("#log").region)):
+            return
+        self.step = (self.step + 1) % STEPS
+        before, self.picture = self.picture, frame(self.size.width, self.rows(), self.step)
+        if len(before) != len(self.picture):
+            self.refresh(layout=True)
+        elif moved := changes(before, self.picture):
+            self.refresh(*(Region(x, y, width, 1) for x, y, width in moved))
 
 
 class HarnessApp(App[None]):
@@ -125,7 +158,7 @@ class HarnessApp(App[None]):
         with Vertical(id="page"):
             with Horizontal(id="head"):
                 yield Static(wordmark, id="wordmark")
-                yield Static(f"READ-ONLY  {__version__}", id="edition", markup=False)
+                yield Static(__version__, id="edition", markup=False)
             yield Static(Rule(characters="━", style=theme.INK), id="rule")
             log = VerticalScroll(id="log")
             log.can_focus = False

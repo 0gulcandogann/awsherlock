@@ -21,7 +21,8 @@
   questions. Scans and reading need no model. In scripts and pipes the help text is
   unchanged.
 - The screen opens with an orange AWS and a purple SHERLOCK that collide in the S they
-  share, drawn from dots on a paper background.
+  share, drawn from dots on a paper background. The dots flow into the S while the picture
+  is in view; set `TEXTUAL_ANIMATIONS=none` to keep it still.
 - New dependency: Textual 8, loaded only when the screen opens. Rich must now be 14.2 or
   newer.
 - New `awsherlock agent` command: ask a question about an account or a saved snapshot,

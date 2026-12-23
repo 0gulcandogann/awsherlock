@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 from rich.color import Color
+from rich.text import Text
 from typer.testing import CliRunner
 
 from awsherlock.agent.answer import Answer
@@ -20,14 +21,19 @@ from awsherlock.aws.session import SessionError
 from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.screen import theme, views
-from awsherlock.screen.app import HarnessApp, Prompt
-from awsherlock.screen.hero import hero
+from awsherlock.screen.app import HarnessApp, Hero, Prompt
+from awsherlock.screen.hero import STEPS, _scene, changes, frame
 from awsherlock.snapshot import Snapshot, read_snapshot
 from test_workflows import ENTRY, ROLE, steps, write
 
 DEMO = Path(__file__).resolve().parents[1] / "examples/demo-investigation-snapshot.json"
 # Windows event loops connect a local socket pair when created; conftest blocks that in tests.
 LOOP = asyncio.new_event_loop()
+
+
+def hero(*size):
+    lines = [Text.assemble(*line) for line in frame(*size)]
+    return Text("\n").join(lines)
 
 
 class Driver:
@@ -423,8 +429,21 @@ def test_opening_picture_fills_its_space_and_is_repeatable(size):
     width, rows = size
     picture = hero(width, rows)
     assert [len(line) for line in picture.plain.split("\n")] == [width] * rows
-    hero.cache_clear()
+    _scene.cache_clear()
     assert hero(width, rows) == picture
+
+
+def test_dots_move_while_the_words_stand_still():
+    frames = [hero(92, 13, step).plain for step in range(STEPS)]
+    changed = [
+        sum(a != b for a, b in zip(frame, following))
+        for frame, following in zip(frames, frames[1:] + frames[:1])
+    ]
+    assert min(changed) > 20 and max(changed) < 92 * 13 / 4  # The loop has no jump either.
+    fixed = [index for index, letter in enumerate(frames[0]) if letter in "╗╝╔╚═║"]
+    assert all(frame[index] == frames[0][index] for frame in frames for index in fixed)
+    solid = [index for index, letter in enumerate(frames[0]) if letter in "█▓"]
+    assert all(frame[index] in "█▓" for frame in frames for index in solid)
 
 
 def test_aws_is_orange_sherlock_is_purple_and_they_share_the_s():
@@ -438,10 +457,41 @@ def test_aws_is_orange_sherlock_is_purple_and_they_share_the_s():
     mixed = [
         span
         for span in picture.spans
-        if span.style.bgcolor and tuple(span.style.bgcolor.triplet) == orange
+        if span.style.color and span.style.bgcolor and tuple(span.style.bgcolor.triplet) == orange
     ]
     assert mixed and all(tuple(span.style.color.triplet) == purple for span in mixed)
     assert all(max(columns[orange]) < span.start % 93 < min(columns[purple]) for span in mixed)
+
+
+def test_only_moving_dots_are_sent_to_the_terminal():
+    before, after = frame(92, 13, 5), frame(92, 13, 6)
+    spans = changes(before, after)
+    assert changes(before, before) == []
+    assert len({y for _, y, _ in spans}) == len(spans)  # Textual rewrites a row per span.
+    for x, y, width in spans:
+        before[y][x : x + width] = after[y][x : x + width]
+    assert [[cell[0] for cell in line] for line in before] == [
+        [cell[0] for cell in line] for line in after
+    ]
+
+
+@screen()
+async def test_opening_picture_moves_only_while_it_can_be_seen(screen):
+    picture = screen.app.query_one(Hero)
+    step = picture.step
+    picture.advance()
+    assert picture.step == step + 1
+    screen.app.app_focus = False
+    picture.advance()
+    assert picture.step == step + 1
+    screen.app.app_focus = True
+    await screen.enter(f"/open {DEMO}")
+    screen.app.query_one("#log").scroll_end(animate=False, immediate=True)
+    await screen.pilot.pause()
+    step = picture.step
+    picture.advance()
+    assert picture.step == step
+    assert "READ-ONLY" not in str(screen.app.query_one("#edition").render())
 
 
 @pytest.mark.parametrize("size", [(0, 13), (20, 13), (59, 13), (92, 6)])
