@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.13.0 — 2026-12-24
 
 - The screen tells you when there is a new version. It asks PyPI at most once a day, sends nothing
   about you, and never asks in scripts or CI. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns it off.
