@@ -2,11 +2,10 @@
 
 PAPER = "#ECEDE7"
 INK = "#1E142E"  # Ink and purple match the HTML report.
-PURPLE = "#7B0AD1"  # The one accent: wordmark, prompt, menu, cap.
-PURPLE_DEEP = "#43107A"
+PURPLE = "#7B0AD1"  # SHERLOCK, and everything a person can use: prompt, menu, links.
 ON_DARK = "#F1EAFB"
 ALERT = "#A21746"  # High severity and problems only, so the accent never means danger.
-ORANGE = "#E98C52"  # The sticker on the cap.
+ORANGE = "#E0661B"  # AWS, in the wordmark only.
 
 # Ink and purple mixed into paper, so nothing is a neutral gray, pure black or pure white.
 MUTED = "#655A70"
@@ -39,8 +38,8 @@ Screen {{
 }}
 #log > * {{ height: auto; margin-bottom: 1; }}
 #welcome {{ height: auto; margin: 0 0 1 0; }}
-#mascot {{ width: 42; height: auto; }}
-#intro {{ width: 1fr; height: auto; }}
+#hero {{ width: 100%; height: auto; margin: 0 0 1 0; }}
+#intro {{ width: 100%; height: auto; }}
 .asked {{ color: {INK}; text-style: bold; }}
 .quiet {{ color: {MUTED}; }}
 Markdown {{ background: {PAPER}; color: {INK}; padding: 0; margin: 0; }}

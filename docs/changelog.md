@@ -6,8 +6,8 @@
   commands, numbered findings and leads, saved snapshots, HTML reports and optional
   questions. Scans and reading need no model. In scripts and pipes the help text is
   unchanged.
-- The screen has a redrawn cat in a sideways mesh cap with a lambda, and its colors match
-  the HTML report.
+- The screen opens with an orange AWS and a purple SHERLOCK that collide in the S they
+  share, drawn from dots on a paper background.
 - New dependency: Textual 8, loaded only when the screen opens. Rich must now be 14.2 or
   newer.
 - New `awsherlock agent` command: ask a question about an account or a saved snapshot,

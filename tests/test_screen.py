@@ -9,6 +9,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from rich.color import Color
 from typer.testing import CliRunner
 
 from awsherlock.agent.session import AgentError
@@ -18,7 +19,7 @@ from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.screen import theme, views
 from awsherlock.screen.app import HarnessApp, Prompt
-from awsherlock.screen.mascot import mascot
+from awsherlock.screen.hero import hero
 from awsherlock.snapshot import Snapshot, read_snapshot
 
 DEMO = Path(__file__).resolve().parents[1] / "examples/demo-investigation-snapshot.json"
@@ -363,12 +364,44 @@ def test_long_lists_continue_with_more():
     globals()["screen"]()(check)()
 
 
-def test_mascot_is_even_and_uses_only_brand_colors():
-    art = mascot()
-    assert len({len(row) for row in art.plain.splitlines()}) == 1
-    assert set(art.plain) <= {" ", "\n"} | {chr(code) for code in range(0x2801, 0x2900)}
-    colors = {span.style.color.name.upper() for span in art.spans}
-    assert colors == {theme.INK, theme.PURPLE, theme.PURPLE_DEEP, theme.ORANGE}
+@pytest.mark.parametrize("size", [(62, 7), (72, 8), (92, 13), (150, 13)])
+def test_opening_picture_fills_its_space_and_is_repeatable(size):
+    width, rows = size
+    picture = hero(width, rows)
+    assert [len(line) for line in picture.plain.split("\n")] == [width] * rows
+    hero.cache_clear()
+    assert hero(width, rows) == picture
+
+
+def test_aws_is_orange_sherlock_is_purple_and_they_share_the_s():
+    picture = hero(92, 13)
+    orange, purple = (tuple(Color.parse(value).triplet) for value in (theme.ORANGE, theme.PURPLE))
+    letters = [span for span in picture.spans if picture.plain[span.start] == "█"]
+    columns = {orange: set(), purple: set()}
+    for span in letters:
+        columns[tuple(span.style.color.triplet)].add(span.start % 93)
+    assert max(columns[orange]) < min(columns[purple])
+    mixed = [
+        span
+        for span in picture.spans
+        if span.style.bgcolor and tuple(span.style.bgcolor.triplet) == orange
+    ]
+    assert mixed and all(tuple(span.style.color.triplet) == purple for span in mixed)
+    assert all(max(columns[orange]) < span.start % 93 < min(columns[purple]) for span in mixed)
+
+
+@pytest.mark.parametrize("size", [(0, 13), (20, 13), (59, 13), (92, 6)])
+def test_tiny_space_gets_the_plain_name(size):
+    assert hero(*size).plain == "AWSHERLOCK"
+
+
+@pytest.mark.parametrize("size", [(80, 24), (100, 34), (140, 45)])
+def test_first_page_fits_without_scrolling(size):
+    async def check(screen):
+        assert screen.app.query_one("#log").max_scroll_y == 0
+        assert "It only reads." in screen.page()
+
+    globals()["screen"](size)(check)()
 
 
 def test_only_a_person_at_a_terminal_gets_the_screen(monkeypatch):

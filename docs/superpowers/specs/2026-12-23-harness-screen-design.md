@@ -27,7 +27,8 @@ uppercase section labels, flat fills, and one accent.
 | --- | --- | --- |
 | Paper | `#ECEDE7` | Whole background |
 | Ink | `#1E142E` | Text, header rule |
-| Purple | `#7B0AD1` | The one accent: wordmark, prompt, menu, cap |
+| Purple | `#7B0AD1` | SHERLOCK, prompt, menu: everything a person can use |
+| Orange | `#E0661B` | AWS, in the wordmark only |
 | Alert | `#A21746` | High severity and problems only |
 | Light | `#F1EAFB` | Text on purple |
 
@@ -38,16 +39,18 @@ purple.
 Never pure black or white, no gradients, no shadows. Muted text and hairlines are ink mixed
 into paper. Severity is always written as a word, so color is never the only signal.
 
-The mascot is the cat redrawn as clean braille line art, the style of the original banner:
-half-closed eyes and a sideways mesh cap with a lambda. Cat and cap are one drawing. The cap
-covers the left ear and its flat brim carries an orange sticker.
+The opening picture is the name itself. An orange cloud of dots carries AWS from the left, a
+purple one carries SHERLOCK from the right, and they collide in the S that both words share.
+It follows the maintainer's Cervus banner, with ink on paper instead of light on black. The
+same terminal size always gives the same picture. Several cat mascots were tried and dropped
+at the maintainer's request; the original banner cat stays in the other commands.
 
 ## Screen
 
 ```text
  awsherlock                                                    READ-ONLY  0.8.0
  ------------------------------------------------------------------------------
- (mascot)        Profile, region, model, account
+ (AWSHERLOCK in two colliding clouds; profile, region, model)
 
  conversation: commands, scan results, findings, answers
 
@@ -83,7 +86,7 @@ Typing `/` lists matching commands; arrow keys and Tab choose.
 
 ## Code
 
-`src/awsherlock/screen/`: `theme.py` (colors, layout), `mascot.py`, `views.py` (data to
+`src/awsherlock/screen/`: `theme.py` (colors, layout), `hero.py` (opening picture), `views.py` (data to
 text, no Textual import), `app.py` (input, commands, background work). It reuses
 `agent/session.py`. Textual becomes a normal dependency because the screen is the default
 entrance; it is imported only when the screen opens.

@@ -11,6 +11,7 @@ import boto3
 from botocore.exceptions import BotoCoreError
 from rich.console import RenderableType
 from rich.rule import Rule
+from rich.table import Table
 from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
@@ -35,7 +36,7 @@ from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import theme, views
-from awsherlock.screen.mascot import mascot
+from awsherlock.screen.hero import hero
 from awsherlock.snapshot import SnapshotError
 
 _FAILURES = (AgentError, SessionError, SnapshotError, BotoCoreError, OSError)
@@ -53,6 +54,14 @@ class Prompt(Input):
         Binding("escape", "app.dismiss_menu", show=False),
         Binding("ctrl+c", "app.interrupt", show=False),
     ]
+
+
+class Hero(Static):
+    """Redraw the opening picture for the space it has."""
+
+    def on_resize(self) -> None:
+        rows = max(7, min(13, self.app.size.height - 16))  # Keep the first page unscrolled.
+        self.update(hero(self.size.width, rows))
 
 
 class HarnessApp(App[None]):
@@ -101,7 +110,9 @@ class HarnessApp(App[None]):
     # Layout
 
     def compose(self) -> ComposeResult:
-        wordmark = Text.assemble(("aws", f"bold {theme.INK}"), ("herlock", f"bold {theme.PURPLE}"))
+        wordmark = Text.assemble(
+            ("aws", f"bold {theme.ORANGE}"), ("herlock", f"bold {theme.PURPLE}")
+        )
         with Vertical(id="page"):
             with Horizontal(id="head"):
                 yield Static(wordmark, id="wordmark")
@@ -141,16 +152,18 @@ class HarnessApp(App[None]):
     def welcome(self) -> None:
         intro = Static(id="intro")
         intro.update(self.introduction())
-        self.query_one("#log").mount(Horizontal(Static(mascot(), id="mascot"), intro, id="welcome"))
+        self.query_one("#log").mount(Vertical(Hero(id="hero"), intro, id="welcome"))
 
     def introduction(self) -> RenderableType:
-        from rich.console import Group
-
-        return Group(
-            Text(""),
-            Text("Find AWS misconfigurations", style=f"bold {theme.INK}"),
-            Text("before they become incidents.", style=f"bold {theme.INK}"),
-            Text(""),
+        page = Table.grid(expand=True, padding=(0, 4, 0, 1))
+        page.add_column(no_wrap=True)
+        page.add_column(ratio=1)
+        pitch = Text("Find AWS misconfigurations\nbefore they become incidents.\n\n")
+        pitch.stylize(f"bold {theme.INK}")
+        pitch.append("/scan", f"bold {theme.PURPLE}")
+        pitch.append(" to begin. It only reads.", theme.MUTED)
+        page.add_row(
+            pitch,
             views.facts(
                 [
                     ("Profile", self.profile or "default"),
@@ -158,12 +171,8 @@ class HarnessApp(App[None]):
                     ("Model", self.model_name()),
                 ]
             ),
-            Text(""),
-            Text.assemble(
-                ("/scan", f"bold {theme.PURPLE}"),
-                (" to begin. Scans never change AWS.", theme.MUTED),
-            ),
         )
+        return page
 
     def model_name(self) -> str:
         if self.provider is None:
