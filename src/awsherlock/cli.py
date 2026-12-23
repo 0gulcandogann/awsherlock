@@ -3,11 +3,8 @@
 from typing import Annotated
 from pathlib import Path
 from contextlib import nullcontext
-import importlib.util
 import json
 import os
-import shutil
-import subprocess
 import sys
 import math
 import shlex
@@ -17,7 +14,7 @@ from botocore.config import Config
 
 import typer
 
-from awsherlock import __version__
+from awsherlock import __version__, updates
 from awsherlock.activity import scan_activity
 from awsherlock.help import RootHelpGroup
 from awsherlock.aws.session import (
@@ -433,9 +430,6 @@ def investigate_command(
         raise typer.Exit(code=1)
 
 
-REPOSITORY_URL = "git+https://github.com/0gulcandogann/awsherlock.git@main"
-
-
 def show_session_error(error: SessionError, profile: str | None) -> None:
     message(f"Error: {terminal_text(str(error))}", style=RED, err=True)
     command = None
@@ -589,73 +583,17 @@ def show_version(value: bool) -> None:
         raise typer.Exit()
 
 
-def update_installation() -> None:
-    """Upgrade the current isolated installation from the public main branch."""
-    message("Updating AWSherlock from GitHub...")
-    commands: list[list[str]] = []
-    if importlib.util.find_spec("pip") is not None:
-        commands.append(
-            [
-                sys.executable,
-                "-m",
-                "pip",
-                "install",
-                "--upgrade",
-                "--force-reinstall",
-                REPOSITORY_URL,
-            ]
-        )
-    pipx = shutil.which("pipx")
-    if pipx:
-        commands.append(
-            [
-                pipx,
-                "runpip",
-                "awsherlock",
-                "install",
-                "--upgrade",
-                "--force-reinstall",
-                "--no-deps",
-                "--no-cache-dir",
-                REPOSITORY_URL,
-            ]
-        )
-    launcher = shutil.which("py") or shutil.which("python3") or shutil.which("python")
-    if launcher:
-        commands.append(
-            [
-                launcher,
-                "-m",
-                "pipx",
-                "runpip",
-                "awsherlock",
-                "install",
-                "--upgrade",
-                "--force-reinstall",
-                "--no-deps",
-                "--no-cache-dir",
-                REPOSITORY_URL,
-            ]
-        )
-    if not commands:
-        message("Update failed: pipx or a Python launcher was not found.", style=RED, err=True)
-        raise typer.Exit(code=1)
-    last_error: Exception | None = None
-    for command in commands:
-        try:
-            subprocess.run(command, check=True)
-        except KeyboardInterrupt:
-            message("Update cancelled.", style=YELLOW, err=True)
-            raise typer.Exit(code=130) from None
-        except (OSError, subprocess.CalledProcessError) as error:
-            last_error = error
-            continue
-        message(
-            "AWSherlock updated successfully. Run `awsherlock --version` to verify.", style=GREEN
-        )
-        return
-    message(f"Update failed: {terminal_text(str(last_error))}", style=RED, err=True)
-    raise typer.Exit(code=1)
+def update_installation(*, main: bool = False) -> None:
+    """Install the newest release, or GitHub main for people who try unreleased changes."""
+    message("Updating AWSherlock from GitHub main..." if main else "Updating AWSherlock...")
+    try:
+        message(updates.update(main=main), style=GREEN)
+    except KeyboardInterrupt:
+        message("Update cancelled.", style=YELLOW, err=True)
+        raise typer.Exit(code=130) from None
+    except updates.UpdateError as error:
+        message(f"Update failed: {terminal_text(str(error))}", style=RED, err=True)
+        raise typer.Exit(code=1) from None
 
 
 @app.callback()
@@ -683,8 +621,12 @@ def main(
         bool,
         typer.Option(
             "--update",
-            help="Update this installation from the latest GitHub main branch.",
+            help="Install the newest release. The screen tells you when there is one.",
         ),
+    ] = False,
+    update_main: Annotated[
+        bool,
+        typer.Option("--update-main", help="Install unreleased changes from GitHub main."),
     ] = False,
     doctor: Annotated[
         bool,
@@ -709,10 +651,13 @@ def main(
     ] = None,
 ) -> None:
     """Provide top-level CLI options."""
-    actions = sum((update, doctor, list_checks, list_services, describe_check_id is not None))
+    actions = sum(
+        (update, update_main, doctor, list_checks, list_services, describe_check_id is not None)
+    )
     if actions > 1:
         raise typer.BadParameter(
-            "Choose only one of --update, --doctor, --list-checks, --list-services or --describe-check."
+            "Choose only one of --update, --update-main, --doctor, --list-checks, --list-services "
+            "or --describe-check."
         )
     if actions and ctx.invoked_subcommand is not None:
         raise typer.BadParameter("Top-level actions cannot be combined with a command.")
@@ -745,14 +690,15 @@ def main(
             availability = "Default" if spec.default_enabled else "Opt-in"
             message(f"{spec.identifier:<14} {count} checks  {availability}", style=GREEN)
         raise typer.Exit()
-    if update:
-        update_installation()
+    if update or update_main:
+        update_installation(main=update_main)
         raise typer.Exit()
     if ctx.invoked_subcommand is None:
         if opens_screen():
-            from awsherlock.screen.app import run_screen
+            from awsherlock.screen.app import UPDATE, run_screen
 
-            run_screen()
+            if run_screen() == UPDATE:
+                update_installation()
             raise typer.Exit()
         message(terminal_banner(), style=ORANGE)
         typer.echo(ctx.get_help())

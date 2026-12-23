@@ -28,7 +28,7 @@ from awsherlock.aws.session import SessionError
 from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.screen import night, theme, views
-from awsherlock.screen.app import Activity, HarnessApp, Prompt
+from awsherlock.screen.app import UPDATE, Activity, HarnessApp, Prompt
 from awsherlock.screen.backdrop import CLEAR, HOME, QUIET, WORKING, Backdrop
 from awsherlock.screen.hero import LARGE, SMALL, Field, pens
 from awsherlock.snapshot import Snapshot, read_snapshot
@@ -639,6 +639,49 @@ def cells(app):
             line += [(letter, back) for letter in text]
         lines.append(line)
     return lines
+
+
+@screen()
+async def test_new_version_is_announced_in_the_corner(screen, monkeypatch):
+    app = screen.app
+    corner = app.query_one("#edition")
+    assert "available" not in str(corner.content)
+    monkeypatch.setattr(app, "call_from_thread", lambda call, *args: call(*args))
+    monkeypatch.setattr("awsherlock.updates.available", lambda: None)
+    app.look_for_update()
+    assert "available" not in str(corner.content)
+    monkeypatch.setattr("awsherlock.updates.available", lambda: "99.1.0")
+    app.look_for_update()
+    assert "99.1.0 is available  /update" in str(corner.content)
+
+
+@pytest.mark.parametrize(
+    "latest,left,said",
+    [
+        ("99.1.0", True, ""),
+        ("0.0.1", False, "is the newest version"),
+        (None, False, "PyPI did not answer"),
+    ],
+)
+def test_update_leaves_only_for_a_newer_version(monkeypatch, latest, left, said):
+    monkeypatch.setattr("awsherlock.updates.is_working_copy", lambda: False)
+    monkeypatch.setattr("awsherlock.updates.fetch_latest", lambda: latest)
+
+    async def check(screen):
+        await screen.enter("/update")
+        await screen.app.workers.wait_for_complete()
+        await screen.pilot.pause()
+        assert (screen.app.return_value == UPDATE) is left
+        assert left or said in screen.page()
+
+    globals()["screen"]()(check)()
+
+
+@screen()
+async def test_working_copy_is_never_replaced(screen, monkeypatch):
+    monkeypatch.setattr("awsherlock.updates.is_working_copy", lambda: True)
+    await screen.enter("/update")
+    assert "git pull" in screen.page() and screen.app.return_value is None
 
 
 async def settled(app):

@@ -22,6 +22,10 @@ do not receive separate fixes.
 - **Secrets:** secret values are not collected. AWS returns plaintext build variables in
   CodeBuild answers; AWSherlock keeps only their names.
 - **Your files:** workflow files are parsed, never executed.
+- **Updates:** the screen asks PyPI for the newest version number at most once a day. The request
+  carries no version, account or computer details. Nothing is installed until you type `/update`
+  or run `awsherlock --update`. Scripts and CI never ask; `AWSHERLOCK_NO_UPDATE_CHECK=1` turns it
+  off everywhere.
 - **Models:** nothing is sent until you choose a model. A question then sends account IDs, ARNs,
   resource names and finding evidence to it. AWSherlock starts the program you are signed in to
   and never reads that sign-in.

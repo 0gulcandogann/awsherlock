@@ -63,7 +63,7 @@ The publisher can skip already uploaded filenames on a retry. Subsequent verific
 
 Users install released packages with `pipx install awsherlock` or `python -m pip install awsherlock` inside a virtual environment. Update the index installation with `pipx upgrade awsherlock` or `python -m pip install --upgrade awsherlock`.
 
-**`awsherlock --update` intentionally installs GitHub `main`** so users can test unreleased fixes and features, including changes without a version bump. It requires Git and internet access. This task preserves the existing updater behavior.
+`/update` and `awsherlock --update` install the newest PyPI release the way the program was installed, and the screen announces it within a day. `awsherlock --update-main` installs GitHub `main` for people who test unreleased changes; it requires Git. Up to v0.12.1, `--update` installed `main`.
 
 Published archives embed the README as it stood at tag time. Updating this page after publication does not change tagged archives. Curated release notes are maintained in [`docs/releases/`](releases/); the v0.12.1 preparation notes are [`v0.12.1.md`](releases/v0.12.1.md). Publication still requires explicit owner authorization.
 

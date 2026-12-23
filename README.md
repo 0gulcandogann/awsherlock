@@ -17,7 +17,8 @@ awsherlock
 ```
 
 The second line opens the harness. Everything is included: the screen, the scanner, the agent
-and the MCP server. It needs Python 3.11 or newer. Already installed? `pipx upgrade awsherlock`.
+and the MCP server. It needs Python 3.11 or newer. Already installed? `pipx upgrade awsherlock`;
+from v0.13 on the screen tells you when there is a new version, and `/update` installs it.
 
 No AWS account at hand? Clone this repository and type these in the screen, or
 [scan a local emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md):
@@ -105,6 +106,8 @@ Kiro, Codex and other MCP clients can also use the tools from their own window w
   answers, so it cannot do that there.
 - **Nothing leaves without your choice.** Only when you ask a question do account IDs, ARNs,
   resource names and evidence go to the model you picked. Secret values are never collected.
+- **It updates only when you say so.** Once a day the screen asks PyPI for the newest version
+  number and sends nothing about you. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns that off.
 - **It does not overclaim.** Findings are configuration signals, not proof of an attack.
 
 Found a vulnerability in AWSherlock itself? See the

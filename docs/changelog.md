@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The screen tells you when there is a new version. It asks PyPI at most once a day, sends nothing
+  about you, and never asks in scripts or CI. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns it off.
+- New `/update` command: it installs the newest version and closes the screen.
+- `awsherlock --update` now installs the newest release with all of its dependencies. Before, it
+  installed unreleased code from GitHub main; that is now `awsherlock --update-main`.
+
 ## v0.12.1 — 2026-12-23
 
 - The particles start moving as soon as the screen opens. They stood still for about two seconds.
