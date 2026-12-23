@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.10.1 — 2026-12-23
 
 Found by running the harness against a local AWS emulator:
 
