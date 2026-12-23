@@ -9,6 +9,7 @@ import subprocess
 import re
 import sys
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -730,6 +731,22 @@ async def test_particles_are_lively_while_working_slow_while_reading_and_pause_i
     await screen.pilot.pause()
     assert app.busy is None and backdrop.mood is QUIET
     assert HOME[1] > QUIET[1] and WORKING[1] > HOME[1]
+
+
+@screen()
+async def test_one_heavy_frame_does_not_stop_the_motion(screen):
+    app = screen.app
+    draw = app.backdrop.draw
+
+    def heavy():
+        time.sleep(0.3)
+        draw()
+
+    app.backdrop.draw = heavy
+    app._rest = 0
+    app.drift()
+    app.backdrop.draw = draw
+    assert 0 < app._rest <= 0.15
 
 
 def replay(codes, width, rows):
