@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.11.0 — 2026-12-23
 
 - The screen uses the whole terminal. From about 135 columns on, the opening picture reaches
   both edges, lists show one item per line and details sit side by side. Smaller terminals keep
