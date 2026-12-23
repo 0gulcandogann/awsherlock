@@ -1,0 +1,155 @@
+"""Scans held in memory for one agent session, with its fixed scope and limits."""
+
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+
+from awsherlock.aws.context import ScanContext
+from awsherlock.coverage_intelligence import coverage_issue_rows
+from awsherlock.evaluation import Report, evaluate_snapshot
+from awsherlock.scanner import SERVICES
+from awsherlock.snapshot import Snapshot, SnapshotError, capture_snapshot
+
+_WORKERS = 4
+
+
+class AgentError(Exception):
+    """An expected failure whose message is safe for the model and the user."""
+
+
+@dataclass(frozen=True)
+class Scan:
+    scan_id: str
+    snapshot: Snapshot
+    report: Report
+
+
+class AgentSession:
+    """Own every scan and decide what the model is allowed to scan."""
+
+    def __init__(
+        self,
+        *,
+        context: ScanContext | None = None,
+        regions: Sequence[str] = (),
+        snapshot: Snapshot | None = None,
+        max_scans: int = 3,
+        progress: Callable[[str, int, int], None] | None = None,
+    ) -> None:
+        self.context = context
+        self.regions = tuple(regions)
+        self.max_scans = max_scans
+        self.progress = progress
+        self.scans: dict[str, Scan] = {}
+        self.explained: set[str] = set()
+        self._by_scope: dict[tuple[str, tuple[str, ...]], Scan] = {}
+        self._used: dict[str, Scan] = {}
+        self._scan_calls = 0
+        if snapshot is not None:
+            self._add(snapshot)
+
+    @property
+    def can_scan(self) -> bool:
+        return self.context is not None
+
+    def begin_question(self) -> None:
+        self._scan_calls = 0
+        self._used = {}
+
+    def _add(self, snapshot: Snapshot) -> Scan:
+        scan = Scan(f"scan-{len(self.scans) + 1}", snapshot, evaluate_snapshot(snapshot))
+        self.scans[scan.scan_id] = scan
+        return scan
+
+    def run_scan(self, services: list[str], regions: list[str] | None = None) -> list[Scan]:
+        """Scan each region as one scope, so workload and IAM role facts stay joined."""
+        if self.context is None:
+            raise AgentError("This session answers from a saved snapshot and cannot scan AWS.")
+        selected = tuple(service for service in SERVICES if service in services)
+        unknown = sorted(set(services) - set(SERVICES))
+        if unknown:
+            raise AgentError(f"Unsupported service: {', '.join(unknown)}.")
+        if not selected:
+            raise AgentError("Choose at least one service.")
+        targets = list(dict.fromkeys(regions)) if regions else list(self.regions)
+        outside = [region for region in targets if region not in self.regions]
+        if outside:
+            raise AgentError(
+                f"Region not allowed in this session: {', '.join(outside)}. "
+                f"Allowed: {', '.join(self.regions)}."
+            )
+        missing = [region for region in targets if (region, selected) not in self._by_scope]
+        if missing:
+            if self._scan_calls >= self.max_scans:
+                raise AgentError(
+                    f"The scan limit of {self.max_scans} per question is reached. "
+                    "Answer from the scans you have and say what is missing."
+                )
+            self._scan_calls += 1
+        for region in missing:
+            try:
+                snapshot = capture_snapshot(
+                    replace(
+                        self.context,
+                        region=region,
+                        trail_status_cache={},
+                        trail_selector_cache={},
+                    ),
+                    list(selected),
+                    self.progress,
+                    max_workers=min(_WORKERS, len(selected)),
+                )
+            except SnapshotError as error:
+                raise AgentError(f"The scan failed: {error}") from None
+            self._by_scope[region, selected] = self._add(snapshot)
+        return [self.get(self._by_scope[region, selected].scan_id) for region in targets]
+
+    def get(self, scan_id: str) -> Scan:
+        """Return a scan and remember that the current question relied on it."""
+        scan = self.scans.get(scan_id)
+        if scan is None:
+            known = ", ".join(self.scans) or "none yet"
+            raise AgentError(f"Unknown scan ID. Available scans: {known}.")
+        self._used[scan_id] = scan
+        return scan
+
+    def gaps(self) -> list[str]:
+        """Describe incomplete coverage in the scans this question used."""
+        counts: Counter[tuple[str, str, str]] = Counter()
+        for scan in self._used.values():
+            region = scan.snapshot.metadata.region or "no region"
+            for row in coverage_rows(scan):
+                for issue in row["issues"]:
+                    counts[row["service"], region, issue["explanation"]] += 1
+                if row["status"] != "COMPLETE" and not row["issues"]:
+                    counts[row["service"], region, f"Coverage is {row['status']}."] += 1
+        return [
+            f"{service} ({region}): {explanation}" + (f" ({count} times)" if count > 1 else "")
+            for (service, region, explanation), count in sorted(counts.items())
+        ]
+
+
+def coverage_rows(scan: Scan) -> list[dict]:
+    """Coverage with sanitized reasons; raw AWS messages stay out."""
+    return [
+        {
+            "service": entry["service"],
+            "status": entry["status"],
+            "resources": entry["resources"],
+            "issues": [
+                {
+                    "reason": issue["reason_code"],
+                    "explanation": issue["explanation"],
+                    "operation": issue["operation"],
+                    "resource_id": issue["resource_id"],
+                }
+                for issue in coverage_issue_rows(
+                    entry["account_id"],
+                    scan.snapshot.metadata.region,
+                    entry["service"],
+                    entry["issues"],
+                )
+            ],
+        }
+        for entry in scan.report.coverage
+    ]
