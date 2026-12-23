@@ -155,6 +155,10 @@ RELATIONSHIP_OPERATIONS = {
     ("iam", "identity_bindings", "agentcore"): frozenset(
         {"GetRole", "ListAgentRuntimes", "GetAgentRuntime"}
     ),
+    ("lambda", "service_role", "lambda"): frozenset({"ListFunctions"}),
+    ("ec2", "service_role", "ec2"): frozenset({"GetInstanceProfile"}),
+    ("codebuild", "service_role", "codebuild"): frozenset({"BatchGetProjects"}),
+    ("codepipeline", "service_role", "codepipeline"): frozenset({"GetPipeline"}),
     ("bedrock", "execution_role_arn", "bedrock"): frozenset({"GetAgent"}),
     ("agentcore", "execution_role_arn", "agentcore"): frozenset({"GetAgentRuntime"}),
     ("agentcore", "live_version", "agentcore"): frozenset({"GetAgentRuntimeEndpoint"}),

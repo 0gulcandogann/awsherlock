@@ -12,6 +12,7 @@ from awsherlock.collectors.common import (
     items,
     text_field,
 )
+from awsherlock.collectors.pipeline_roles import runs_as
 from awsherlock.models import Resource
 from awsherlock.runtime_catalog import runtime_fact
 
@@ -104,6 +105,10 @@ def collect_lambda(context: ScanContext, *, today: date | None = None) -> Collec
                     collect_fact(
                         result, resource, "role_policies", "ListAttachedRolePolicies", role_policies
                     )
+                    role = function.get("Role")
+                    edge = runs_as(resource, role, "ListFunctions") if role else None
+                    if edge is not None:
+                        result.relationship_observations.append(edge)
                 except AWS_ERRORS as error:
                     result.issues.append(
                         CollectionIssue(name, "LambdaMetadata", error_message(error))

@@ -1,4 +1,4 @@
-"""Shared role reads for CodeBuild and CodePipeline."""
+"""Shared role reads: which exact IAM role a workload, project or pipeline runs as."""
 
 import re
 
@@ -13,6 +13,9 @@ from awsherlock.models import (
 )
 
 _ROLE = re.compile(r"arn:aws[a-z-]*:iam::(?P<account>[0-9]{12}):role/(?:[^\s]+/)?(?P<name>[^/\s]+)")
+_PROFILE = re.compile(
+    r"arn:aws[a-z-]*:iam::(?P<account>[0-9]{12}):instance-profile/(?:[^\s]+/)?(?P<name>[^/\s]+)"
+)
 
 
 class RolePolicies:
@@ -36,6 +39,35 @@ class RolePolicies:
         return list(self._known[role_arn])
 
 
+class InstanceProfiles:
+    """The roles in an instance profile, read once per collection."""
+
+    def __init__(self, context: ScanContext) -> None:
+        self._context = context
+        self._known: dict[str, list[str]] = {}
+
+    def read(self, instance: dict) -> list[str]:
+        attached = instance.get("IamInstanceProfile")
+        if attached is None:
+            return []
+        arn = text_field(attached.get("Arn") if isinstance(attached, dict) else None)
+        match = _PROFILE.fullmatch(arn)
+        if match is None or match["account"] != self._context.account_id:
+            raise InvalidResponse()
+        if arn not in self._known:
+            response = self._context.client("iam").get_instance_profile(
+                InstanceProfileName=match["name"]
+            )
+            profile = response.get("InstanceProfile") if isinstance(response, dict) else None
+            if not isinstance(profile, dict) or profile.get("Arn") != arn:
+                raise InvalidResponse()
+            self._known[arn] = [
+                text_field(role.get("Arn") if isinstance(role, dict) else None)
+                for role in items(profile, "Roles")
+            ]
+        return list(self._known[arn])
+
+
 def reference(resource: Resource) -> ResourceRef:
     return ResourceRef(
         service=resource.service,
@@ -48,8 +80,8 @@ def reference(resource: Resource) -> ResourceRef:
 
 
 def runs_as(resource: Resource, role_arn: str, operation: str) -> Relationship | None:
-    """Link a project or pipeline to its exact role in the same account."""
-    match = _ROLE.fullmatch(role_arn)
+    """Link a resource to its exact role in the same account."""
+    match = _ROLE.fullmatch(role_arn) if isinstance(role_arn, str) else None
     if match is None or match["account"] != resource.account_id:
         return None
     return Relationship(

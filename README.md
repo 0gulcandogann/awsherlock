@@ -81,6 +81,8 @@ Clone the repository, run `awsherlock` in it and type:
 /cicd examples/insecure-pipeline
 ```
 
+To try real scans without an account, [use a local emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md).
+
 ## Ask with the plan you already have
 
 Scanning needs no AI. Questions do, and no model is called until you choose one.
@@ -129,8 +131,8 @@ Piped output never opens the screen.
 ## How far it is tested
 
 The test suite runs on Linux, Windows and macOS with fake AWS answers and demo data. The agent
-answered one real question through Codex. The harness has not yet been run against a live AWS
-account, and Kiro support was written from its documentation. Please
+answered one real question through Codex, and scans ran against a local AWS emulator. The harness
+has not yet been run against a live AWS account, and Kiro support was written from its documentation. Please
 [report](https://github.com/0gulcandogann/awsherlock/issues) anything that looks wrong.
 
 ## More

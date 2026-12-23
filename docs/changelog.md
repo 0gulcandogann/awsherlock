@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Found by running the harness against a local AWS emulator:
+
+- An ordinary scan now connects EC2 instances and Lambda functions to their exact IAM role.
+  Before, this needed `--identity-governance`, so the screen, the agent and a plain scan never
+  showed the Lead for a public instance with a broad role. The EC2 scan now also reads
+  `iam:GetInstanceProfile`; without that permission the gap is reported.
+- AWSH-IAM-003 no longer reports a wildcard that AWS requires below one named resource, such as
+  `arn:aws:s3:::my-bucket/*` or the streams of one log group. Such roles no longer count as
+  broad in Leads either.
+- `/leads` explains an empty list correctly when the related services were scanned.
+- `scripts/seed_emulator.py` fills a local emulator with safe and unsafe resources. See
+  [testing against an emulator](emulator.md).
+
 ## v0.10.0 — 2026-12-23
 
 **The harness release.** It contains everything prepared as v0.6.0, which was not published

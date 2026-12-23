@@ -13,6 +13,7 @@ from awsherlock.collectors.common import (
     items,
     text_field,
 )
+from awsherlock.collectors.pipeline_roles import InstanceProfiles, runs_as
 from awsherlock.models import Resource
 
 
@@ -96,6 +97,7 @@ def collect_ec2(context: ScanContext) -> CollectionResult:
     except AWS_ERRORS as error:
         result.issues.append(CollectionIssue(None, "EC2Client", error_message(error)))
         return result
+    profiles = InstanceProfiles(context)
     for method, key, kind, id_key, normalize in (
         ("describe_security_groups", "SecurityGroups", "security-group", "GroupId", ingress_facts),
         ("describe_instances", "Reservations", "instance", "InstanceId", instance_facts),
@@ -149,6 +151,19 @@ def collect_ec2(context: ScanContext) -> CollectionResult:
                                 "describe_instances.addresses",
                                 lambda: instance_addresses_fact(entry),
                             )
+                            try:
+                                edges = [
+                                    runs_as(resource, role, "GetInstanceProfile")
+                                    for role in profiles.read(entry)
+                                ]
+                            except AWS_ERRORS as error:
+                                result.issues.append(
+                                    CollectionIssue(
+                                        resource_id, "GetInstanceProfile", error_message(error)
+                                    )
+                                )
+                            else:
+                                result.relationship_observations += filter(None, edges)
                         else:
                             fact = "ingress" if kind == "security-group" else "encrypted"
                             collect_fact(
