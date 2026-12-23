@@ -8,6 +8,7 @@ import pytest
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.agent.tools import PAGE_SIZE, build_tools
 from awsherlock.aws.context import ScanContext
+from awsherlock.aws.session import SessionError
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.models import Resource
 from awsherlock.snapshot import Snapshot, read_snapshot
@@ -37,7 +38,7 @@ def live(monkeypatch):
 
     monkeypatch.setattr("awsherlock.agent.session.capture_snapshot", capture)
     context = ScanContext("000000000000", "arn", "aws", None, "eu-central-1", session=None)
-    session = AgentSession(context=context, regions=["eu-central-1", "eu-west-1"])
+    session = AgentSession(connect=lambda: context, regions=["eu-central-1", "eu-west-1"])
     session.captured = captured
     return session
 
@@ -99,6 +100,32 @@ def test_identical_scan_is_reused_and_limit_resets_per_question(live):
     live.begin_question()
     call(live, "run_scan", services=["ec2"], regions=["eu-west-1"])
     assert len(live.captured) == 4
+
+
+def test_refresh_scans_again_after_a_change(live):
+    for refresh in (False, True, False):
+        result = call(live, "run_scan", services=["lambda"], regions=["eu-west-1"], refresh=refresh)
+    assert len(live.captured) == 2 and result["scans"][0]["scan_id"] == "scan-2"
+    assert result["scans"][0]["collected_at"].startswith("2026-10-07")
+
+
+def test_sign_in_happens_at_the_first_scan_and_can_be_retried(live):
+    context = live._connect()
+    outcomes = [SessionError("AWS SSO session expired."), context]
+
+    def connect():
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    session = AgentSession(connect=connect, regions=["eu-west-1"], max_scans=None)
+    assert len(outcomes) == 2
+    with pytest.raises(AgentError, match="SSO session expired"):
+        call(session, "run_scan", services=["lambda"])
+    for service in ("lambda", "iam", "s3", "ec2", "kms"):
+        call(session, "run_scan", services=[service])
+    assert len(session.scans) == 5 and outcomes == []
 
 
 def test_findings_are_filtered_and_paged(demo):

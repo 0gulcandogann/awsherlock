@@ -12,6 +12,7 @@ import typer
 
 from awsherlock.agent.citations import check_citations
 from awsherlock.agent.session import AgentError, AgentSession
+from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError, create_scan_context, verify_account_id
 from awsherlock.branding import terminal_banner, terminal_text
 from awsherlock.snapshot import SnapshotError, read_snapshot
@@ -99,25 +100,31 @@ def _converse(agent, session: AgentSession) -> int:
             _answer(agent, session, question)
 
 
-def _open_session(
+def open_session(
     *,
     profile: str | None,
     regions: Sequence[str] | None,
     snapshot_path: Path | None,
     expect_account: str | None,
+    max_scans: int | None = 3,
 ) -> AgentSession:
+    """Choose the allowed scope without contacting AWS; sign-in waits for the first scan."""
     if snapshot_path is not None:
         snapshot = read_snapshot(snapshot_path)
         if expect_account is not None:
             verify_account_id(snapshot.metadata.account_id, expect_account)
         return AgentSession(snapshot=snapshot)
-    context = create_scan_context(
-        profile, region=regions[0] if regions else None, expect_account=expect_account
-    )
-    selected = list(regions or ([context.region] if context.region else []))
+    selected = list(regions or [])
     if not selected:
-        raise AgentError("No region is configured. Choose one with --regions.")
-    return AgentSession(context=context, regions=selected)
+        configured = boto3.Session(profile_name=profile).region_name
+        if not configured:
+            raise AgentError("No region is configured. Choose one with --regions.")
+        selected = [configured]
+
+    def connect() -> ScanContext:
+        return create_scan_context(profile, region=selected[0], expect_account=expect_account)
+
+    return AgentSession(connect=connect, regions=selected, max_scans=max_scans)
 
 
 def _model_region(session: AgentSession, profile: str | None) -> str:
@@ -136,6 +143,7 @@ def run_agent(
     regions: Sequence[str] | None = None,
     snapshot_path: Path | None = None,
     expect_account: str | None = None,
+    provider: str = "bedrock",
     model: str | None = None,
     model_profile: str | None = None,
     model_region: str | None = None,
@@ -149,14 +157,18 @@ def run_agent(
     from awsherlock.agent import loop
 
     try:
-        session = _open_session(
+        session = open_session(
             profile=profile,
             regions=regions,
             snapshot_path=snapshot_path,
             expect_account=expect_account,
         )
         bedrock_profile = model_profile or profile
-        region = model_region or _model_region(session, bedrock_profile)
+        if provider == "anthropic":
+            region, destination = None, "the Anthropic API"
+        else:
+            region = model_region or _model_region(session, bedrock_profile)
+            destination = f"Amazon Bedrock ({region})"
         client = loop.create_client(profile=bedrock_profile, region=region)
         agent = loop.AgentLoop(
             session,
@@ -168,8 +180,8 @@ def run_agent(
         if question is None and Console(stderr=True).is_terminal:
             message(terminal_banner(), style=ORANGE, err=True)
         message(
-            "Findings, account IDs, ARNs and resource names are sent to a model in Amazon "
-            f"Bedrock ({region}). Secret values are never collected.",
+            "Findings, account IDs, ARNs and resource names are sent to a model through "
+            f"{destination}. Secret values are never collected.",
             style=YELLOW,
             err=True,
         )

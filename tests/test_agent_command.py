@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from awsherlock.agent.session import AgentError
+from awsherlock.aws.session import SessionError
 from awsherlock.cli import app
 
 DEMO = str(Path(__file__).resolve().parents[1] / "examples/demo-investigation-snapshot.json")
@@ -114,16 +115,29 @@ def test_live_session_scans_only_the_given_regions(agent, monkeypatch):
 
     def context(profile, **options):
         seen.append((profile, options))
-        return SimpleNamespace(region=options["region"])
+        raise SessionError("AWS SSO session expired.")
 
     monkeypatch.setattr("awsherlock.agent.command.create_scan_context", context)
     agent.replies = [AgentError("done")]
     CliRunner().invoke(
         app, ["agent", "Hi", "--profile", "prod", "--regions", "eu-west-1,us-east-1"]
     )
+    assert seen == []  # Signing in waits for the first scan.
+    with pytest.raises(AgentError, match="SSO session expired"):
+        agent.session.run_scan(["iam"])
     assert seen == [("prod", {"region": "eu-west-1", "expect_account": None})]
     assert agent.session.regions == ("eu-west-1", "us-east-1")
     assert agent.client["region"] == "eu-west-1"
+
+
+def test_anthropic_provider_needs_no_bedrock_region(agent):
+    agent.replies = [("Hi", None)]
+    result = CliRunner().invoke(
+        app, ["agent", "Hi", "--snapshot", DEMO, "--provider", "anthropic", "--profile", "prod"]
+    )
+    assert result.exit_code == 0 and agent.client["region"] is None
+    notice = " ".join(result.stderr.split())
+    assert "through the Anthropic API." in notice and "Bedrock" not in notice
 
 
 def test_model_account_can_differ_from_the_scanned_one(agent):
@@ -140,6 +154,8 @@ def test_model_account_can_differ_from_the_scanned_one(agent):
         ["agent", "Hi", "--regions", "not a region"],
         ["agent", "Hi", "--expect-account", "12"],
         ["agent", "Hi", "--max-turns", "0"],
+        ["agent", "Hi", "--provider", "other"],
+        ["agent", "Hi", "--provider", "anthropic", "--model-region", "eu-west-1"],
     ],
 )
 def test_invalid_input_stops_before_any_session(agent, arguments):

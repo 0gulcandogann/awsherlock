@@ -44,7 +44,7 @@ class RootHelpGroup(TyperGroup):
             ("awsherlock identities facts.json", "Inspect saved IAM identities offline."),
             (
                 'awsherlock agent "What should I fix first?"',
-                "Ask an AI agent; uses Amazon Bedrock.",
+                "Ask an AI agent about your account.",
             ),
             ("awsherlock --describe-check AWSH-CT-001", "Explain a check offline."),
             ("awsherlock --update", "Update from GitHub main; internet required."),

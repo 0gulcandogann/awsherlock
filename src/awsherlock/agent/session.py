@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from awsherlock.aws.context import ScanContext
+from awsherlock.aws.session import SessionError
 from awsherlock.coverage_intelligence import coverage_issue_rows
 from awsherlock.evaluation import Report, evaluate_snapshot
 from awsherlock.scanner import SERVICES
@@ -30,13 +31,14 @@ class AgentSession:
     def __init__(
         self,
         *,
-        context: ScanContext | None = None,
+        connect: Callable[[], ScanContext] | None = None,
         regions: Sequence[str] = (),
         snapshot: Snapshot | None = None,
-        max_scans: int = 3,
+        max_scans: int | None = 3,
         progress: Callable[[str, int, int], None] | None = None,
     ) -> None:
-        self.context = context
+        self._connect = connect  # Called once, at the first scan.
+        self._context: ScanContext | None = None
         self.regions = tuple(regions)
         self.max_scans = max_scans
         self.progress = progress
@@ -50,7 +52,7 @@ class AgentSession:
 
     @property
     def can_scan(self) -> bool:
-        return self.context is not None
+        return self._connect is not None
 
     def begin_question(self) -> None:
         self._scan_calls = 0
@@ -61,9 +63,20 @@ class AgentSession:
         self.scans[scan.scan_id] = scan
         return scan
 
-    def run_scan(self, services: list[str], regions: list[str] | None = None) -> list[Scan]:
+    def _signed_in(self) -> ScanContext:
+        if self._context is None:
+            assert self._connect is not None
+            try:
+                self._context = self._connect()
+            except SessionError as error:
+                raise AgentError(str(error)) from None
+        return self._context
+
+    def run_scan(
+        self, services: list[str], regions: list[str] | None = None, *, refresh: bool = False
+    ) -> list[Scan]:
         """Scan each region as one scope, so workload and IAM role facts stay joined."""
-        if self.context is None:
+        if self._connect is None:
             raise AgentError("This session answers from a saved snapshot and cannot scan AWS.")
         selected = tuple(service for service in SERVICES if service in services)
         unknown = sorted(set(services) - set(SERVICES))
@@ -78,19 +91,22 @@ class AgentSession:
                 f"Region not allowed in this session: {', '.join(outside)}. "
                 f"Allowed: {', '.join(self.regions)}."
             )
-        missing = [region for region in targets if (region, selected) not in self._by_scope]
+        missing = [
+            region for region in targets if refresh or (region, selected) not in self._by_scope
+        ]
         if missing:
-            if self._scan_calls >= self.max_scans:
+            if self.max_scans is not None and self._scan_calls >= self.max_scans:
                 raise AgentError(
                     f"The scan limit of {self.max_scans} per question is reached. "
                     "Answer from the scans you have and say what is missing."
                 )
             self._scan_calls += 1
+            context = self._signed_in()
         for region in missing:
             try:
                 snapshot = capture_snapshot(
                     replace(
-                        self.context,
+                        context,
                         region=region,
                         trail_status_cache={},
                         trail_selector_cache={},

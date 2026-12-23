@@ -1,4 +1,4 @@
-"""Run the model on Amazon Bedrock with the session's read-only tools.
+"""Run Claude on Amazon Bedrock or the Anthropic API with the session's read-only tools.
 
 This is the only module that imports the optional Anthropic SDK.
 """
@@ -13,6 +13,7 @@ from typing import Any
 
 import anthropic
 from anthropic import (
+    Anthropic,
     AnthropicBedrock,
     BetaFallbackState,
     BetaRefusalFallbackMiddleware,
@@ -25,8 +26,10 @@ from awsherlock.agent.prompt import SYSTEM_PROMPT
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.agent.tools import build_tools, scan_summaries
 
-# Opus 5.6 needs 30-day prompt retention on Bedrock and has no EU profile, so it is opt-in.
-_DEFAULT_MODEL = "claude-opus-5-5"
+# On Bedrock, Opus 5.6 needs 30-day prompt retention turned on for the account and has no
+# EU profile, so there it is opt-in.
+_BEDROCK_MODEL = "claude-opus-5-5"
+_ANTHROPIC_MODEL = "claude-opus-5-6"
 _FALLBACK_MODEL = "claude-opus-4-8"
 _JP_REGIONS = {"ap-northeast-1", "ap-northeast-3"}
 _AU_REGIONS = {"ap-southeast-2", "ap-southeast-4"}
@@ -55,12 +58,23 @@ def model_prefix(region: str) -> str:
     return "au" if region in _AU_REGIONS else "global"
 
 
-def default_model(region: str) -> str:
-    return f"{model_prefix(region)}.anthropic.{_DEFAULT_MODEL}"
+def default_model(region: str | None) -> str:
+    """Region is the Bedrock region, or None for the Anthropic API."""
+    if region is None:
+        return _ANTHROPIC_MODEL
+    return f"{model_prefix(region)}.anthropic.{_BEDROCK_MODEL}"
 
 
-def create_client(*, profile: str | None, region: str, **options: Any) -> AnthropicBedrock:
-    """Use the normal AWS credential chain. The model may decline security questions."""
+def create_client(
+    *, profile: str | None, region: str | None, **options: Any
+) -> Anthropic | AnthropicBedrock:
+    """Use the provider's normal credentials. A declined question is retried on Opus 4.8."""
+    if region is None:
+        options["middleware"] = [BetaRefusalFallbackMiddleware([{"model": _FALLBACK_MODEL}])]
+        try:
+            return Anthropic(**options)
+        except anthropic.AnthropicError as error:
+            raise AgentError(_error_text(error, bedrock=False)) from None
     fallback = f"{model_prefix(region)}.anthropic.{_FALLBACK_MODEL}"
     if os.environ.get("AWS_BEARER_TOKEN_BEDROCK"):
         profile = None  # As in the AWS SDKs, a Bedrock API key wins; the client rejects both.
@@ -72,8 +86,10 @@ def create_client(*, profile: str | None, region: str, **options: Any) -> Anthro
     )
 
 
-def _error_text(error: Exception) -> str:
+def _error_text(error: Exception, *, bedrock: bool) -> str:
     """Explain the failure without the response body, which can name accounts and roles."""
+    if not bedrock:
+        return _anthropic_error_text(error)
     if isinstance(error, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
         return (
             "Amazon Bedrock denied the request. Check that your AWS sign-in is current, that it "
@@ -91,6 +107,23 @@ def _error_text(error: Exception) -> str:
     if isinstance(error, anthropic.APIConnectionError):
         return "Could not reach Amazon Bedrock. Check your network and --model-region."
     return "Could not sign in to Amazon Bedrock with your AWS credentials."
+
+
+def _anthropic_error_text(error: Exception) -> str:
+    if isinstance(error, anthropic.NotFoundError):
+        return "The Anthropic API does not offer this model to your account; try --model."
+    if isinstance(error, anthropic.BadRequestError):
+        return (
+            "The Anthropic API rejected the request. Check --model, your credit balance and "
+            "your organization's data retention setting."
+        )
+    if isinstance(error, anthropic.RateLimitError):
+        return "The Anthropic API is limiting requests for this account. Try again later."
+    if isinstance(error, anthropic.APIConnectionError):
+        return "Could not reach the Anthropic API. Check your network."
+    if isinstance(error, anthropic.APIStatusError) and error.status_code not in (401, 403):
+        return f"The Anthropic API returned an error (HTTP {error.status_code}). Try again later."
+    return "Could not sign in to the Anthropic API. Run ant auth login, or set ANTHROPIC_API_KEY."
 
 
 def _reporting_errors(tool: Callable[..., str]) -> Callable[..., str]:
@@ -112,7 +145,7 @@ class AgentLoop:
     def __init__(
         self,
         session: AgentSession,
-        client: AnthropicBedrock,
+        client: Anthropic | AnthropicBedrock,
         *,
         model: str,
         max_turns: int = 15,
@@ -139,8 +172,9 @@ class AgentLoop:
         try:
             with self._fallback:
                 return self._run(question)
-        except (anthropic.APIError, BotoCoreError, RuntimeError) as error:
-            raise AgentError(_error_text(error)) from None
+        except (anthropic.AnthropicError, BotoCoreError, RuntimeError, TypeError) as error:
+            bedrock = isinstance(self.client, AnthropicBedrock)
+            raise AgentError(_error_text(error, bedrock=bedrock)) from None
 
     def _question(self, question: str) -> dict:
         if self._history:

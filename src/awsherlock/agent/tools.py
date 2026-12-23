@@ -36,6 +36,7 @@ def _summary(scan: Scan) -> dict:
         "scan_id": scan.scan_id,
         "account_id": scan.snapshot.metadata.account_id,
         "region": scan.snapshot.metadata.region,
+        "collected_at": scan.snapshot.metadata.started_at.isoformat(),
         "services": sorted(scan.snapshot.services),
         "findings": {level.value: severity[level] for level in Severity},
         "coverage": {row["service"]: row["status"] for row in scan.report.coverage},
@@ -50,7 +51,9 @@ def scan_summaries(session: AgentSession) -> list[dict]:
 def build_tools(session: AgentSession) -> list[Callable[..., str]]:
     """Bind the tools to one session. Docstrings are the model's instructions."""
 
-    def run_scan(services: list[str], regions: list[str] | None = None) -> str:
+    def run_scan(
+        services: list[str], regions: list[str] | None = None, refresh: bool = False
+    ) -> str:
         """Scan AWS configuration, read-only, and return a summary per region.
 
         Request related services together. Leads that connect a workload to its role need
@@ -60,8 +63,11 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
             services: Any of iam, s3, ec2, lambda, secretsmanager, cloudtrail, kms, rds,
                 guardduty, dynamodb, bedrock.
             regions: Allowed regions to scan. Omit to scan every allowed region.
+            refresh: Scan again even if this scope was scanned before. Use it when the
+                configuration may have changed, for example after a fix.
         """
-        return _json({"scans": [_summary(scan) for scan in session.run_scan(services, regions)]})
+        scans = session.run_scan(services, regions, refresh=refresh)
+        return _json({"scans": [_summary(scan) for scan in scans]})
 
     def list_findings(
         scan_id: str,

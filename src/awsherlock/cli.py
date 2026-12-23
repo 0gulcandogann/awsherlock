@@ -1756,9 +1756,13 @@ def agent_command(
         str | None,
         typer.Option("--expect-account", help="Stop unless this is the scanned AWS account."),
     ] = None,
+    provider: Annotated[
+        str,
+        typer.Option("--provider", help="Where the model runs: bedrock (default) or anthropic."),
+    ] = "bedrock",
     model: Annotated[
         str | None,
-        typer.Option("--model", help="Bedrock model or inference profile ID."),
+        typer.Option("--model", help="Model ID, or Bedrock inference profile ID."),
     ] = None,
     model_profile: Annotated[
         str | None,
@@ -1781,11 +1785,15 @@ def agent_command(
         ),
     ] = None,
 ) -> None:
-    """Ask an AI agent about your scans; read-only, uses Amazon Bedrock and is billed by AWS."""
+    """Ask an AI agent about your scans. Read-only; the model provider bills each question."""
     if question is not None and not question.strip():
         raise typer.BadParameter("The question is empty.", param_hint="QUESTION")
     if snapshot_path is not None and regions is not None:
         raise typer.BadParameter("--snapshot cannot be combined with --regions.")
+    if provider not in {"bedrock", "anthropic"}:
+        raise typer.BadParameter("Use bedrock or anthropic.", param_hint="--provider")
+    if provider == "anthropic" and (model_profile is not None or model_region is not None):
+        raise typer.BadParameter("--model-profile and --model-region apply to Bedrock only.")
     try:
         selected_regions = parse_regions(regions) if regions is not None else None
         validate_region(model_region)
@@ -1801,6 +1809,7 @@ def agent_command(
             regions=selected_regions,
             snapshot_path=snapshot_path,
             expect_account=expect_account,
+            provider=provider,
             model=model,
             model_profile=model_profile,
             model_region=model_region,

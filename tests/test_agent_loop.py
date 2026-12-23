@@ -227,6 +227,60 @@ def test_bedrock_api_key_in_the_environment_wins_over_a_profile(monkeypatch):
     assert client.api_key == "synthetic" and client.aws_profile is None
 
 
+@pytest.fixture
+def make_anthropic(monkeypatch, tmp_path):
+    for name in ("API_KEY", "AUTH_TOKEN", "PROFILE", "BASE_URL"):
+        monkeypatch.delenv(f"ANTHROPIC_{name}", raising=False)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+
+    def build(*replies, key="synthetic"):
+        if key:
+            monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+        server = Bedrock(*replies)
+        client = create_client(
+            profile=None,
+            region=None,
+            http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(server)),
+            max_retries=0,
+        )
+        session = AgentSession(snapshot=read_snapshot(DEMO))
+        return AgentLoop(session, client, model=default_model(None)), server
+
+    return build
+
+
+def test_anthropic_api_answers_with_the_same_tools(make_anthropic):
+    loop, server = make_anthropic(
+        reply(use("list_leads", scan_id="scan-1"), stop="tool_use"), reply(text("Done."))
+    )
+    assert loop.ask("Leads?").text == "Done."
+    assert server.urls[0].startswith("https://api.anthropic.com/v1/messages")
+    assert server.requests[0]["model"] == "claude-opus-5-6"
+    assert len(server.requests[0]["tools"]) == 6
+
+
+def test_anthropic_refusal_falls_back(make_anthropic):
+    loop, server = make_anthropic(REFUSAL, reply(text("Answered."), model="claude-opus-4-8"))
+    assert loop.ask("Risky?").text == "Answered."
+    assert server.requests[1]["model"] == "claude-opus-4-8"
+
+
+@pytest.mark.parametrize(
+    ("status", "hint"),
+    [(401, "ant auth login"), (404, "--model"), (400, "credit"), (429, "later"), (529, "529")],
+)
+def test_anthropic_errors_are_short(make_anthropic, status, hint):
+    loop, _ = make_anthropic(status)
+    with pytest.raises(AgentError, match=hint) as caught:
+        loop.ask("Hello")
+    assert "Bedrock" not in str(caught.value) and "123456789012" not in str(caught.value)
+
+
+def test_missing_anthropic_credentials_are_explained(make_anthropic):
+    with pytest.raises(AgentError, match="ant auth login"):
+        make_anthropic(reply(text("unused")), key=None)[0].ask("Hello")
+
+
 def test_failed_question_leaves_no_history(make):
     loop, server = make(500, reply(text("Fine.")))
     with pytest.raises(AgentError):

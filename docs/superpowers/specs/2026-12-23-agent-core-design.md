@@ -1,6 +1,7 @@
 # AWSherlock agent core (v0.7) design
 
-Status: approved by the maintainer on 2026-12-23.
+Status: approved by the maintainer on 2026-12-23. Extended the same day at the maintainer's
+request: it must also work with Kiro, Codex and Anthropic (see Two ways to use it).
 
 ## Why
 
@@ -46,15 +47,36 @@ is actually reachable.
   model is called.
 - The agent answers in the language of the question.
 
+## Two ways to use it
+
+| Where the agent runs | How | Model |
+| --- | --- | --- |
+| In AWSherlock | `awsherlock agent` | Claude on Amazon Bedrock (default) or the Anthropic API (`--provider anthropic`) |
+| In Kiro, Codex or another MCP client | `awsherlock mcp` | Whatever that client uses |
+
+- **Providers.** Bedrock stays the default. AWSherlock never switches provider because it
+  finds a key, since that would send findings to a different company without asking. The
+  first line of a session names the destination. There is no option to type an API key;
+  the Anthropic SDK reads its usual environment variable or sign-in.
+- **MCP server.** Kiro and Codex are agents already, so they get the tools and not our loop.
+  The server runs locally over stdio, exposes the same seven read-only tools with the same
+  region limits, and is a separate extra, `awsherlock[mcp]`.
+- The MCP server signs in to AWS at the first scan, not at startup. An expired sign-in is
+  then a readable tool error, and signing in again does not need a restart.
+- The citation check and the printed coverage gaps belong to `awsherlock agent`. In another
+  client only the tool results carry the coverage status, and the documentation says so.
+- There is no per-question scan limit over MCP, because the server cannot see questions. The
+  client's own tool approval applies.
+- `run_scan` takes `refresh`, so "I fixed it, check again" does not reuse an old scan.
+
 ## Approaches considered
 
 1. **Own loop inside the CLI (chosen).** The Anthropic SDK's tool runner calls Python
    functions that wrap existing AWSherlock code. One command, nothing to host, and the
    behavior is ours to control. We own the limits and the prompt.
 2. **MCP server only.** AWSherlock would expose tools and another application, such as
-   Claude Code or Kiro, would be the agent. Least code, but AWSherlock would be a plugin
-   and not a harness. The tool functions below are independent of the loop, so this can
-   be added later at low cost.
+   Kiro or Codex, would be the agent. Least code, but AWSherlock would then be a plugin and
+   not a harness. It is included as a second entrance, not as the only one.
 3. **Hosted agent service.** It brings a sandbox, shell and file tools that a read-only
    scanner should not have, needs setup in the user's account, and does not fit a
    command installed with `pipx`.
@@ -173,8 +195,8 @@ Findings do not change the exit code. `scan --fail-on` remains the tool for pipe
 ## Not in v0.7
 
 CI/CD or CloudWatch data, running on every deploy, several accounts in one question,
-fixing resources, saving conversations, an MCP server, and model providers other than
-Bedrock.
+fixing resources, saving conversations, a remote MCP server, and OpenAI models inside
+`awsherlock agent`.
 
 ## Success
 
