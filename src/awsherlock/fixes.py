@@ -220,6 +220,58 @@ def _bucket_policy(finding: Finding) -> Fix:
     )
 
 
+def _tls_only(finding: Finding) -> Fix:
+    bucket = _plain(finding.resource_id)
+    return Fix(
+        careful="A new bucket policy replaces the old one, so keep the statements that are there. "
+        "Clients that still use http:// stop working.",
+        check=(Call("s3", "GetBucketPolicy", {"Bucket": bucket}, finding.region),),
+        steps=(
+            "Open the bucket policy: S3 console, Permissions, Bucket policy.",
+            "Add the statement below to those that are there, or use it alone if there is none.",
+        ),
+        terraform=f"""# Add your other statements to this policy.
+resource "aws_s3_bucket_policy" "{_label(bucket)}" {{
+  bucket = "{bucket}"
+  policy = jsonencode({{
+    Version = "2012-10-17"
+    Statement = [{{
+      Sid       = "OnlyWithTLS"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource = [
+        "{_plain(finding.resource_arn or "")}",
+        "{_plain(finding.resource_arn or "")}/*",
+      ]
+      Condition = {{ Bool = {{ "aws:SecureTransport" = "false" }} }}
+    }}]
+  }})
+}}""",
+    )
+
+
+def _analyzer(finding: Finding) -> Fix:
+    name = {"analyzerName": "external-access"}
+    return Fix(
+        careful="Only this type is free. Those for unused and internal access are not.",
+        check=(Call("accessanalyzer", "ListAnalyzers", {}, finding.region),),
+        change=(
+            Call("accessanalyzer", "CreateAnalyzer", {**name, "type": "ACCOUNT"}, finding.region),
+        ),
+        undo=(Call("accessanalyzer", "DeleteAnalyzer", name, finding.region),),
+        terraform="""resource "aws_accessanalyzer_analyzer" "external_access" {
+  analyzer_name = "external-access"
+  type          = "ACCOUNT"
+}""",
+    )
+
+
+def _user_policies(finding: Finding) -> tuple[Call, ...]:
+    user = {"UserName": _plain(finding.resource_id)}
+    return (Call("iam", "ListAttachedUserPolicies", user), Call("iam", "ListUserPolicies", user))
+
+
 def _open_ports(finding: Finding) -> Fix:
     group = _plain(finding.resource_id)
     permissions, allowed = [], []
@@ -804,6 +856,15 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-S3-003": _bucket_versioning,
     "AWSH-S3-004": _bucket_logging,
     "AWSH-S3-005": _bucket_policy,
+    "AWSH-S3-006": _tls_only,
+    "AWSH-AA-001": _analyzer,
+    "AWSH-IAM-017": _decide(
+        "Create a group for what this user does, or use one that exists.",
+        "Attach the same policies to the group and add the user to it.",
+        "Remove the policies from the user, and check that everything still works.",
+        look=_user_policies,
+        careful="Add the user to the group first. In between it would have no permissions.",
+    ),
     "AWSH-EC2-001": _open_ports,
     "AWSH-EC2-002": _open_ports,
     "AWSH-EC2-003": _open_ports,

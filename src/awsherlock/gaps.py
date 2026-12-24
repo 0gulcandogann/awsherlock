@@ -67,6 +67,7 @@ _SETTINGS = {
         "versioning": "Versioning",
         "logging": "Server access logging",
         "policy_public": "Whether the bucket policy is public",
+        "tls_only": "Whether the bucket policy asks for TLS",
     },
     "ec2": {
         "ingress": "Ports open to the internet",
@@ -144,6 +145,7 @@ _SETTINGS = {
         "unlogged_stages": "Access logs of stages",
     },
     "efs": {"encrypted": "Encryption of file systems"},
+    "accessanalyzer": {"external_analyzer": "Whether an analyzer looks for access from outside"},
 }
 # Facts that only complete another one.
 _PART_OF = {
@@ -227,6 +229,7 @@ _READS = {
         "GetBucketVersioning": _Read(("s3:GetBucketVersioning",), ("versioning",)),
         "GetBucketLogging": _Read(("s3:GetBucketLogging",), ("logging",)),
         "GetBucketPolicyStatus": _Read(("s3:GetBucketPolicyStatus",), ("policy_public",)),
+        "GetBucketPolicy": _Read(("s3:GetBucketPolicy",), ("tls_only",)),
     },
     "ec2": {
         "EC2Client": _Read(subject="Every EC2 check"),
@@ -395,6 +398,9 @@ _READS = {
             ("encrypted",),
             "Some or all file systems",
         ),
+    },
+    "accessanalyzer": {
+        "ListAnalyzers": _Read(("access-analyzer:ListAnalyzers",), ("external_analyzer",)),
     },
 }
 # What the evaluation, not a request to AWS, says is missing.

@@ -3,10 +3,10 @@
 [README](../README.md) · [Pilot procedure](pilot.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 72 registered checks: 37 default, six opt-in
+evaluation pipeline. There are 75 registered checks: 39 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
 one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks,
-two opt-in CodePipeline checks and 16 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway and EFS. A bounded v0.3.0 live pilot exercised empty RDS and
+two opt-in CodePipeline checks and 17 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer. A bounded v0.3.0 live pilot exercised empty RDS and
 DynamoDB listings plus an absent GuardDuty detector in one account/region; the
 GuardDuty case produced `AWSH-GD-001` with complete coverage and matched offline
 replay. Other check scenarios and resource-dependent positive/negative pairs
@@ -50,6 +50,7 @@ still block reads. Check selection restricts evaluation, not collection, so
 | SNS (opt-in) | `sns:ListTopics`, `sns:GetTopicAttributes` |
 | API Gateway (opt-in) | `apigateway:GET` |
 | EFS (opt-in) | `elasticfilesystem:DescribeFileSystems` |
+| Access Analyzer (opt-in) | `access-analyzer:ListAnalyzers` |
 | Governance | IAM bundle; `iam:ListRoleTags`, `iam:ListUserTags` when tags are absent from authorization details; `iam:GetPolicy`, `iam:GetPolicyVersion` for unresolved managed-policy joins; workload context uses `lambda:ListFunctions`, `ec2:DescribeInstances`, `iam:GetInstanceProfile` |
 
 Single-account authentication resolves `sts:GetCallerIdentity`; cross-account
@@ -66,6 +67,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-S3-003 | `versioning` is not Enabled | `s3:GetBucketVersioning` | Absent or Suspended / Enabled | Configuration only; retention/recovery is not tested |
 | AWSH-S3-004 | `logging` has no destination | `s3:GetBucketLogging` | No destination / configured destination | No delivery verification or alternative logging evaluation |
 | AWSH-S3-005 | `policy_public` is true | `s3:GetBucketPolicyStatus` | IsPublic true / false or confirmed NoSuchBucketPolicy | AWS policy classification; no downloaded policy analysis or effective-access proof |
+| AWSH-S3-006 | `tls_only.enforced` is false | `s3:GetBucketPolicy` | No policy / a Deny for everybody and `s3:*` without `aws:SecureTransport`, on the bucket and its objects | Only two yes-or-no answers about the policy are kept; other ways to force TLS are not recognized |
 
 ## IAM — default configuration
 
@@ -81,6 +83,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-IAM-014 | `root_mfa`: the root user can sign in and has no MFA device | `iam:GetAccountSummary` | Root password without MFA / with MFA, or no root password | The kind of device is not read |
 | AWSH-IAM-015 | `password_policy`: fewer than 14 characters | `iam:GetAccountPasswordPolicy` | No policy, or length 13 / length 14 | Applies to IAM users only; whether any has a password is not considered |
 | AWSH-IAM-016 | `password_policy`: fewer than 24 passwords remembered | `iam:GetAccountPasswordPolicy` | No reuse prevention / 24 | Applies to IAM users only |
+| AWSH-IAM-017 | `attached` or `statements` of a user is not empty | `iam:GetAccountAuthorizationDetails` | User with a policy of its own / user with groups only | What the policies allow does not matter |
 
 ## EC2 — regional configuration
 

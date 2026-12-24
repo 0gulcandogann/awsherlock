@@ -33,6 +33,11 @@ def validate_fact(name: str, value: JSONValue) -> None:
             and bool(value["TargetBucket"].strip())
             and isinstance(value.get("TargetPrefix"), str)
         )
+    elif name == "tls_only":
+        valid = isinstance(value, dict) and {key: type(item) for key, item in value.items()} == {
+            "policy": bool,
+            "enforced": bool,
+        }
     elif name == "policy_public":
         valid = value is None or type(value) is bool
     if not valid:

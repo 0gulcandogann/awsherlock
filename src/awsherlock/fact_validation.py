@@ -83,6 +83,7 @@ SCHEMAS = {
     ("apigateway", "open_routes"): [str],
     ("apigateway", "unlogged_stages"): [str],
     ("efs", "encrypted"): bool,
+    ("accessanalyzer", "external_analyzer"): bool,
 }
 _RECORDER_STATES = {"none", "stopped", "failing", "partial", "all"}
 _PULL_REQUEST_ACCESS = {"none", "open", "unfiltered", "filtered", "approval"}

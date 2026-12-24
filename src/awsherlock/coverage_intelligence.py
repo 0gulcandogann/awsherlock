@@ -73,6 +73,7 @@ _COLLECTION_OPERATIONS = {
             "GetBucketEncryption",
             "GetBucketLocation",
             "GetBucketLogging",
+            "GetBucketPolicy",
             "GetBucketPolicyStatus",
             "GetBucketVersioning",
             "GetPublicAccessBlock",
@@ -184,6 +185,7 @@ _COLLECTION_OPERATIONS = {
     "sns": frozenset({"GetTopicAttributes", "ListTopics", "Region"}),
     "apigateway": frozenset({"GetApis", "GetRoutes", "GetStages", "Region"}),
     "efs": frozenset({"DescribeFileSystems", "Region"}),
+    "accessanalyzer": frozenset({"ListAnalyzers", "Region"}),
 }
 
 _MESSAGE_REASONS = {

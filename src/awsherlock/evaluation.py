@@ -97,6 +97,7 @@ def s3_missing_fact_issue(
         "versioning": "GetBucketVersioning",
         "logging": "GetBucketLogging",
         "policy_public": "GetBucketPolicyStatus",
+        "tls_only": "GetBucketPolicy",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -423,6 +424,11 @@ def finalize_resource_selection(report: Report) -> None:
         )
 
 
+# Facts that a kind of resource got after a release, and what reads them. A failed read always
+# leaves an issue, so without one the scan is from before, and stays as complete as it was.
+_ADDED_LATER = {("s3", "tls_only"): "GetBucketPolicy"}
+
+
 def evaluate_snapshot(
     snapshot: Snapshot,
     selected_checks: list[str] | None = None,
@@ -597,6 +603,8 @@ def evaluate_snapshot(
                 fact = check.required_fact
                 if fact not in allowed:
                     continue
+                if getattr(rule, "resource_type", resource.resource_type) != resource.resource_type:
+                    continue  # Another kind of resource has a fact of this name too.
                 if (
                     service == "iam"
                     and fact == "key_stale"
@@ -612,6 +620,16 @@ def evaluate_snapshot(
                 if identifier in excluded or resource_excluded:
                     if resource_excluded or isolated_bedrock_check is None:
                         missing += 1
+                    continue
+                added = _ADDED_LATER.get((service, fact))
+                if (
+                    added is not None
+                    and fact not in resource.data
+                    and not any(
+                        (issue.resource_id, issue.operation) == (resource.resource_id, added)
+                        for issue in collection.issues
+                    )
+                ):
                     continue
                 if fact not in resource.data:
                     missing += 1

@@ -13,7 +13,7 @@ from awsherlock.evaluation import Report
 from awsherlock.models import Finding
 
 BENCHMARK = "CIS AWS Foundations Benchmark 5.0.0"
-SERVICES = ("iam", "s3", "ec2", "cloudtrail", "config", "kms", "rds", "efs")
+SERVICES = ("iam", "s3", "ec2", "cloudtrail", "config", "kms", "rds", "efs", "accessanalyzer")
 _IPV4, _IPV6 = "0.0.0.0/0", "::/0"
 
 
@@ -74,6 +74,22 @@ REQUIREMENTS = (
         "AWSherlock reports access keys after 90 days and does not read when a password was used.",
     ),
     Requirement("1.13", "Access keys are replaced within 90 days", "iam", ("AWSH-IAM-005",)),
+    Requirement(
+        "1.14", "Users get permissions only through groups or roles", "iam", ("AWSH-IAM-017",)
+    ),
+    Requirement(
+        "1.19",
+        "Access Analyzer looks for access from outside",
+        "accessanalyzer",
+        ("AWSH-AA-001",),
+    ),
+    Requirement(
+        "2.1.1",
+        "S3 buckets refuse requests without TLS",
+        "s3",
+        ("AWSH-S3-006",),
+        beside="AWSH-S3-005",  # Both look at every bucket.
+    ),
     Requirement("2.1.4", "S3 buckets block public access", "s3", ("AWSH-S3-001",)),
     Requirement("2.2.1", "RDS instances are encrypted", "rds", ("AWSH-RDS-002",)),
     Requirement("2.2.3", "RDS instances are not public", "rds", ("AWSH-RDS-003",)),
@@ -202,8 +218,8 @@ def benchmark(reports: list[Report]) -> list[Result]:
 
 
 LIMITS = (
-    f"Covers {len(REQUIREMENTS)} requirements in the scanned regions. The others, such as TLS for "
-    "S3 buckets and support contacts, are not read. This is not a certification."
+    f"Covers {len(REQUIREMENTS)} requirements in the scanned regions. The others, such as a "
+    "support role and security contacts, are not read. This is not a certification."
 )
 
 

@@ -57,7 +57,7 @@ def test_unknown_account_context_keeps_valid_bucket_facts_and_partial(s3_context
         account.get_public_access_block.return_value = bad
     snapshot = capture_snapshot(s3_context, ["s3"])
     report = evaluate_snapshot(snapshot)
-    assert report.incomplete and report.coverage[0]["evaluated"] == 5
+    assert report.incomplete and report.coverage[0]["evaluated"] == 6
     assert "account_public_access_block" not in snapshot.services["s3"].resources[0].data
     assert "secret-marker" not in str(report.to_dict())
 
