@@ -204,7 +204,8 @@ def test_pagination_failure_preserves_results(context: ScanContext) -> None:
     assert result.issues[0].message == "AccessDenied"
 
 
-def test_real_sdk_pagination(context: ScanContext) -> None:
+def test_real_sdk_pagination(context: ScanContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("awsherlock.collectors.s3._WORKERS", 1)  # The stub expects one order.
     # Stubber validates request parameters and SDK pagination without network access.
     session = boto3.Session(
         aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1"
@@ -218,6 +219,11 @@ def test_real_sdk_pagination(context: ScanContext) -> None:
             {"MaxBuckets": 1000},
         )
         stub.add_response(
+            "list_buckets",
+            {"Buckets": [{"Name": "second"}]},
+            {"ContinuationToken": "next", "MaxBuckets": 1000},
+        )
+        stub.add_response(
             "get_bucket_location",
             {"LocationConstraint": "EU"},
             {"Bucket": "first", "ExpectedBucketOwner": context.account_id},
@@ -228,11 +234,6 @@ def test_real_sdk_pagination(context: ScanContext) -> None:
             {"Bucket": "first", "ExpectedBucketOwner": context.account_id},
         )
         stub_extra_reads(stub, "first", context.account_id)
-        stub.add_response(
-            "list_buckets",
-            {"Buckets": [{"Name": "second"}]},
-            {"ContinuationToken": "next", "MaxBuckets": 1000},
-        )
         stub.add_response(
             "get_bucket_location",
             {"LocationConstraint": "EU"},

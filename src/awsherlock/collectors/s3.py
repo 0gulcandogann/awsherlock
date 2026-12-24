@@ -1,5 +1,6 @@
 """Collect general-purpose S3 bucket facts, preserving visible failures."""
 
+from concurrent.futures import ThreadPoolExecutor
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -10,6 +11,8 @@ from awsherlock.aws.context import ScanContext
 from awsherlock.models import JSONValue, Resource
 from awsherlock.s3_facts import PUBLIC_ACCESS_FLAGS, validate_fact
 from awsherlock.collectors.common import error_message
+
+_WORKERS = 8  # Below the ten connections a client keeps open.
 
 
 @dataclass(frozen=True)
@@ -124,12 +127,55 @@ def _bucket_facts(
     return facts
 
 
+def _account_facts(context: ScanContext, result: S3Collection) -> dict[str, JSONValue]:
+    try:
+        response = context.client("s3control").get_public_access_block(AccountId=context.account_id)
+        return {"account_public_access_block": _normalize("public_access_block", response)}
+    except ClientError as error:
+        code = error.response.get("Error", {}).get("Code")
+        if code == "NoSuchPublicAccessBlockConfiguration":
+            return {"account_public_access_block": None}
+        message = _message(error)
+    except (BotoCoreError, InvalidResponse) as error:
+        message = _message(error)
+    result.issues.append(CollectionIssue(None, "GetAccountPublicAccessBlock", message))
+    return {}
+
+
+def _collect_bucket(
+    context: ScanContext, client: Any, name: str, account_facts: dict[str, JSONValue]
+) -> S3Collection:
+    result = S3Collection()
+    operation = "GetBucketLocation"
+    try:
+        location = client.get_bucket_location(Bucket=name, ExpectedBucketOwner=context.account_id)
+        if not isinstance(location, dict) or "LocationConstraint" not in location:
+            raise InvalidResponse()
+        region = location["LocationConstraint"]
+        region = "us-east-1" if region is None else "eu-west-1" if region == "EU" else region
+        if not isinstance(region, str) or not re.fullmatch(r"[a-z]{2}(?:-[a-z]+)+-[0-9]+", region):
+            raise InvalidResponse()
+        operation = "CreateRegionalClient"
+        regional = context.client("s3", region_name=region)  # One per region; the context keeps it.
+        result.resources.append(
+            Resource(
+                service="s3",
+                resource_type="bucket",
+                account_id=context.account_id,
+                region=region,
+                resource_id=name,
+                resource_arn=f"arn:{context.partition}:s3:::{name}",
+                data={**_bucket_facts(regional, name, context.account_id, result), **account_facts},
+            )
+        )
+    except (ClientError, BotoCoreError, InvalidResponse) as error:
+        result.issues.append(CollectionIssue(name, operation, _message(error)))
+    return result
+
+
 def collect_s3(context: ScanContext) -> S3Collection:
     result = S3Collection()
-    seen: set[str] = set()
-    clients = {}
-    account_facts: dict[str, JSONValue] = {}
-    account_read = False
+    names: dict[str, None] = {}
     try:
         client = context.client("s3")
         pages = client.get_paginator("list_buckets").paginate(PaginationConfig={"PageSize": 1000})
@@ -138,73 +184,22 @@ def collect_s3(context: ScanContext) -> S3Collection:
                 raise InvalidResponse()
             for bucket in page["Buckets"]:
                 name = bucket.get("Name") if isinstance(bucket, dict) else None
-                if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{3,255}", name):
+                if isinstance(name, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{3,255}", name):
+                    names[name] = None
+                else:
                     result.issues.append(
                         CollectionIssue(None, "ListBuckets", "Invalid bucket name")
                     )
-                    continue
-                if name in seen:
-                    continue
-                seen.add(name)
-                if not account_read:
-                    account_read = True
-                    try:
-                        response = context.client("s3control").get_public_access_block(
-                            AccountId=context.account_id
-                        )
-                        account_facts["account_public_access_block"] = _normalize(
-                            "public_access_block", response
-                        )
-                    except ClientError as error:
-                        if (
-                            error.response.get("Error", {}).get("Code")
-                            == "NoSuchPublicAccessBlockConfiguration"
-                        ):
-                            account_facts["account_public_access_block"] = None
-                        else:
-                            result.issues.append(
-                                CollectionIssue(
-                                    None, "GetAccountPublicAccessBlock", _message(error)
-                                )
-                            )
-                    except (BotoCoreError, InvalidResponse) as error:
-                        result.issues.append(
-                            CollectionIssue(None, "GetAccountPublicAccessBlock", _message(error))
-                        )
-                operation = "GetBucketLocation"
-                try:
-                    location = client.get_bucket_location(
-                        Bucket=name, ExpectedBucketOwner=context.account_id
-                    )
-                    if not isinstance(location, dict) or "LocationConstraint" not in location:
-                        raise InvalidResponse()
-                    region = location["LocationConstraint"]
-                    region = (
-                        "us-east-1" if region is None else "eu-west-1" if region == "EU" else region
-                    )
-                    if not isinstance(region, str) or not re.fullmatch(
-                        r"[a-z]{2}(?:-[a-z]+)+-[0-9]+", region
-                    ):
-                        raise InvalidResponse()
-                    operation = "CreateRegionalClient"
-                    if region not in clients:
-                        clients[region] = context.client("s3", region_name=region)
-                    result.resources.append(
-                        Resource(
-                            service="s3",
-                            resource_type="bucket",
-                            account_id=context.account_id,
-                            region=region,
-                            resource_id=name,
-                            resource_arn=f"arn:{context.partition}:s3:::{name}",
-                            data={
-                                **_bucket_facts(clients[region], name, context.account_id, result),
-                                **account_facts,
-                            },
-                        )
-                    )
-                except (ClientError, BotoCoreError, InvalidResponse) as error:
-                    result.issues.append(CollectionIssue(name, operation, _message(error)))
     except (ClientError, BotoCoreError, InvalidResponse) as error:
         result.issues.append(CollectionIssue(None, "ListBuckets", _message(error)))
+    if not names:
+        return result
+    account_facts = _account_facts(context, result)
+    # Each bucket needs seven requests, so one after another takes minutes in a large account.
+    with ThreadPoolExecutor(min(_WORKERS, len(names)), "awsherlock-s3") as pool:
+        for found in pool.map(
+            lambda name: _collect_bucket(context, client, name, account_facts), names
+        ):
+            result.resources += found.resources
+            result.issues += found.issues
     return result
