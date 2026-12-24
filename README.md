@@ -1,145 +1,134 @@
 ![AWSherlock](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/hero.gif)
 
-Scan an account, see who can start your pipelines, find the load that is about to hit a limit,
-and ask questions with the AI plan you already pay for. It only reads.
+AWSherlock is a read-only security tool for AWS that you work with in the terminal. It reads your GitHub
+workflows, your AWS account and two weeks of CloudWatch metrics, and shows where problems from
+different places meet in the same role.
 
-[![PyPI](https://img.shields.io/pypi/v/awsherlock?style=flat-square&color=7B0AD1)](https://pypi.org/project/awsherlock/)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1E142E?style=flat-square)](https://pypi.org/project/awsherlock/)
-[![License MIT](https://img.shields.io/badge/license-MIT-E0661B?style=flat-square)](https://github.com/0gulcandogann/awsherlock/blob/main/LICENSE)
+![In the demo account, a workflow that runs a pull request's code and a function with a public URL both run as example-webhook-role, which has AdministratorAccess. The function also refused 16,060 requests in 7 days.](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/chain.png)
 
-[Install](#install) · [What it finds](#what-it-finds) · [Load](#load-and-scaling) · [Ask](#ask-with-the-plan-you-already-have) · [Reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md)
+This is the demo account in this repository. Its deploy workflow runs the code of any pull request and
+enters `example-webhook-role`, which is an administrator. A Lambda function with a public URL runs as the
+same role, and it has started to turn requests away. In a list of findings these are separate lines.
+Together they say that the role is the first thing to fix.
 
-## Install
+## Try it on the demo account
+
+You need Python 3.11 or newer and [pipx](https://pipx.pypa.io), but no AWS account.
 
 ```bash
 pipx install awsherlock
+git clone https://github.com/0gulcandogann/awsherlock
+cd awsherlock
 awsherlock
 ```
 
-The second line opens the harness. Everything is included: the screen, the scanner, the agent
-and the MCP server. It needs Python 3.11 or newer. Already installed? `pipx upgrade awsherlock`;
-from v0.13 on the screen tells you when there is a new version, and `/update` installs it.
-
-No AWS account at hand? Clone this repository and type these in the screen, or
-[scan a local emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md):
+Then type these in the screen that opens:
 
 ```text
 /open examples/demo-investigation-snapshot.json
-/load examples/demo-load.json
 /cicd examples/insecure-pipeline
+/load examples/demo-load.json
+/leads
 ```
 
-## What you can do
+Type the number of a line to open it. You get the evidence, the risk, and what AWSherlock could not check.
 
-| In the screen | As a command | Answers |
-| --- | --- | --- |
-| `/scan` | `awsherlock scan` | What is misconfigured? |
-| `/leads` | `awsherlock leads` | Which findings belong together and come first? |
-| `/paths` | `awsherlock paths` | Which identity could make itself an administrator, and how? |
-| `/fix 3` | `awsherlock fix` | How do I correct it? AWS commands and Terraform, which it never runs |
-| `/diff` | `awsherlock diff` | What changed since the scan before? |
-| `/cicd` | `awsherlock cicd .` | Who can start a pipeline, and which AWS role does it enter? |
-| `/load` | `awsherlock load` | What is growing, close to a limit or unable to scale? |
-| `/cis` | `awsherlock cis` | Where do I stand on the CIS AWS Foundations Benchmark? 13 of its requirements |
-| `/report` | `awsherlock scan --output html` | One offline HTML file to share |
-| Just ask | `awsherlock agent "..."` | "Which role should I fix first, and why?" |
+![The /cicd page: two of the three workflow findings enter example-webhook-role, which has AdministratorAccess](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-cicd.png)
 
-The screen fills a wide terminal and has a light and a dark theme: type `/theme`.
+## Scan your own account
 
-## What it finds
+AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS managed policies
+`SecurityAudit` and `CloudWatchReadOnlyAccess`, open it, choose the profile with `/profile` and type
+`/scan`. If a permission is missing, the result says that this part was not checked.
 
-A scan lists the riskiest settings first. Type a number to see the evidence and the fix.
-
-![Findings from the demo account, ordered by severity](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-findings.png)
-
-| Area | What it looks for |
+| Type | To see |
 | --- | --- |
-| **Identity** | `AdministratorAccess`, wildcard policies, roles too many can assume, console users without MFA, old or unused keys |
-| **Public exposure** | Public S3 buckets, open Lambda URLs, SSH, RDP and database ports open to the internet, public RDS instances and snapshots |
-| **Pipelines** | Pull requests that run with your secrets, text that becomes a script command, stored AWS keys, unapproved builds, plaintext secrets |
-| **Workloads** | EC2 instances that allow IMDSv1, broad roles on Lambda and builds, deprecated runtimes |
-| **Data** | Missing encryption, versioning and recovery, KMS keys and secrets that never rotate or are shared too widely |
-| **Detection** | Gaps in CloudTrail, GuardDuty and S3 access logs |
-| **AI on AWS** | Bedrock agents without a guardrail, missing invocation logs, AI workloads with broad roles |
+| `/scan` | Findings in IAM, S3, EC2, Lambda, Secrets Manager, CloudTrail and KMS. [Six more services](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services) on request |
+| `/leads` | Findings on one function, server or build that are worse together with its role |
+| `/paths` | Users, roles and groups that could make themselves an administrator |
+| `/cicd` | Who can start your GitHub workflows, and the AWS role each one enters |
+| `/load` | Refused requests, limits that are close, and resources that cannot scale |
+| `/fix 3` | Commands that correct finding 3 |
+| `/diff` | What is new and what is gone since the last scan |
+| `/cis` | 13 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
+| `/report` | Everything in one HTML file that works offline |
 
-That is 48 checks across 13 AWS services, plus five for GitHub Actions. A plain scan runs 29 of
-them in seven services; the rest are [opt-in](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services). Every
-finding comes with its evidence, the risk, what to do, and what was not verified.
-
-### What to fix first
-
-One finding rarely answers that. `/leads` joins the ones that belong together:
-
-```text
-HIGH  Lambda URL and broad execution-role policy signals are related
-
-      example-webhook-handler   its URL needs no sign-in                  AWSH-LAMBDA-001
-                                its role has a broad AWS managed policy   AWSH-LAMBDA-002
-      example-webhook-role      the role it runs as
-```
-
-## Load and scaling
-
-`/load` compares two weeks of CloudWatch metrics. It finds requests that are refused, limits that
-are close and busy resources that cannot scale, and says when the same resource is also a
-security risk.
-
-![A function that refuses requests and is also a security risk, from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-load.png)
-
-## Ask with the plan you already have
-
-Scanning needs no AI. Questions do, and no model is called until you choose one. Type `/model` to see
-the AI plans that are signed in on your computer, and choose one by its number.
-
-| Your plan | In the screen | As a command |
-| --- | --- | --- |
-| ChatGPT, through Codex | `/model codex` | `awsherlock agent --provider codex` |
-| Kiro | `/model kiro` | `awsherlock agent --provider kiro` |
-| Claude, in Claude Code itself | `/claude` | `awsherlock claude` |
-| Amazon Bedrock, billed by use | `/model bedrock` | `awsherlock agent` |
-| Anthropic API, billed by use | `/model anthropic` | `awsherlock agent --provider anthropic` |
-
-Kiro, Codex and other MCP clients can also use the tools from their own window with
-`awsherlock mcp`. See [the setup](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#in-kiro-and-codex).
-
-## Safe to point at production
-
-- **It only reads.** There is no command that changes AWS, and the AI has no tool for it either.
-- **It shows its gaps.** A missing permission is reported as "not checked", never as "fine".
-- **AI cannot invent findings.** They come from fixed checks. When AWSherlock shows an answer, it
-  lists cited check IDs that no scan reported. Claude Code and other MCP clients write their own
-  answers, so it cannot do that there.
-- **Nothing leaves without your choice.** Only when you ask a question do account IDs, ARNs,
-  resource names and evidence go to the model you picked. Secret values are never collected.
-- **It updates only when you say so.** Once a day the screen asks PyPI for the newest version
-  number and sends nothing about you. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns that off.
-- **It does not overclaim.** Findings are configuration signals, not proof of an attack.
-
-Found a vulnerability in AWSherlock itself? See the
-[security policy](https://github.com/0gulcandogann/awsherlock/blob/main/SECURITY.md).
-
-## In scripts and CI
+The same works without the screen, for example in CI. These exit with 3 if there is a finding of high
+severity or above, and with 1 if something could not be read:
 
 ```bash
 awsherlock scan --profile production --output json --fail-on high
 awsherlock cicd . --fail-on high
-awsherlock load --profile production --fail-on high
 ```
 
-Piped output never opens the screen.
+## Fixes you run yourself
 
-## Permissions and testing
+AWSherlock never changes anything in AWS. `/fix` writes the commands with the names of your account,
+tells you what may break, and includes the way back:
 
-`SecurityAudit` covers most checks. `/load` also needs `cloudwatch:GetMetricStatistics`. The
-[reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#checks-and-permissions) lists every permission.
+```text
+/fix 3
 
-The tests run on Linux, Windows and macOS. Scans also ran against a local AWS emulator and one small
-live AWS account, where IAM, S3, EC2, Lambda and KMS had something to read. Questions were answered
-through Codex. Kiro has not been tested yet, so please
-[report](https://github.com/0gulcandogann/awsherlock/issues) anything that looks wrong.
+AdministratorAccess is directly attached
+example-webhook-role   AWSH-IAM-001
 
----
+Careful  Attach a narrow policy first. Whatever uses this identity loses every
+         permission that only this policy gave.
 
-[Reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md) · [Architecture](https://github.com/0gulcandogann/awsherlock/blob/main/docs/architecture.md) · [Write a check](https://github.com/0gulcandogann/awsherlock/blob/main/docs/writing-checks.md) · [Contribute](https://github.com/0gulcandogann/awsherlock/blob/main/docs/contributing.md) · [Changelog](https://github.com/0gulcandogann/awsherlock/blob/main/docs/changelog.md) · [Security policy](https://github.com/0gulcandogann/awsherlock/blob/main/SECURITY.md)
+Check    aws iam list-attached-role-policies --role-name example-webhook-role
+Change   aws iam attach-role-policy --role-name example-webhook-role \
+           --policy-arn YOUR-POLICY-ARN
+         aws iam detach-role-policy --role-name example-webhook-role \
+           --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
+Undo     aws iam attach-role-policy --role-name example-webhook-role \
+           --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
+```
 
-MIT licensed. AWSherlock is not affiliated with or endorsed by AWS.
+This one is shortened. `/copy` puts the commands on your clipboard.
+
+## Questions, with a plan you already pay for
+
+You can ask things like "which role should I fix first?" in the screen. That is optional, and everything
+above works without AI. `/model` lists what is signed in on your computer: a ChatGPT plan through Codex,
+Kiro, or your own access to Amazon Bedrock or the Anthropic API. With a Claude plan, `/claude` opens
+Claude Code with AWSherlock's tools. Other MCP clients can [use them too](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#in-kiro-and-codex).
+
+The model looks at the findings but does not make them; those come from fixed checks. If an answer in
+the screen cites a check that no scan reported, AWSherlock tells you. In Claude Code and other MCP
+clients it cannot.
+
+When you ask, account IDs, resource names and evidence go to the model you chose. Without a question
+nothing about your account is sent to anyone but AWS. Secret values are never collected.
+
+## When another tool is the better choice
+
+AWSherlock has 48 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
+audit, use [Prowler](https://github.com/prowler-cloud/prowler), which listed 662 checks and 50 frameworks
+for AWS in December 2026. AWSherlock is for the question after that: which of these belong together, and
+where do I start?
+
+It only looks at settings and metrics. It does not attack anything, and a finding does not prove that
+somebody could get in.
+
+## What has been tested
+
+The test suite runs on Linux, Windows and macOS. Scans also ran against a local
+[AWS emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md) and one small live account that had
+IAM, S3, EC2, Lambda and KMS in use. The commands of `/fix` ran on the emulator only. Codex answered
+real questions about the demo data. Kiro is untested. If something looks wrong,
+[open an issue](https://github.com/0gulcandogann/awsherlock/issues).
+
+## More
+
+[Reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md) ·
+[All permissions](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#checks-and-permissions) ·
+[Architecture](https://github.com/0gulcandogann/awsherlock/blob/main/docs/architecture.md) ·
+[Write a check](https://github.com/0gulcandogann/awsherlock/blob/main/docs/writing-checks.md) ·
+[Contribute](https://github.com/0gulcandogann/awsherlock/blob/main/docs/contributing.md) ·
+[Changelog](https://github.com/0gulcandogann/awsherlock/blob/main/docs/changelog.md) ·
+[Report a vulnerability](https://github.com/0gulcandogann/awsherlock/blob/main/SECURITY.md)
+
+Once a day the screen asks PyPI for the newest version number. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns that
+off. To update, type `/update` or run `pipx upgrade awsherlock`.
+
+MIT licensed. Not affiliated with or endorsed by AWS.
