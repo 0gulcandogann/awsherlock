@@ -270,7 +270,7 @@ def test_folder_choices(tmp_path):
 
 def test_own_workflows_scan_cleanly():
     report = scan_repository(ROOT)
-    assert not report.incomplete and len(report.files) == 2
+    assert not report.incomplete and len(report.files) == 3
     assert not [item for item in report.findings if item.severity is Severity.HIGH]
 
 

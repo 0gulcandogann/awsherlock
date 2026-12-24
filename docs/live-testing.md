@@ -25,3 +25,18 @@ assumed either, so `--role` and organization scans do not work with it.
 - Do not run commands from `/fix` in an account you need.
 - The snapshot has account IDs, ARNs and resource names. Keep it out of the repository and out of
   issues, and delete it afterwards.
+
+## Try an update
+
+`scripts/try_update.py` installs the release before the newest one from PyPI into a new folder, opens the
+screen, waits for the notice and types `/update`. The way is `pipx`, `uv` or `venv`:
+
+```bash
+pip install pyte ptyprocess  # pywinpty on Windows
+python scripts/try_update.py pipx
+```
+
+The workflow [Update trial](../.github/workflows/update-trial.yml) does it on Linux, macOS and Windows.
+Start it by hand after a release. On Windows a program that runs cannot always replace itself: in a plain
+virtual environment, and with pipx if Windows lets it make links, as with developer mode. AWSherlock then
+changes nothing and names a command, and the trial follows it.
