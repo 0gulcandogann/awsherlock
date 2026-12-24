@@ -11,7 +11,7 @@ from awsherlock.agent.session import AgentSession
 from awsherlock.agent.tools import build_tools
 from awsherlock.cli import app
 from awsherlock.collectors.common import CollectionResult
-from awsherlock.escalation import escalation_paths, sentence, to_dict
+from awsherlock.escalation import conclusion, escalation_paths, sentence, to_dict
 from awsherlock.models import (
     Relationship,
     RelationshipEvidence,
@@ -216,10 +216,21 @@ def test_command_and_agent_tool():
     result = CliRunner().invoke(app, ["paths", str(DEMO)], env={"COLUMNS": "200"})
     assert result.exit_code == 0 and "2 identities are administrators" in result.output
     data = json.loads(CliRunner().invoke(app, ["paths", str(DEMO), "--output", "json"]).output)
-    assert data["kind"] == "escalation-paths" and data["administrators"]
+    assert data["kind"] == "escalation-paths" and len(data["already_administrators"]) == 2
+    assert data["policies_not_in_scan"] == []  # What AdministratorAccess allows is known.
     assert CliRunner().invoke(app, ["paths", "missing.json"]).exit_code == 1
     session = AgentSession(snapshot=read_snapshot(DEMO))
     session.begin_question()
     tools = {tool.__name__: tool for tool in build_tools(session)}
     answer = json.loads(tools["list_paths"]("scan-1"))
     assert answer["total"] == 0 and "not tried" in answer["limits"]
+    assert answer["conclusion"] == (
+        "No identity was found that could make itself an administrator. "
+        "Already administrators, who need no such way: 2."
+    )
+
+
+def test_conclusion_counts_an_identity_with_several_ways_once():
+    me = identity("role", "me", allow("iam:AttachRolePolicy iam:PutRolePolicy"))
+    paths = escalation_paths(account(me))
+    assert len(paths.found) == 2 and "themselves an administrator: 1." in conclusion(paths)
