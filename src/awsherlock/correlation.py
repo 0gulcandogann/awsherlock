@@ -369,10 +369,6 @@ def finding_resource_key(finding: Finding) -> FindingResourceKey:
     return (finding.account_id, finding.region or "", finding.service, finding.resource_id)
 
 
-def ref_finding_key(reference: ResourceRef) -> FindingResourceKey:
-    return (reference.account_id, reference.region or "", reference.service, reference.resource_id)
-
-
 @dataclass(frozen=True, kw_only=True)
 class CorrelationContext:
     """Small immutable lookup layer over one evaluated snapshot."""
@@ -384,7 +380,6 @@ class CorrelationContext:
     findings_by_resource: Mapping[FindingResourceKey, tuple[Finding, ...]]
     relationships_from: Mapping[tuple[str, str, str, str, str], tuple[Relationship, ...]]
     relationships_to: Mapping[tuple[str, str, str, str, str], tuple[Relationship, ...]]
-    coverage_by_service: Mapping[str, Mapping[str, object]]
 
     def resource_for(
         self, key: FindingResourceKey, *, resource_type: str, resource_arn: str | None = None
@@ -401,7 +396,6 @@ class CorrelationContext:
 def build_correlation_context(
     snapshot: Snapshot,
     findings: Iterable[Finding],
-    coverage: Iterable[dict],
 ) -> CorrelationContext:
     resources: dict[FindingResourceKey, list[Resource]] = {}
     for collection in snapshot.services.values():
@@ -455,9 +449,6 @@ def build_correlation_context(
         ),
         relationships_to=MappingProxyType(
             {key: tuple(sorted(value, key=relationship_sort)) for key, value in to_index.items()}
-        ),
-        coverage_by_service=MappingProxyType(
-            {row["service"]: MappingProxyType(dict(row)) for row in coverage}
         ),
     )
 

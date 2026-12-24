@@ -22,16 +22,6 @@ class Severity(StrEnum):
     INFO = "INFO"
 
 
-class CoverageStatus(StrEnum):
-    """Evaluation states from SPEC.md; missing permissions must never be PASS."""
-
-    PASS = "PASS"
-    FAIL = "FAIL"
-    ERROR = "ERROR"
-    NOT_SCANNED = "NOT_SCANNED"
-    PARTIAL = "PARTIAL"
-
-
 class RelationshipType(StrEnum):
     RUNS_AS = "RUNS_AS"
     INVOKES = "INVOKES"
