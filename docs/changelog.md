@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The prompt, the command menu and the cards beside a conversation have a look of their own: boxes
+  drawn from the same dots as the particles, orange on the left and purple on the right.
+- The prompt shows profile, region and model as labels; click one to change it.
+- Severity counts and scan progress are dotted bars.
+
 ## v0.13.0 — 2026-12-24
 
 - The screen tells you when there is a new version. It asks PyPI at most once a day, sends nothing

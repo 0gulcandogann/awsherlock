@@ -61,6 +61,7 @@ temporary folder. See the [design](superpowers/specs/2026-12-23-subscriptions-de
 `screen/` is the default entrance for a person at a terminal. `app.py` handles input,
 commands and background work, `views.py` turns existing results into text, and `theme.py`
 `hero.py` and `night.py` hold the look.
+`cards.py` draws the boxes from dots; their paper, `theme.LENS`, keeps the particles out.
 `backdrop.py` paints the particles into empty cells as Textual's last drawing step, and between
 Textual's updates writes only the changed dots straight to the terminal. It uses a private class
 and the app's private `_display`, so check both when Textual is upgraded. It reuses `agent/session.py`, so scans, limits and answer
