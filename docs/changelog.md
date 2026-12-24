@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.16.0 — 2026-12-24
 
 - The root user is checked: access keys (`AWSH-IAM-013`) and a missing second factor (`AWSH-IAM-014`),
   both critical, also as requirements 1.3 and 1.4 in `/cis`. This needs one more read permission,
