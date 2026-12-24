@@ -2,10 +2,17 @@
 
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import asdict
 import json
 from typing import Literal
 
-from awsherlock.agent.session import AgentError, AgentSession, Scan, coverage_rows
+from awsherlock.agent.session import (
+    AgentError,
+    AgentSession,
+    Scan,
+    coverage_gaps,
+    coverage_rows,
+)
 from awsherlock.catalog import describe_check as check_details
 from awsherlock.escalation import escalation_paths, to_dict
 from awsherlock.fixes import fix_for
@@ -216,12 +223,19 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         )
 
     def get_coverage(scan_id: str) -> str:
-        """Show what a scan could not check and why. No finding does not mean secure.
+        """Show what a scan could not check, why, and what to do. No finding does not mean secure.
 
         Args:
             scan_id: Scan ID, for example scan-1.
         """
-        return _json({"scan_id": scan_id, "services": coverage_rows(session.get(scan_id))})
+        scan = session.get(scan_id)
+        return _json(
+            {
+                "scan_id": scan_id,
+                "gaps": [asdict(gap) for gap in coverage_gaps([scan])],
+                "services": coverage_rows(scan),
+            }
+        )
 
     def describe_check(check_id: str) -> str:
         """Explain a check, its remediation and its limits. This is not a scan result.

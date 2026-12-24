@@ -856,7 +856,7 @@ it shows the account, the model and what is known so far.
 | `/diff`, or `/diff before.json` | What changed since the scan before, or since a saved one |
 | `/save`, or `/save before.json` | Save this scan for `/open` and `/diff` |
 | A number | Open that item from the last list |
-| `/coverage` | See what could not be checked |
+| `/coverage`, or `/coverage s3` | See what could not be checked, why, and what to do, such as the IAM action to allow |
 | `/load`, or `/load load.json` | What is growing, near a limit or unable to scale |
 | `/cicd`, or `/cicd path/to/repo` | Check GitHub Actions files |
 | `/report`, or `/report name.html` | Save the HTML report. Existing files are never replaced. |

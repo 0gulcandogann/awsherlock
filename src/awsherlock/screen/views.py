@@ -1,6 +1,7 @@
 """Turn scan data into styled text. No Textual import; AWS text is never markup."""
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 import json
 from typing import Protocol
@@ -12,7 +13,7 @@ from rich.text import Text
 
 from awsherlock.agent.citations import Citations
 from awsherlock.agent.plans import Model, Plan
-from awsherlock.agent.session import Scan, coverage_rows
+from awsherlock.agent.session import Scan, coverage_gaps, coverage_rows
 from awsherlock.branding import terminal_text
 from awsherlock.compliance import BENCHMARK, LIMITS as BENCHMARK_LIMITS, Result, Status
 from awsherlock.escalation import LIMITS, Path, sentence
@@ -33,7 +34,7 @@ COMMANDS = (
     ("/fix", "Commands and Terraform for a finding, for example /fix 3"),
     ("/copy", "Copy the commands of the fix you opened"),
     ("/diff", "What changed since the scan before, or since a saved file"),
-    ("/coverage", "What could not be checked"),
+    ("/coverage", "What could not be checked, why, and what to do"),
     ("/cicd", "Who can start your pipelines; add a repository folder"),
     ("/load", "What is growing, near a limit or unable to scale"),
     ("/cis", "Findings by the CIS AWS Foundations Benchmark"),
@@ -67,6 +68,7 @@ _STYLES = {
     Severity.INFO: MUTED,
 }
 PAGE = 20
+_GAPS = 8  # Shown at once by /coverage, which explains each in several lines.
 WIDE = 124  # From this width on, pages use columns.
 
 
@@ -795,26 +797,49 @@ def load_finding_view(item: LoadItem) -> RenderableType:
     )
 
 
-def coverage_view(scans: list[Scan]) -> RenderableType:
-    table = Table.grid(padding=(0, 3, 0, 0), expand=True)
-    table.add_column(style=INK, no_wrap=True)
-    table.add_column(style=MUTED, no_wrap=True)
-    table.add_column(no_wrap=True)
-    table.add_column(ratio=1, style=MUTED, overflow="fold")
+def coverage_view(
+    scans: list[Scan], only: str | None = None, *, saved: bool = False
+) -> RenderableType:
+    """How far each service was checked, then every gap with its reason and what to do."""
+    regions: dict[tuple[str, str], list[str]] = {}
     for scan in scans:
-        region = scan.snapshot.metadata.region or "global"
-        for row in coverage_rows(scan):
-            reasons = Counter(issue["explanation"] for issue in row["issues"])
-            detail = "\n".join(
-                safe(reason) + (f" ({number} times)" if number > 1 else "")
-                for reason, number in reasons.items()
-            )
-            complete = row["status"] == "COMPLETE"
-            status = Text(row["status"].replace("_", " ").lower())
-            status.stylize(MUTED if complete else f"bold {ALERT}")
-            table.add_row(Text(safe(row["service"])), Text(safe(region)), status, Text(detail))
+        for entry in scan.report.coverage:
+            if only in (None, entry["service"]):
+                places = regions.setdefault((entry["service"], entry["status"]), [])
+                places.append(scan.snapshot.metadata.region or "global")
+    table = Table.grid(padding=(0, 3, 0, 0))
+    table.add_column(style=INK, no_wrap=True)
+    table.add_column(no_wrap=True)
+    table.add_column(style=MUTED, overflow="fold")
+    for (service, status), places in regions.items():
+        word = Text(status.replace("_", " ").lower())
+        word.stylize(MUTED if status == "COMPLETE" else f"bold {ALERT}")
+        table.add_row(Text(safe(service)), word, Text(_some(places)))
+    gaps = [gap for gap in coverage_gaps(scans) if only in (None, gap.service)]
+    shown = gaps if only else gaps[:_GAPS]
+    lines: list[RenderableType] = []
+    for gap in shown:
+        place = f"  {_some(gap.regions)}" if gap.regions else ""
+        lines.append(Text.assemble("\n", (safe(gap.service), f"bold {INK}"), (safe(place), MUTED)))
+        what = [
+            ("Not checked" if not row else "", text) for row, text in enumerate(gap.not_checked)
+        ]
+        lines.append(facts([*what, ("Why", gap.why), ("What to do", gap.what_to_do)]))
+    if left := Counter(gap.service for gap in gaps[len(shown) :]):
+        names = ", ".join(f"{safe(service)} ({number})" for service, number in left.items())
+        text = f"\n{count(left.total(), 'more gap')}: {names}. "
+        lines.append(Text(f"{text}/coverage {next(iter(left))} shows one service.", style=MUTED))
     note = "Complete means the supported checks ran. It does not mean the service is secure."
-    return section("Coverage", table, Text(f"\n{note}", style=MUTED))
+    if gaps:
+        note += "\nWhat was not checked can still have a problem."
+        first = "/profile to leave this saved scan, then " if saved else ""
+        note += f"\nTo scan again, type {first}/scan {safe(gaps[0].service)}."
+    return section("Coverage", table, *lines, Text(f"\n{note}", style=MUTED))
+
+
+def _some(names: Sequence[str], most: int = 4) -> str:
+    left = len(names) - most
+    return safe(", ".join(names[:most])) + (f" and {left} more" if left > 0 else "")
 
 
 def checks_view(citations: Citations, gaps: list[str]) -> Text | None:
