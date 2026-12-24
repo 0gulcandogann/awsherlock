@@ -869,7 +869,7 @@ it shows the account, the model and what is known so far.
 | `/profile`, `/profile production` | List or change AWS profiles |
 | `/region eu-west-1,us-east-1` | Change regions |
 | `/model` | See which AI plans on this computer are ready, with their models; a number chooses |
-| `/model codex`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model |
+| `/model codex`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model. The choice is kept in `~/.awsherlock/screen.json` |
 | `/claude` | Open your Claude Code with these scans, then come back |
 | `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
 | `/update` | Install the newest version and leave |

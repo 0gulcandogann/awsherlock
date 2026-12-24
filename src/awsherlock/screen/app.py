@@ -30,7 +30,7 @@ from textual.widgets.option_list import Option
 from awsherlock import __version__, updates
 from awsherlock.agent.citations import check_citations
 from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
-from awsherlock.agent.plans import Plan, find_plans
+from awsherlock.agent.plans import MODEL_ID, Plan, find_plans
 from awsherlock.agent.session import AgentError, AgentSession, Scan
 from awsherlock.agent.subscription import AGENTS, codex_plan, find_program, open_claude
 from awsherlock.aws.profiles import list_profiles
@@ -132,6 +132,16 @@ class Activity(Static):
         self.update(views.indented(views.activity(self)))
 
 
+def remembered_model() -> tuple[str | None, str | None]:
+    """Who answered last time. Anything else in the file means nobody."""
+    match night.setting("model"):
+        case [str(provider), None] if provider in DESTINATIONS:
+            return provider, None
+        case [str(provider), str(model)] if provider in DESTINATIONS and MODEL_ID.fullmatch(model):
+            return provider, model
+    return None, None
+
+
 class HarnessApp(App[str]):
     CSS = theme.CSS
     TITLE = "AWSherlock"
@@ -163,11 +173,11 @@ class HarnessApp(App[str]):
         self.workflows: WorkflowReport | None = None
         self.workflow_root: Path | None = None
         self.shown = 0
-        self.provider: str | None = None
-        self.model: str | None = None
+        self.provider, self.model = remembered_model()
         self.snapshot_name: str | None = None
         self.agent: Any = None
         self._following = 0.0  # Until when the page follows the content.
+        self._more, self._telling = False, None  # Whether the page goes on below.
         self._shown_parts: dict[str, object] = {}  # What the parts around the log say now.
         self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
         self.asked: Widget | None = None  # The last line somebody typed.
@@ -296,6 +306,7 @@ class HarnessApp(App[str]):
     def redraw_all(self) -> None:
         if self.open:
             self.fit_backdrop()
+            self.look_below()
             self.screen.refresh()
 
     def fit_backdrop(self) -> None:
@@ -371,7 +382,9 @@ class HarnessApp(App[str]):
         )
         self.theme = "paper"
         self.query_one("#menu").can_focus = False
-        self.watch(self.query_one("#log"), "virtual_size", self.follow, init=False)
+        log = self.query_one("#log")
+        self.watch(log, "virtual_size", self.follow, init=False)
+        self.watch(log, "scroll_y", self.tell_more_soon, init=False)
         self.refresh_status()
         if self.is_headless:
             self.use_scope(self.profile, None)
@@ -453,12 +466,29 @@ class HarnessApp(App[str]):
             del labels[2]
         self.put("#scope", (labels, room), lambda: cards.scope(labels, room - 8))
         self.put("#totals", totals, lambda: totals)
-        last = kept.age(self.profile, time()) if self.at_home and not self.snapshot_name else None
-        shown = (self.at_home, None if last is None else views.ago(last))
-        self.put("#keys", shown, lambda: views.keys(home=self.at_home, last=last))
+        self.tell_more()
         name = self.model_name() if self.provider else None
         says = scope, name, [id(scan) for scan in self.scans]
         self.put("#facts", says, lambda: views.side(scope, name, self.scans, items, leads))
+
+    def tell_more_soon(self) -> None:
+        """Wait until the page stands still, or the line would change several times in a row."""
+        if self._telling is not None:
+            self._telling.stop()
+        self._telling = self.set_timer(0.15, self.look_below)
+
+    def look_below(self) -> None:
+        if self.open:
+            log = self.query_one("#log")
+            self._more = round(log.scroll_y) < log.max_scroll_y
+            self.tell_more()
+
+    def tell_more(self) -> None:
+        """The keys that matter now. In place of a scrollbar they say that a page goes on."""
+        more = self._more and not self.at_home
+        last = kept.age(self.profile, time()) if self.at_home and not self.snapshot_name else None
+        shown = (self.at_home, more, None if last is None else views.ago(last))
+        self.put("#keys", shown, lambda: views.keys(home=self.at_home, more=more, last=last))
 
     # Input
 
@@ -679,6 +709,7 @@ class HarnessApp(App[str]):
         if monotonic() < self._following and self.asked is not None and self.asked.is_attached:
             log = self.query_one("#log")
             log.scroll_to_widget(self.asked, top=True, animate=False, force=True)
+        self.tell_more_soon()
 
     def dispatch_line(self, line: str) -> None:
         if not line.isdecimal() and not line.lower().startswith("/model"):
@@ -1270,6 +1301,7 @@ class HarnessApp(App[str]):
         self.agent = None
         self.provider = None if provider == "none" else provider
         self.model = model
+        night.write_setting("model", None if self.provider is None else [self.provider, model])
         if self.provider is None:
             self.show(views.notice("No model. Every command still works."))
             return
@@ -1277,7 +1309,8 @@ class HarnessApp(App[str]):
             views.notice(
                 f"Questions go to {self.model_name()}. {plan}\n"
                 "Findings, account IDs, ARNs and resource names are sent with them. "
-                "Secret values are never collected."
+                "Secret values are never collected. "
+                "This stays your choice until you change it with /model."
             )
         )
         if question is not None:

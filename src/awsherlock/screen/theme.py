@@ -46,13 +46,7 @@ Screen {{ background: {PAPER}; color: {INK}; layers: base menu; }}
     width: 100%;
     background: {PAPER};
     margin-bottom: 1;
-    scrollbar-size-vertical: 1;
-    scrollbar-color: {HAIRLINE};
-    scrollbar-color-hover: {MUTED};
-    scrollbar-color-active: {PURPLE};
-    scrollbar-background: {PAPER};
-    scrollbar-background-hover: {PAPER};
-    scrollbar-background-active: {PAPER};
+    scrollbar-size-vertical: 0;  /* The line below the prompt says when there is more. */
 }}
 #log > * {{ height: auto; margin-bottom: 1; }}
 

@@ -200,7 +200,7 @@ def ago(seconds: float) -> str:
     return "just now"
 
 
-def keys(*, home: bool, last: float | None = None) -> Text:
+def keys(*, home: bool, more: bool = False, last: float | None = None) -> Text:
     """Short hints below the prompt: the key is bright, what it does is quiet."""
     saved = ("/open", "a saved scan") if last is None else ("/last", f"scan, {ago(last)}")
     hints = (
@@ -208,6 +208,8 @@ def keys(*, home: bool, last: float | None = None) -> Text:
         if home
         else (("/", "commands"), ("tab", "complete"), ("↑", "history"), ("ctrl+c", "leave"))
     )
+    if more:
+        hints = (("page down", "more below"), *hints[:3])
     line = Text()
     for key, meaning in hints:
         line.append(key, style=f"bold {INK}")

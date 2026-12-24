@@ -466,6 +466,56 @@ async def test_a_result_that_comes_later_is_brought_into_view(screen, monkeypatc
     assert log.scroll_offset.y == before  # Whoever scrolls is not pulled back.
 
 
+def hint(app):
+    return " ".join(str(app.query_one("#keys").render()).split())
+
+
+@pytest.mark.parametrize("size", [(100, 34), (232, 43)])
+def test_a_line_and_no_scrollbar_says_that_the_page_goes_on(size):
+    async def check(screen):
+        app = screen.app
+        await screen.enter("/keep")
+        await screen.pilot.pause(0.4)
+        assert "more below" not in hint(app) and "/ commands" in hint(app)
+        await screen.enter(f"/open {DEMO}")
+        await screen.enter("/help")
+        await screen.pilot.pause(0.4)
+        log = app.query_one("#log")
+        assert log.scrollbar_size_vertical == 0
+        assert ("page down more below" in hint(app)) == (log.scroll_y < log.max_scroll_y)
+        await screen.pilot.press(*["pageup"] * 9)
+        await screen.pilot.pause(0.4)
+        assert log.scroll_y == 0 and hint(app).startswith("page down more below")
+        await screen.pilot.press(*["pagedown"] * 19)
+        await screen.pilot.pause(0.4)
+        assert round(log.scroll_y) == log.max_scroll_y > 0 and "more below" not in hint(app)
+
+    globals()["screen"](size)(check)()
+
+
+@screen()
+async def test_the_model_stays_chosen_for_the_next_start(screen, plans):
+    assert HarnessApp().provider is None
+    await screen.enter("/model codex m-1")
+    assert "stays your choice" in " ".join(screen.page().split())
+    again = HarnessApp()
+    assert (again.provider, again.model) == ("codex", "m-1")
+    await screen.enter("/model claude")  # Only explains, so it changes nothing.
+    assert HarnessApp().provider == "codex"
+    await screen.enter("/model codex")
+    assert (HarnessApp().provider, HarnessApp().model) == ("codex", None)
+    await screen.enter("/model none")
+    assert HarnessApp().provider is None
+
+
+@pytest.mark.parametrize(
+    "kept", ["x", 3, [], ["codex"], ["claude", None], ["codex", 3], ["codex", "a b"], ["codex", ""]]
+)
+def test_a_remembered_model_that_makes_no_sense_is_nobody(kept):
+    night.write_setting("model", kept)
+    assert (HarnessApp().provider, HarnessApp().model) == (None, None)
+
+
 @screen()
 async def test_model_choice_needs_its_package(screen, monkeypatch):
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
@@ -978,7 +1028,6 @@ def test_particles_never_touch_text_or_the_prompt(size):
         await settled(app)
         await screen.pilot.pause()
         entry, dots = app.query_one("#entry").region, 0
-        bar = app.query_one("#log").region.right - 1  # The scrollbar is not text.
 
         def particle(y, x):  # The boxes have dots too, but those are drawn by the page.
             return app.backdrop._open[y][x] and app.backdrop._rows[y][x]
@@ -992,7 +1041,7 @@ def test_particles_never_touch_text_or_the_prompt(size):
                 near = [
                     line[n]
                     for n in range(x - CLEAR, x + CLEAR + 1)
-                    if 0 <= n < size[0] and n != bar and not particle(y, n)
+                    if 0 <= n < size[0] and not particle(y, n)
                 ]
                 assert not [other for other, back in near if other != " " and back == theme.PAPER]
         assert dots > 50
@@ -1297,9 +1346,12 @@ async def test_the_cards_are_drawn_again_only_when_they_change(screen, monkeypat
         return update(self, *args, **options)
 
     monkeypatch.setattr(Static, "update", watched)
-    for line in ("/help", "3", "/leads", "/nothing"):
+    lines = ("/help", "3", "/leads", "/nothing")
+    for line in lines:
         await screen.enter(line)
-    assert not {"facts", "scope", "totals", "keys"} & set(drawn)
+        await screen.pilot.pause(0.3)
+    assert not {"facts", "scope", "totals"} & set(drawn)
+    assert drawn.count("keys") <= len(lines)  # It may say something new once for each.
     await screen.enter("/region us-east-1")
     assert "facts" in drawn and "scope" in drawn
 
