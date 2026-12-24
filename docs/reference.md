@@ -1019,7 +1019,8 @@ choose. If you ask a question first, it is sent after you choose.
 - **ChatGPT:** install [Codex](https://developers.openai.com/codex/cli) and run `codex login`.
   If Codex is signed in with an API key instead, AWSherlock says that use is billed.
 - **Kiro:** install [Kiro CLI](https://kiro.dev/docs/cli/), 3.3 or later, and sign in.
-- **Claude:** Anthropic does not let other products send requests through a Claude plan, so
+- **Claude:** Choosing Claude Code in `/model` only explains this and keeps your question. Anthropic
+  does not let other products send requests through a Claude plan, so
   `awsherlock claude` opens your own Claude Code with the scan tools attached. Ask there, and
   close it to come back. AWSherlock cannot check citations in those answers.
 - AWSherlock never reads or stores your sign-in. Codex runs without your own Codex settings
