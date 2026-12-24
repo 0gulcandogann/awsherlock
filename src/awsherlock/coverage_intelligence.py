@@ -194,7 +194,7 @@ _EXPLANATIONS = {
 }
 
 
-def _reason(operation: object, message: object) -> str:
+def reason_code(operation: object, message: object) -> str:
     if isinstance(operation, str) and operation in _OPERATION_REASONS:
         return _OPERATION_REASONS[operation]
     if isinstance(message, str):
@@ -202,7 +202,7 @@ def _reason(operation: object, message: object) -> str:
     return "CAUSE_NOT_ESTABLISHED"
 
 
-def _operation(service: str, value: object) -> str | None:
+def known_operation(service: str, value: object) -> str | None:
     if not isinstance(value, str):
         return None
     allowed = _COLLECTION_OPERATIONS.get(service, frozenset()) | _EVALUATION_OPERATIONS
@@ -222,15 +222,15 @@ def coverage_issue_rows(
         key=lambda issue: (
             str(issue.get("operation", "")),
             str(issue.get("resource_id") or ""),
-            _reason(issue.get("operation"), issue.get("message")),
+            reason_code(issue.get("operation"), issue.get("message")),
             str(issue.get("message", "")),
         ),
     )
     duplicates: Counter[tuple[str, str, str]] = Counter()
     result = []
     for issue in ordered:
-        reason = _reason(issue.get("operation"), issue.get("message"))
-        trusted_operation = _operation(service, issue.get("operation"))
+        reason = reason_code(issue.get("operation"), issue.get("message"))
+        trusted_operation = known_operation(service, issue.get("operation"))
         resource_id = (
             issue.get("resource_id") if isinstance(issue.get("resource_id"), str) else None
         )

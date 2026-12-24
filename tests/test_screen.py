@@ -334,7 +334,15 @@ async def test_filters_leads_and_coverage(screen):
     page = screen.page()
     assert "Anonymous reachability is not proven." in page and "Observed" in page
     await screen.enter("/coverage")
-    assert "partial" in screen.page()
+    page = " ".join(screen.page().split())
+    assert "partial" in page
+    assert "Not checked Block Public Access of the whole account" in page
+    assert "Server access logging (AWSH-S3-004): example-demo-bucket" in page
+    assert "Why The scan does not contain this" in page and "What to do Scan s3 again." in page
+    assert "type /profile to leave this saved scan, then /scan s3." in page
+    assert "Requested scope" not in page and "registered evaluation" not in page
+    await screen.enter("/coverage kms")
+    assert "That service was not scanned. Example: /coverage s3" in screen.page()
 
 
 @screen()

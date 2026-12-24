@@ -856,7 +856,7 @@ it shows the account, the model and what is known so far.
 | `/diff`, or `/diff before.json` | What changed since the scan before, or since a saved one |
 | `/save`, or `/save before.json` | Save this scan for `/open` and `/diff` |
 | A number | Open that item from the last list |
-| `/coverage` | See what could not be checked |
+| `/coverage`, or `/coverage s3` | See what could not be checked, why, and what to do, such as the IAM action to allow |
 | `/load`, or `/load load.json` | What is growing, near a limit or unable to scale |
 | `/cicd`, or `/cicd path/to/repo` | Check GitHub Actions files |
 | `/report`, or `/report name.html` | Save the HTML report. Existing files are never replaced. |
@@ -1742,8 +1742,9 @@ changes nothing and shows the command to type.
 `--update` installed GitHub main and there was no notice, so update once with
 `pipx upgrade awsherlock`.
 
-**The check.** The screen asks `https://pypi.org/pypi/awsherlock/json` for the newest version at most
-once a day and keeps the answer in `~/.awsherlock/update.json`. The request carries no version,
+**The check.** The screen asks `https://pypi.org/pypi/awsherlock/json` for the newest version when it
+opens, at most every four hours, or once a day after it found a newer one. It keeps the answer in
+`~/.awsherlock/update.json`. The request carries no version,
 account or computer details. Without a connection nothing is shown. Commands in scripts and CI
 never ask. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns the check off.
 

@@ -7,6 +7,10 @@
   `iam:GetAccountSummary`, which `SecurityAudit` includes.
 - Policies that only allow writing logs are no longer reported as wildcard resources. Every Lambda
   function has such a policy.
+- The notice about a new version no longer comes up to a day late. While PyPI knows of no newer
+  version, the screen asks it again after four hours instead of after a day.
+- `/coverage` says in plain words which settings could not be checked, why, and what to do about it,
+  such as the IAM action to allow. `/coverage s3` shows one service.
 
 ## v0.15.0 — 2026-12-24
 

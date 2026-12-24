@@ -1,7 +1,6 @@
 """Scans held in memory for one agent session, with its fixed scope and limits."""
 
-from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Event
@@ -10,6 +9,7 @@ from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
 from awsherlock.coverage_intelligence import coverage_issue_rows
 from awsherlock.evaluation import Report, evaluate_snapshot
+from awsherlock.gaps import Gap, explain_gaps
 from awsherlock.scanner import SERVICES
 from awsherlock.load.models import Measurement
 from awsherlock.snapshot import (
@@ -236,21 +236,18 @@ class AgentSession:
 
     def gaps(self) -> list[str]:
         """Describe incomplete coverage in the scans this question used."""
-        counts: Counter[tuple[str, str, str]] = Counter()
-        for scan in self._used.values():
-            region = scan.snapshot.metadata.region or "no region"
-            for row in coverage_rows(scan):
-                for issue in row["issues"]:
-                    counts[row["service"], region, issue["explanation"]] += 1
-                if row["status"] != "COMPLETE" and not row["issues"]:
-                    counts[row["service"], region, f"Coverage is {row['status']}."] += 1
         return [
-            f"{service} ({region}): {explanation}" + (f" ({count} times)" if count > 1 else "")
-            for (service, region, explanation), count in sorted(counts.items())
-        ] + [
+            *map(str, coverage_gaps(self._used.values())),
             *self.workflow_gaps,
             *(gap for region in sorted(self.used_loads) for gap in self.loads[region].gaps()),
         ]
+
+
+def coverage_gaps(scans: Iterable[Scan]) -> list[Gap]:
+    """What the scans could not check, in words for a person."""
+    return explain_gaps(
+        (scan.snapshot.metadata.region, entry) for scan in scans for entry in scan.report.coverage
+    )
 
 
 def coverage_rows(scan: Scan) -> list[dict]:

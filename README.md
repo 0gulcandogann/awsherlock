@@ -128,7 +128,7 @@ real questions about the demo data. Kiro is untested. If something looks wrong,
 [Changelog](https://github.com/0gulcandogann/awsherlock/blob/main/docs/changelog.md) ·
 [Report a vulnerability](https://github.com/0gulcandogann/awsherlock/blob/main/SECURITY.md)
 
-Once a day the screen asks PyPI for the newest version number. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns that
+The screen asks PyPI for the newest version number, at most every four hours. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns that
 off. To update, type `/update` or run `pipx upgrade awsherlock`.
 
 MIT licensed. Not affiliated with or endorsed by AWS.

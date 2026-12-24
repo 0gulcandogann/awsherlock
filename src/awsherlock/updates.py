@@ -1,7 +1,8 @@
 """Find out about new releases and install them, but only when a person asks for it.
 
-The check reads the public release list of PyPI at most once a day. It sends nothing about the
-computer, the AWS account or the installed version.
+The check reads the public release list of PyPI at most every four hours, and once a day while it
+knows of a newer release. It sends nothing about the computer, the AWS account or the installed
+version.
 """
 
 from importlib.metadata import PackageNotFoundError, distribution
@@ -23,6 +24,7 @@ MAIN = "git+https://github.com/0gulcandogann/awsherlock.git@main"
 STATE = Path.home() / ".awsherlock" / "update.json"
 OFF = "AWSHERLOCK_NO_UPDATE_CHECK"
 _DAY = 24 * 60 * 60
+_AGAIN = 4 * 60 * 60  # A release may have come out just after the last answer.
 _VERSION = re.compile(r"\d{1,5}(\.\d{1,5}){1,3}")
 
 
@@ -77,11 +79,11 @@ def _remembered() -> tuple[float, str]:
 
 
 def available() -> str | None:
-    """A newer release to tell the person about. Asks PyPI once a day, else its last answer."""
+    """A newer release to tell the person about. Uses the last answer of PyPI while it is fresh."""
     if not wanted():
         return None
     checked, latest = _remembered()
-    if not 0 <= time() - checked < _DAY:
+    if not 0 <= time() - checked < (_DAY if is_newer(latest) else _AGAIN):
         found = fetch_latest()
         if found is not None:
             latest = found
