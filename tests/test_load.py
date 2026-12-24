@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from botocore.exceptions import ClientError
+from unittest.mock import Mock
+
 import pytest
 from typer.testing import CliRunner
 
@@ -44,6 +46,7 @@ class Fake:
     """Answers every client; `values` maps a metric to its value on each of the 14 days."""
 
     def __init__(self, functions=1):
+        self.events = Mock()  # Where a real session takes handlers.
         self.values = {}
         self.calls = []
         self.fail = {}

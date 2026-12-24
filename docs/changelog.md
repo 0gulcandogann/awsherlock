@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- The cards beside the conversation no longer flicker. After each line the particles painted over
+  their text for up to a second.
+- Esc stops a scan, a measurement or a question. Ctrl+C does it too when the line is empty.
+- A line typed while something runs waits for its turn instead of being refused.
+- The menu completes services, regions, profiles, files, findings and models, and finds commands by
+  any part of their name or by what they do. A misspelled command gets a suggestion.
+- The up arrow also brings back lines from last time. They are kept on your computer only, and
+  `AWSHERLOCK_NO_HISTORY=1` turns that off.
+- `/fix 1` works after `/leads`, `/cicd`, `/load` and `/paths` too.
+- Pasted text with several lines is taken completely. Before, only its first line was.
+
 ## v0.14.1 — 2026-12-24
 
 Found by the first scans of a live AWS account.

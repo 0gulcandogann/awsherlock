@@ -19,6 +19,7 @@ from rich.segment import Segment
 from rich.style import Style
 from textual.geometry import Region
 from textual.strip import Strip
+from textual.widgets import Static
 from typer.testing import CliRunner
 
 from awsherlock.agent.answer import Answer
@@ -235,7 +236,7 @@ async def test_fix_shows_commands_for_a_number_or_the_open_finding(screen):
     assert "Nothing scanned yet" in screen.page()
     await screen.enter("/scan")
     await screen.enter("/fix")
-    assert "Name a number from /findings" in screen.page()
+    assert "Name a number from the list" in screen.page()
 
     def number(check):
         items = enumerate(screen.app.items, start=1)
@@ -252,9 +253,8 @@ async def test_fix_shows_commands_for_a_number_or_the_open_finding(screen):
     await screen.enter(str(number("AWSH-S3-003")))
     await screen.enter("/fix")
     assert "put-bucket-versioning" in screen.page()
-    await screen.enter("/leads")
-    await screen.enter("/fix 1")
-    assert screen.page().count("Name a number from /findings") == 2
+    await screen.enter("/fix 99")
+    assert screen.page().count("Name a number from the list") == 2
 
 
 @screen()
@@ -1085,9 +1085,9 @@ async def test_every_row_is_sent_again_in_turn(screen):
     app, repaired = screen.app, set()
     paint = app.backdrop.paint
 
-    def watch(y, line, paper):
+    def watch(y, line, paper, span):
         repaired.add(y)
-        paint(y, line, paper)
+        paint(y, line, paper, span)
 
     app.backdrop.paint = watch
     for _ in range(300):
@@ -1102,7 +1102,7 @@ def test_wide_letters_keep_their_room():
     backdrop.fit(40, 20, Region(0, 2, 40, 7))
     paper = tuple(Color.parse(theme.PAPER).triplet)
     line = {0: Strip([Segment("日本 " + " " * 35, Style(bgcolor=theme.PAPER))])}
-    backdrop.paint(0, line, paper)
+    backdrop.paint(0, line, paper, (0, 40))
     assert line[0].cell_length == 40 and line[0].text.startswith("日本")
     assert list(backdrop._used[0][:5]) == [1, 1, 1, 1, 0] and not any(backdrop._open[0][:6])
 
@@ -1253,3 +1253,37 @@ def test_other_commands_do_not_load_the_screen():
         "sys.exit(any(name.split('.')[0] == 'textual' for name in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+@screen((160, 45))
+async def test_the_cards_are_drawn_again_only_when_they_change(screen, monkeypatch):
+    """Each line once made the cards on the right vanish for a moment."""
+    await screen.enter(f"/open {DEMO}")
+    drawn = []
+    update = Static.update
+
+    def watched(self, *args, **options):
+        drawn.append(self.id)
+        return update(self, *args, **options)
+
+    monkeypatch.setattr(Static, "update", watched)
+    for line in ("/help", "3", "/leads", "/nothing"):
+        await screen.enter(line)
+    assert not {"facts", "scope", "totals", "keys"} & set(drawn)
+    await screen.enter("/region us-east-1")
+    assert "facts" in drawn and "scope" in drawn
+
+
+@screen((160, 45))
+async def test_particles_never_cover_text_that_was_not_part_of_an_update(screen):
+    """An update of the left half shows the right half as empty. Its text is still there."""
+    await screen.enter(f"/open {DEMO}")
+    screen.app.screen.refresh()
+    await screen.pilot.pause()
+    facts = screen.app.query_one("#facts").region
+    before = [bytes(row[facts.x : facts.right]) for row in screen.app.backdrop._open]
+    assert any(b"\0" in row for row in before)  # There is text the particles must avoid.
+    for line in ("/help", "/nothing", "3"):
+        await screen.enter(line)
+        after = [bytes(row[facts.x : facts.right]) for row in screen.app.backdrop._open]
+        assert after == before

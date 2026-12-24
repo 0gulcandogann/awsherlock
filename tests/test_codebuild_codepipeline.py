@@ -3,6 +3,7 @@
 import json
 import logging
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from botocore.exceptions import ClientError
@@ -144,7 +145,7 @@ class Client:
 
 
 def context(client):
-    session = SimpleNamespace(client=lambda service, **options: client)
+    session = SimpleNamespace(client=lambda service, **options: client, events=Mock())
     return ScanContext(ACCOUNT, "arn", "aws", None, REGION, session=session)
 
 

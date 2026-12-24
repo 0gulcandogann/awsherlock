@@ -849,7 +849,7 @@ it shows the account, the model and what is known so far.
 | `/leads` | List related findings worth reviewing together |
 | `/cis` | Findings by the CIS AWS Foundations Benchmark 5.0.0 |
 | `/paths` | How an IAM identity could make itself an administrator |
-| `/fix 3`, or `/fix` for the open finding | Commands and Terraform that correct it. AWSherlock runs none of them |
+| `/fix 3`, or `/fix` for the open finding | Commands and Terraform that correct it. AWSherlock runs none of them. After `/leads` the number stands for all findings of that lead |
 | `/copy` | Put the commands of the open fix on the clipboard, each on one line |
 | `/fix all` | Save the fixes for every finding as Markdown |
 | `/diff`, or `/diff before.json` | What changed since the scan before, or since a saved one |
@@ -869,8 +869,26 @@ it shows the account, the model and what is known so far.
 | `/update` | Install the newest version and leave |
 | `/help`, `/clear`, `/exit` | |
 
-Type `/` to see the commands; arrow keys and Tab choose. Page Up and Page Down scroll.
-Ctrl+C copies selected text, and pressed twice it leaves.
+Type `/` to see the commands. Any part of a name finds one, and so does a word about what it does,
+such as `/administrator`. After a command the menu offers what it can take: services, regions,
+profiles, files, findings and models.
+
+| Key | Does |
+| --- | --- |
+| Tab | Complete the first or the marked entry |
+| Arrow keys | Move in the menu; without a menu, bring back lines you typed before |
+| Enter | Send the line. While something runs, the line waits for its turn |
+| Esc | Close the menu, or stop what is running |
+| Page Up, Page Down | Scroll |
+| Ctrl+C | Copy the marked text, else clear the line, else stop, and pressed twice leave |
+
+A stopped scan sends nothing more to AWS after the requests that are already on their way, and none
+of it is kept. A question to Codex or Kiro ends at once. With Bedrock or the Anthropic API the
+request that is on its way is still answered and billed, but no further one is sent. Lines that
+waited are not sent after a step that stopped or failed.
+
+The last 300 lines you typed are kept in `~/.awsherlock/history.jsonl` on your computer, questions
+included. `AWSHERLOCK_NO_HISTORY=1` turns that off.
 
 **It works without a model.** Scans, findings, leads and reports need only AWS access. Any
 other text is a question, which needs a model you choose

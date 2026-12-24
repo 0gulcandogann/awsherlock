@@ -25,6 +25,7 @@ HOME, WORKING, QUIET = (0, 0.08), (55, 0.14), (70, 0.025)
 _FAINT_STEP = 5
 _VANISH = 0.5  # Seconds until the words are gone.
 _FREE, _TEXT, _RAISED = 0, 1, 2
+Paint = Callable[[int, dict[int, Strip | None], tuple[int, int]], None]
 
 
 @lru_cache(maxsize=8192)
@@ -129,11 +130,17 @@ class Backdrop:
 
     # Textual's own updates
 
-    def paint(self, y: int, line: dict[int, Strip | None], paper: tuple) -> None:
-        """Fill the empty paper cells of one finished screen line."""
+    def paint(
+        self, y: int, line: dict[int, Strip | None], paper: tuple, span: tuple[int, int]
+    ) -> None:
+        """Fill the empty paper cells of one finished screen line.
+
+        Only the columns in span were really drawn. The others look empty even if they have text.
+        """
         if y >= len(self._rows):
             return
-        used = self._used[y]
+        known = self._used[y]
+        used = bytearray(known)
         for start, strip in line.items():
             x = start
             for text, style, _ in strip or ():
@@ -151,7 +158,9 @@ class Backdrop:
                     )
                     x += size
         width = self.field.width
-        del used[width:]
+        first, last = max(0, span[0]), min(width, span[1])
+        known[first:last] = used[first:last]
+        used = known
         free = bytearray(value == _FREE for value in used)
         for x, value in enumerate(used):
             if value == _TEXT:
@@ -232,7 +241,7 @@ class Backdrop:
 class _FieldCompositor(Compositor):
     """Textual's compositor with one more step. Private API; pyproject pins the version."""
 
-    def __init__(self, paint: Callable[[int, dict[int, Strip | None]], None]) -> None:
+    def __init__(self, paint: Paint) -> None:
         super().__init__()
         self._paint = paint
 
@@ -242,11 +251,11 @@ class _FieldCompositor(Compositor):
         chops = super()._render_chops(crop, is_rendered_line)
         for y, line in enumerate(chops):
             if is_rendered_line(y):
-                self._paint(y, line)
+                self._paint(y, line, crop.column_span)
         return chops
 
 
 class HarnessScreen(Screen):
-    def __init__(self, paint: Callable[[int, dict[int, Strip | None]], None]) -> None:
+    def __init__(self, paint: Paint) -> None:
         super().__init__(id="_default")
         self._compositor = _FieldCompositor(paint)
