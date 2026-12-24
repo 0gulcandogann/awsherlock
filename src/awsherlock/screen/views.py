@@ -418,6 +418,8 @@ def fix_view(finding: Finding, fix: Fix) -> RenderableType:
     ]
     if fix.careful:
         parts.append(Text.assemble(("\nCareful  ", f"bold {ORANGE}"), (fix.careful, INK)))
+    if fix.cost:
+        parts.append(Text.assemble(("\nCost  ", f"bold {ORANGE}"), (fix.cost, INK)))
     parts += _commands("Check first", fix.check)
     parts += _commands("Change", fix.change)
     parts += _commands("Undo", fix.undo)

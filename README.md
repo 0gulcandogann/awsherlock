@@ -100,6 +100,16 @@ clients it cannot.
 When you ask, account IDs, resource names and evidence go to the model you chose. Without a question
 nothing about your account is sent to anyone but AWS. Secret values are never collected.
 
+## What it costs
+
+AWSherlock is free, and so are most of its requests to AWS. A scan of a small account sends about 65 and a
+`/load` about 90. AWS bills only those to S3, KMS and Secrets Manager, and CloudWatch after a million a
+month. With December 2026 prices that is less than a hundredth of a cent, and about one cent for a scan of
+500 buckets, 500 secrets and 200 keys.
+
+What a finding recommends can cost money, for example logs or a NAT gateway. `/fix` then says how much, with
+AWS's price page. Questions to a model count against your plan, or are billed by your provider.
+
 ## When another tool is the better choice
 
 AWSherlock has 69 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
@@ -112,11 +122,17 @@ somebody could get in.
 
 ## What has been tested
 
-The test suite runs on Linux, Windows and macOS. Scans also ran against a local
-[AWS emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md) and one small live account that had
-IAM, S3, EC2, Lambda and KMS in use. The commands of `/fix` ran on the emulator only. Codex answered
-real questions about the demo data. Kiro is untested. If something looks wrong,
-[open an issue](https://github.com/0gulcandogann/awsherlock/issues).
+The test suite runs on Linux, Windows and macOS. All 20 services were read on a live account, and what was
+in use there agreed with the AWS CLI: IAM, S3, EC2, Lambda, KMS and API Gateway. The others, such as RDS,
+DynamoDB, ECS and SQS, answered with empty lists there. Their checks are tested with an
+[AWS emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md) or scripted answers.
+
+The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data. Kiro is
+untested.
+
+If you use one of those services, a scan of yours is worth more than another test of ours. Is a result
+wrong or missing? [Tell us](https://github.com/0gulcandogann/awsherlock/issues/new?template=wrong-result.yml),
+it takes a minute.
 
 ## More
 
