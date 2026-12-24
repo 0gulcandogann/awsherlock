@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The root user is checked: access keys (`AWSH-IAM-013`) and a missing second factor (`AWSH-IAM-014`),
+  both critical, also as requirements 1.3 and 1.4 in `/cis`. This needs one more read permission,
+  `iam:GetAccountSummary`, which `SecurityAudit` includes.
+- Policies that only allow writing logs are no longer reported as wildcard resources. Every Lambda
+  function has such a policy.
+
 ## v0.15.0 — 2026-12-24
 
 - The cards beside the conversation no longer flicker. After each line the particles painted over

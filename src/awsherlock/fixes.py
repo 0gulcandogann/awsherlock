@@ -547,9 +547,11 @@ def _private_builds(finding: Finding) -> Fix:
     )
 
 
-def _decide(*steps: str, look: Callable[[Finding], tuple[Call, ...]] | None = None):
+def _decide(
+    *steps: str, look: Callable[[Finding], tuple[Call, ...]] | None = None, careful: str = ""
+):
     def write(finding: Finding) -> Fix:
-        return Fix(check=look(finding) if look else (), steps=steps)
+        return Fix(careful=careful, check=look(finding) if look else (), steps=steps)
 
     return write
 
@@ -598,6 +600,21 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-IAM-010": _decide(*_TRUST),
     "AWSH-IAM-011": _decide("Add the identity to your inventory, or retire it with its owner."),
     "AWSH-IAM-012": _decide(*_TRUST),
+    "AWSH-IAM-013": _decide(
+        "Find what uses the key: sign in as the root user and open Security credentials. "
+        "Each key shows when and for which service it was last used.",
+        "Give that program a role, or an IAM user with only the permissions it needs.",
+        "Deactivate the key there and wait a few days. It can be activated again until you delete it.",
+        "Delete the key. In an organization, centralized root access can remove it for a member account.",
+        careful="Whatever uses the key stops working when it is deactivated.",
+    ),
+    "AWSH-IAM-014": _decide(
+        "Sign in as the root user and open Security credentials.",
+        "Under Multi-factor authentication, assign a device: a passkey or security key, or an "
+        "authenticator app.",
+        "Add a second device and keep it in another place. AWS allows up to eight.",
+        careful="Without the device it takes time to get back into the root user.",
+    ),
     "AWSH-S3-001": _public_access,
     "AWSH-S3-002": _bucket_encryption,
     "AWSH-S3-003": _bucket_versioning,

@@ -567,6 +567,8 @@ def test_organization_preserves_identity_config_and_account_isolation(
         original = snapshot_at(context)
         resources = []
         for resource in original.services["iam"].resources:
+            if resource.resource_type == "root_user":
+                continue  # It needs nobody's approval.
             arn = resource.resource_arn.replace(ACCOUNT, target.account_id)
             data = {
                 **resource.data,

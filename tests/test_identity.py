@@ -17,6 +17,7 @@ from awsherlock.identity_config import IdentityOptions, validate_inventory
 from awsherlock.identity_facts import trust_fact
 from awsherlock.reporting import render_html
 from awsherlock.snapshot import read_snapshot, write_snapshot, SnapshotError
+from iam_answers import ACCOUNT_SUMMARY
 from test_s3 import aws_error
 
 NOW = datetime(2026, 9, 17, tzinfo=timezone.utc)
@@ -95,6 +96,7 @@ def identity_context():
         paginate=Mock(return_value=pages[operation])
     )
     iam.get_login_profile.side_effect = aws_error("NoSuchEntity")
+    iam.get_account_summary.return_value = ACCOUNT_SUMMARY
     clients = {"iam": iam}
     for service, operation, key in [
         ("lambda", "list_functions", "Functions"),

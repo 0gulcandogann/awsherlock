@@ -981,14 +981,20 @@ async def test_first_command_makes_the_words_vanish_and_fades_the_particles(scre
     app = screen.app
     backdrop, center = app.backdrop, app.backdrop.place
     assert backdrop.mark is LARGE and backdrop.gone == 0 and backdrop.faint == HOME[0]
-    app.submit("/help")
-    await screen.pilot.pause()
-    top, seen = app.query_one("#log").region, []
-    while backdrop.gone < 1:
+    seen, advance = [], backdrop.advance
+
+    def watch(seconds):  # Every frame, because a slow computer shows only a few.
+        advance(seconds)
         seen.append((backdrop.gone, backdrop.faint))
         assert backdrop.place == center  # They crumble where they are.
+
+    backdrop.advance = watch
+    app.submit("/help")
+    await screen.pilot.pause()
+    top = app.query_one("#log").region
+    while backdrop.gone < 1:
         await asyncio.sleep(0.01)
-    assert len(set(seen)) > 1 and seen == sorted(seen)  # A slow computer shows fewer steps.
+    assert any(0 < gone < 1 for gone, _ in seen) and seen == sorted(seen)
     await settled(app)
     await screen.pilot.pause()
     assert app.query_one("#log").region == top and top.y == 1  # The answer has the whole page.

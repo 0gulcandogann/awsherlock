@@ -149,6 +149,28 @@ def _read_entry(
     return result
 
 
+def _read_root(context: ScanContext, client: Any) -> CollectionResult:
+    """The account summary says what credentials the root user has, not what they are."""
+    root = _resource(
+        context, "root_user", "root", f"arn:{context.partition}:iam::{context.account_id}:root", {}
+    )
+    result = CollectionResult([root])
+    try:
+        response = client.get_account_summary()
+        summary = response.get("SummaryMap") if isinstance(response, dict) else None
+        if not isinstance(summary, dict):
+            raise InvalidResponse()
+        keys, mfa = summary.get("AccountAccessKeysPresent"), summary.get("AccountMFAEnabled")
+        password = summary.get("AccountPasswordPresent", 1)
+        if any(type(number) is not int for number in (keys, mfa, password)):
+            raise InvalidResponse()
+        root.data["root_keys"] = {"present": keys > 0}
+        root.data["root_mfa"] = {"sign_in": password > 0, "mfa": mfa > 0}
+    except AWS_ERRORS as error:
+        result.issues.append(CollectionIssue("root", "GetAccountSummary", error_message(error)))
+    return result
+
+
 def collect_iam(context: ScanContext, *, now: datetime | None = None) -> CollectionResult:
     now = now or datetime.now(timezone.utc)
     failed, entries = [], []
@@ -186,6 +208,8 @@ def collect_iam(context: ScanContext, *, now: datetime | None = None) -> Collect
 
     # IAM allows fewer requests a second than other services, and every user needs several.
     result = side_by_side(read, entries, at_once=4)
+    if client is not None:
+        result.add(_read_root(context, client))
     result.issues += failed
     if context.identity_options is not None:
         from awsherlock.collectors.identity import enrich_identities

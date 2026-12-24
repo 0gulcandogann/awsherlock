@@ -21,6 +21,8 @@ SCHEMAS = {
     ("iam", "console_mfa"): {"console": bool, "mfa": bool},
     ("iam", "key_age"): {"active": bool, "days": int},
     ("iam", "key_stale"): {"days": int, "never_used": bool},
+    ("iam", "root_keys"): {"present": bool},
+    ("iam", "root_mfa"): {"sign_in": bool, "mfa": bool},
     ("ec2", "metadata"): {"endpoint": str, "tokens": str},
     ("ec2", "addresses"): [str],
     ("ec2", "encrypted"): bool,

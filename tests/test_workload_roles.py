@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from botocore.exceptions import ClientError
 
+from iam_answers import ACCOUNT_SUMMARY
 from awsherlock.aws.context import ScanContext
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.leads import investigation_leads
@@ -26,6 +27,9 @@ class Fake:
 
     def client(self, service, **options):
         return self
+
+    def get_account_summary(self):
+        return ACCOUNT_SUMMARY
 
     def get_paginator(self, operation):
         instance = {

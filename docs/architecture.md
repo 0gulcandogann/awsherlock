@@ -8,7 +8,7 @@ adds no dependencies or AWS API calls.
 
 1. `aws/session.py` verifies the caller/expected account and creates `ScanContext`.
    Collectors receive that context and use its cached SDK clients.
-2. `registry.py` describes 13 services, seven default selections, 48 checks and
+2. `registry.py` describes 13 services, seven default selections, 50 checks and
    normalized fact allowlists. Collectors retain valid facts alongside sanitized
    `CollectionIssue` failures. No secret-value retrieval occurs.
 3. `snapshot.py` saves normalized Resources and positive Relationships as schema
