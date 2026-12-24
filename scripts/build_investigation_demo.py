@@ -127,6 +127,42 @@ def bucket(name):
     )
 
 
+def settings():
+    """What belongs to the whole account is in order. The findings are elsewhere."""
+    root = {"root_keys": {"present": False}, "root_mfa": {"sign_in": True, "mfa": True}}
+    passwords = {"password_policy": {"length": 16, "remembered": 24}}
+    vpc = "vpc-00000000000000001"
+    for service, kind, name, region, arn, data in (
+        ("iam", "root_user", "root", None, f"arn:aws:iam::{ACCOUNT}:root", root),
+        ("iam", "password_policy", "password-policy", None, None, passwords),
+        (
+            "ec2",
+            "regional-settings",
+            f"ec2:{REGION}",
+            REGION,
+            None,
+            {"ebs_default_encryption": True},
+        ),
+        (
+            "ec2",
+            "vpc",
+            vpc,
+            REGION,
+            f"arn:aws:ec2:{REGION}:{ACCOUNT}:vpc/{vpc}",
+            {"flow_logs": True},
+        ),
+    ):
+        yield Resource(
+            service=service,
+            resource_type=kind,
+            account_id=ACCOUNT,
+            region=region,
+            resource_id=name,
+            resource_arn=arn,
+            data=data,
+        )
+
+
 def runs_as(workload, target):
     return Relationship(
         source=ref(workload),
@@ -143,7 +179,7 @@ def build() -> Snapshot:
     vm_role = role("example-batch-role", "ec2.amazonaws.com")
     data = bucket("example-demo-bucket")
     services = {}
-    for item in (fn, vm, fn_role, vm_role, data):
+    for item in (fn, vm, fn_role, vm_role, data, *settings()):
         services.setdefault(item.service, CollectionResult()).resources.append(item)
     metadata = ScanMetadata(
         scan_id="synthetic-investigation-demo",

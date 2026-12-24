@@ -4,10 +4,10 @@ import importlib.util
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Thread
-from time import monotonic
+from time import monotonic, time
 from typing import Any
 
 from botocore.exceptions import BotoCoreError
@@ -49,7 +49,7 @@ from awsherlock.leads import investigation_leads
 from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
-from awsherlock.screen import cards, complete, night, recall, theme, views
+from awsherlock.screen import cards, complete, kept, night, recall, theme, views
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
@@ -205,6 +205,8 @@ class HarnessApp(App[str]):
             "/load": self.command_load,
             "/report": self.command_report,
             "/open": self.command_open,
+            "/last": self.command_last,
+            "/keep": self.command_keep,
             "/profile": self.command_profile,
             "/region": self.command_region,
             "/model": self.command_model,
@@ -451,7 +453,9 @@ class HarnessApp(App[str]):
             del labels[2]
         self.put("#scope", (labels, room), lambda: cards.scope(labels, room - 8))
         self.put("#totals", totals, lambda: totals)
-        self.put("#keys", self.at_home, lambda: views.keys(home=self.at_home))
+        last = kept.age(self.profile, time()) if self.at_home and not self.snapshot_name else None
+        shown = (self.at_home, None if last is None else views.ago(last))
+        self.put("#keys", shown, lambda: views.keys(home=self.at_home, last=last))
         name = self.model_name() if self.provider else None
         says = scope, name, [id(scan) for scan in self.scans]
         self.put("#facts", says, lambda: views.side(scope, name, self.scans, items, leads))
@@ -489,6 +493,8 @@ class HarnessApp(App[str]):
             found = [*DESTINATIONS.items(), ("claude", "Claude Code"), ("none", "commands only")]
         elif command == "/theme":
             found = [("dark", ""), ("light", "")]
+        elif command == "/keep":
+            found = [("on", ""), ("off", "delete what was kept")]
         elif command == "/findings":
             counts = Counter(
                 word
@@ -903,6 +909,8 @@ class HarnessApp(App[str]):
                 self.show(
                     Text("Some checks could not finish. /coverage explains why.", style=theme.MUTED)
                 )
+            if kept.is_on() and not kept.save(self.profile, [scan.snapshot for scan in scans]):
+                self.problem("This scan could not be kept for next time.")
 
         self.work_on(
             f"Scanning {', '.join(services)}",
@@ -1164,6 +1172,53 @@ class HarnessApp(App[str]):
         self.snapshot_name = path.name
         self.set_session(session)
         self.show_findings(None)
+
+    def command_last(self, value: str) -> None:
+        """Show the kept scan again. AWS stays reachable, so /scan and then /diff work."""
+        if not kept.is_on():
+            self.problem("No scan is kept. Type /keep on, and the next one is there next time.")
+            return
+        if self.session is None or not self.session.can_scan:
+            self.problem("Type /profile and a name first, so that it is clear which scan to open.")
+            return
+        snapshots = kept.load(self.profile)
+        if not snapshots:
+            self.problem("No scan of this profile is kept yet. Type /scan.")
+            return
+        self.previous = []
+        self.scans = [self.session.add_snapshot(snapshot) for snapshot in snapshots]
+        self.show_findings(None)
+        data = snapshots[0].metadata
+        when = views.ago((datetime.now(UTC) - data.started_at).total_seconds())
+        self.show(
+            views.notice(
+                f"This scan of account {data.account_id} is from {when}. Type /scan and then /diff "
+                "to see what changed since."
+            )
+        )
+
+    def command_keep(self, value: str) -> None:
+        """Account data goes to the disk only after a clear yes."""
+        choice = value.lower()
+        if choice not in {"on", "off"}:
+            now = "on" if kept.is_on() else "off"
+            self.show(
+                views.notice(
+                    f"Keeping the last scan is {now}. With /keep on, the last scan of each profile "
+                    "stays in your home folder with account IDs and resource names, without "
+                    "secrets. /keep off deletes it."
+                )
+            )
+            return
+        if not kept.turn(choice == "on"):
+            self.problem("That could not be written to your home folder.")
+            return
+        if choice == "off":
+            self.show(views.notice("Nothing is kept any more, and what was kept is deleted."))
+            return
+        if self.scans and self.session is not None and self.session.can_scan:
+            kept.save(self.profile, [scan.snapshot for scan in self.scans])
+        self.show(views.notice("The last scan of each profile stays here. /last opens it."))
 
     def command_profile(self, value: str) -> None:
         if value:

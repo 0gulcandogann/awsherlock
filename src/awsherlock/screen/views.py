@@ -41,6 +41,8 @@ COMMANDS = (
     ("/report", "Save the HTML report"),
     ("/save", "Save this scan to open or compare later"),
     ("/open", "Load a saved snapshot file"),
+    ("/last", "Go on with the last scan of this profile"),
+    ("/keep", "Whether the last scan stays on this computer: on or off"),
     ("/profile", "Show or change the AWS profile"),
     ("/region", "Change the regions, for example eu-west-1,us-east-1"),
     ("/model", "Choose who answers, from the AI plans on this computer"),
@@ -190,10 +192,19 @@ def edition(version: str, newer: str | None) -> Text:
     return line.append(version, style=MUTED)
 
 
-def keys(*, home: bool) -> Text:
+def ago(seconds: float) -> str:
+    """How long ago, as exact as somebody wants to know it."""
+    for size, unit in ((86_400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds >= size:
+            return f"{count(int(seconds // size), unit)} ago"
+    return "just now"
+
+
+def keys(*, home: bool, last: float | None = None) -> Text:
     """Short hints below the prompt: the key is bright, what it does is quiet."""
+    saved = ("/open", "a saved scan") if last is None else ("/last", f"scan, {ago(last)}")
     hints = (
-        (("/scan", "to begin"), ("/open", "a saved scan"), ("/help", "every command"))
+        (("/scan", "to begin"), saved, ("/help", "every command"))
         if home
         else (("/", "commands"), ("tab", "complete"), ("↑", "history"), ("ctrl+c", "leave"))
     )

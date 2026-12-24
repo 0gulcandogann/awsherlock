@@ -56,6 +56,28 @@
               "203.0.113.25"
             ]
           }
+        },
+        {
+          "service": "ec2",
+          "resource_type": "regional-settings",
+          "account_id": "000000000000",
+          "region": "eu-central-1",
+          "resource_id": "ec2:eu-central-1",
+          "resource_arn": null,
+          "data": {
+            "ebs_default_encryption": true
+          }
+        },
+        {
+          "service": "ec2",
+          "resource_type": "vpc",
+          "account_id": "000000000000",
+          "region": "eu-central-1",
+          "resource_id": "vpc-00000000000000001",
+          "resource_arn": "arn:aws:ec2:eu-central-1:000000000000:vpc/vpc-00000000000000001",
+          "data": {
+            "flow_logs": true
+          }
         }
       ],
       "issues": []
@@ -175,6 +197,37 @@
               "status": "supported",
               "external_id_condition": false,
               "source_identity_condition": false
+            }
+          }
+        },
+        {
+          "service": "iam",
+          "resource_type": "root_user",
+          "account_id": "000000000000",
+          "region": null,
+          "resource_id": "root",
+          "resource_arn": "arn:aws:iam::000000000000:root",
+          "data": {
+            "root_keys": {
+              "present": false
+            },
+            "root_mfa": {
+              "sign_in": true,
+              "mfa": true
+            }
+          }
+        },
+        {
+          "service": "iam",
+          "resource_type": "password_policy",
+          "account_id": "000000000000",
+          "region": null,
+          "resource_id": "password-policy",
+          "resource_arn": null,
+          "data": {
+            "password_policy": {
+              "length": 16,
+              "remembered": 24
             }
           }
         }
