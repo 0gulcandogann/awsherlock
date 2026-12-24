@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.18.0 — 2026-12-24
 
 - `/fix` says what AWS charges after a correction, with a price and the page of the service, for example
   that a NAT gateway costs about $38 a month. The README says what a scan costs.
