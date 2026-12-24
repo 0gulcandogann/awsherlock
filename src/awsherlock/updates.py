@@ -25,11 +25,16 @@ STATE = Path.home() / ".awsherlock" / "update.json"
 OFF = "AWSHERLOCK_NO_UPDATE_CHECK"
 _DAY = 24 * 60 * 60
 _AGAIN = 4 * 60 * 60  # A release may have come out just after the last answer.
+_SPREADING = 60 * 60  # Until all servers of PyPI know a release. It is minutes, usually.
 _VERSION = re.compile(r"\d{1,5}(\.\d{1,5}){1,3}")
 
 
 class UpdateError(Exception):
     """The update could not be done; the text says what to do instead."""
+
+
+class NotThereYet(UpdateError):
+    """The release exists, but the installer cannot get it for a few more minutes."""
 
 
 def _number(version: str) -> tuple[int, ...]:
@@ -78,6 +83,30 @@ def _remembered() -> tuple[float, str]:
         return 0.0, ""
 
 
+def _remember(latest: str) -> None:
+    try:
+        STATE.parent.mkdir(exist_ok=True)
+        STATE.write_text(json.dumps({"checked": time(), "latest": latest}), "utf-8")
+    except OSError:
+        pass  # It asks again next time.
+
+
+def newest() -> str | None:
+    """The newest release for somebody who wants it now.
+
+    Some servers of PyPI answer with the version before for a while. What another one said just
+    now counts too, so that this never contradicts the notice.
+    """
+    found = fetch_latest()
+    checked, known = _remembered()
+    fresh = 0 <= time() - checked < _SPREADING
+    if is_newer(known) and (found is None or (fresh and is_newer(known, found))):
+        return known
+    if found is not None:
+        _remember(found)
+    return found
+
+
 def available() -> str | None:
     """A newer release to tell the person about. Uses the last answer of PyPI while it is fresh."""
     if not wanted():
@@ -87,11 +116,7 @@ def available() -> str | None:
         found = fetch_latest()
         if found is not None:
             latest = found
-            try:
-                STATE.parent.mkdir(exist_ok=True)
-                STATE.write_text(json.dumps({"checked": time(), "latest": found}), "utf-8")
-            except OSError:
-                pass  # It asks again next time.
+            _remember(found)
     return latest if is_newer(latest) else None
 
 
@@ -196,11 +221,11 @@ def update(*, main: bool = False) -> str:
         return f"AWSherlock {version} from GitHub main is installed."
     if version != __version__:
         return f"Updated AWSherlock from {__version__} to {version}. Start it again to use it."
-    latest = fetch_latest()
+    latest = newest()
     if latest and is_newer(latest, version):
-        raise UpdateError(
-            f"Version {latest} is out, but {version} is still installed. Try again in a few "
-            f"minutes, or run: {by_hand()}"
+        raise NotThereYet(
+            f"PyPI is still handing out {latest} to its servers, so {version} is still installed. "
+            f"Try again in a few minutes, or run: {by_hand()}"
         )
     ending = "There is no newer release." if latest else "PyPI could not be asked for a newer one."
     return f"AWSherlock {version} is installed. {ending}"

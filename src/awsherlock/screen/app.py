@@ -1239,7 +1239,7 @@ class HarnessApp(App[str]):
             else:
                 self.show(views.notice(f"{__version__} is the newest version."))
 
-        self.work_on("Checking for a new version", updates.fetch_latest, decide)
+        self.work_on("Checking for a new version", updates.newest, decide)
 
     # Questions
 

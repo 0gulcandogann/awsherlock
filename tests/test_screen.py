@@ -84,6 +84,7 @@ def aws(monkeypatch, tmp_path):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(night, "SETTINGS", tmp_path / "home" / "screen.json")
+    monkeypatch.setattr("awsherlock.updates.STATE", tmp_path / "home" / "update.json")
     source = read_snapshot(DEMO)
     state = SimpleNamespace(scans=[], sign_in=[])
 
