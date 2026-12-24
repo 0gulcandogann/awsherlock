@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choosing Claude Code in `/model` no longer leaves the screen for Claude Code, and no longer drops the
+  question that was waiting. The page says who can answer here, and `/claude` opens Claude Code.
 - Two more checks in every EC2 scan, both LOW: rules in the default security group of a VPC
   (`AWSH-EC2-009`) and a network ACL that lets everybody reach SSH or RDP (`AWSH-EC2-010`). They need one
   more read permission, `ec2:DescribeNetworkAcls`, which `SecurityAudit` includes.

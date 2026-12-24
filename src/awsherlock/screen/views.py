@@ -952,6 +952,27 @@ def models_view(
     return section("Model", *lines)
 
 
+def claude_view(waiting: bool) -> RenderableType:
+    """Why a Claude plan cannot answer here, and what can."""
+    rows = [
+        ("/claude", "opens Claude Code with these scans. Close it to come back here."),
+        ("/model anthropic", "Claude answers on this page, with an API key. Billed by use."),
+        ("/model bedrock", "Claude answers on this page, with your AWS account. Billed by use."),
+        ("/model codex", "OpenAI's model answers on this page, with your ChatGPT plan."),
+    ]
+    lines = [
+        Text("Your Claude plan answers in Claude Code itself, not on this page.\n", style=INK),
+        facts(rows),
+        Text(
+            "\nClaude Code asks once in every folder whether you trust it. That question is its own.",
+            style=MUTED,
+        ),
+    ]
+    if waiting:
+        lines.append(Text("Your question is kept until you choose another model.", style=MUTED))
+    return section("Claude", *lines)
+
+
 def notice(text: str, *, problem: bool = False) -> Text:
     """A one-line result. Problems carry a word, not only a color."""
     line = Text()

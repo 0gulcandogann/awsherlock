@@ -704,6 +704,19 @@ async def test_a_question_waits_until_somebody_can_answer(screen, plans):
 
 
 @screen()
+@pytest.mark.parametrize("choice", ["3", "/model claude", "/model Claude opus"])
+async def test_choosing_claude_keeps_the_page_and_the_question(screen, plans, monkeypatch, choice):
+    monkeypatch.setattr("awsherlock.screen.app.open_claude", lambda session: pytest.fail("opened"))
+    await screen.enter("Which role first?")
+    await screen.enter(choice)
+    page = " ".join(screen.page().split())
+    assert "answers in Claude Code itself" in page and "Your question is kept" in page
+    assert plans == [] and screen.app.provider is None
+    await screen.enter("1")
+    assert plans == [(None, "Which role first?")]
+
+
+@screen()
 async def test_a_waiting_question_is_dropped_when_something_else_comes_first(screen, plans):
     await screen.enter("Which role first?")
     await screen.enter("/help")
@@ -727,6 +740,8 @@ async def test_subscriptions_are_offered_and_claude_code_gets_the_terminal(scree
     await screen.enter("/model codex")
     assert "They use your ChatGPT plan" in screen.page() and screen.app.provider == "codex"
     await screen.enter("/model claude")
+    assert opened == [] and "/claude" in screen.page() and screen.app.provider == "codex"
+    await screen.enter("/claude")
     assert len(opened) == 1 and len(screen.app.scans) == 1
     assert "were not checked" in " ".join(screen.page().split())
     assert screen.app.provider == "codex"

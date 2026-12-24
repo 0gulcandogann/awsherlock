@@ -490,7 +490,7 @@ class HarnessApp(App[str]):
             with suppress(BotoCoreError, OSError):
                 found = [(entry.name, entry.region or "no region") for entry in list_profiles()]
         elif command == "/model":
-            found = [*DESTINATIONS.items(), ("claude", "Claude Code"), ("none", "commands only")]
+            found = [*DESTINATIONS.items(), ("none", "commands only")]
         elif command == "/theme":
             found = [("dark", ""), ("light", "")]
         elif command == "/keep":
@@ -1253,10 +1253,10 @@ class HarnessApp(App[str]):
 
     def choose_model(self, provider: str, model: str | None) -> None:
         """Take this one, and send the question that made the person choose."""
-        question, self.waiting = self.waiting, None
-        if provider == "claude":
-            self.command_claude("")
+        if provider == "claude":  # A choice must not take the screen away or drop the question.
+            self.show(views.claude_view(self.waiting is not None))
             return
+        question, self.waiting = self.waiting, None
         if provider != "none" and not self.has_package(
             "mcp" if provider in AGENTS else "anthropic"
         ):
