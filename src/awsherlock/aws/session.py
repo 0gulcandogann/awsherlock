@@ -1,10 +1,10 @@
 """Create AWS sessions using the standard SDK credential chain."""
 
-import re
+from __future__ import annotations
 
-import boto3
-from boto3.session import Session
-from botocore.config import Config
+import re
+from typing import TYPE_CHECKING
+
 from botocore.exceptions import (
     BotoCoreError,
     ClientError,
@@ -16,6 +16,11 @@ from botocore.exceptions import (
 )
 
 from awsherlock.aws.context import ScanContext
+from awsherlock.aws.sdk import boto3
+
+if TYPE_CHECKING:
+    from boto3.session import Session
+    from botocore.config import Config
 
 
 class SessionError(RuntimeError):

@@ -84,7 +84,8 @@ security risk.
 
 ## Ask with the plan you already have
 
-Scanning needs no AI. Questions do, and no model is called until you choose one.
+Scanning needs no AI. Questions do, and no model is called until you choose one. Type `/model` to see
+the AI plans that are signed in on your computer, and choose one by its number.
 
 | Your plan | In the screen | As a command |
 | --- | --- | --- |

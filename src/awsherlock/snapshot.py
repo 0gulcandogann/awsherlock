@@ -5,10 +5,10 @@ import re
 from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 from uuid import uuid4
 
 from awsherlock import __version__
@@ -201,6 +201,59 @@ def capture_snapshot(
         if failed is not None:
             failed.result()
     return Snapshot(metadata, results, project_relationships(results), CURRENT_SCHEMA_VERSION)
+
+
+# The same answer in every region, so one collection serves all of them.
+_ACCOUNT_WIDE = ("iam", "s3")
+_REGIONS_AT_ONCE = 4
+
+
+def capture_regions(
+    contexts: list[ScanContext],
+    services: list[str],
+    progress: Callable[[str, int, int], None] | None = None,
+    *,
+    max_workers: int = 1,
+    capture: Callable[..., Snapshot] = capture_snapshot,
+) -> list[Snapshot]:
+    """One snapshot per region, collected side by side. Each is complete on its own."""
+    shared = [service for service in services if service in _ACCOUNT_WIDE]
+    regional = [service for service in services if service not in _ACCOUNT_WIDE]
+    parts = [(contexts[0], shared)] if shared else []
+    parts += [(context, regional) for context in contexts] if regional else []
+    total = sum(len(names) for _, names in parts)
+    finished = [0] * len(parts)
+    lock = Lock()
+
+    def collect(index: int) -> Snapshot:
+        context, names = parts[index]
+
+        def report(stage: str, completed: int, _: int) -> None:
+            with lock:
+                finished[index] = completed
+                if progress is not None:
+                    progress(stage, sum(finished), total)
+
+        return capture(context, names, report, max_workers=min(max_workers, len(names)))
+
+    with ThreadPoolExecutor(min(_REGIONS_AT_ONCE, len(parts)), "awsherlock-region") as pool:
+        captured = list(pool.map(collect, range(len(parts))))
+    first = captured[0]
+    own = captured[1:] if shared else captured
+    snapshots = []
+    for index, context in enumerate(contexts):
+        metadata = own[index].metadata if regional else first.metadata
+        found = {**(first.services if shared else {}), **(own[index].services if regional else {})}
+        results = {service: found[service] for service in services}
+        snapshots.append(
+            Snapshot(
+                replace(metadata, scan_id=str(uuid4()), region=context.region),
+                results,
+                project_relationships(results),
+                CURRENT_SCHEMA_VERSION,
+            )
+        )
+    return snapshots
 
 
 def snapshot_from_dict(data: object) -> Snapshot:

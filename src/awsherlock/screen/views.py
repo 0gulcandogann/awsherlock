@@ -11,6 +11,7 @@ from rich.table import Table
 from rich.text import Text
 
 from awsherlock.agent.citations import Citations
+from awsherlock.agent.plans import Model, Plan
 from awsherlock.agent.session import Scan, coverage_rows
 from awsherlock.branding import terminal_text
 from awsherlock.load.models import LoadFinding, Measurement
@@ -18,7 +19,7 @@ from awsherlock.load.rules import number as number_text, shown_trend, sparkline,
 from awsherlock.models import Finding, Severity
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
-from awsherlock.screen.cards import Card, meter, stack
+from awsherlock.screen.cards import DOTS, Card, meter, stack
 from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ORANGE, PURPLE
 
 COMMANDS = (
@@ -32,7 +33,7 @@ COMMANDS = (
     ("/open", "Load a saved snapshot file"),
     ("/profile", "Show or change the AWS profile"),
     ("/region", "Change the regions, for example eu-west-1,us-east-1"),
-    ("/model", "Who answers: codex, kiro, bedrock, anthropic or none"),
+    ("/model", "Choose who answers, from the AI plans on this computer"),
     ("/claude", "Open your Claude Code with these scans"),
     ("/theme", "Switch between light and dark"),
     ("/clear", "Clear the page"),
@@ -68,6 +69,12 @@ class LeadItem:
 class WorkflowItem:
     finding: WorkflowFinding
     links: tuple[RoleLink, ...]
+
+
+@dataclass(frozen=True)
+class PlanItem:
+    plan: Plan
+    model: Model | None
 
 
 @dataclass(frozen=True)
@@ -129,7 +136,12 @@ def activity(job: Working) -> Text:
 
 
 def took(work: str, seconds: float) -> Text:
-    past = {"Scanning": "Scanned", "Thinking": "Thought", "Measuring": "Measured"}
+    past = {
+        "Scanning": "Scanned",
+        "Thinking": "Thought",
+        "Measuring": "Measured",
+        "Looking": "Looked",
+    }
     return Text(f"✓ {past.get(work, 'Worked')} for {seconds:.0f}s", style=MUTED)
 
 
@@ -647,21 +659,68 @@ def help_view() -> RenderableType:
     return section("Commands", table, Text(text, style=MUTED))
 
 
-def models_view(current: str) -> RenderableType:
-    table = Table.grid(padding=(0, 3, 0, 0))
-    table.add_column(style=f"bold {PURPLE}", no_wrap=True)
-    table.add_column(style=INK)
-    for name, description in (
-        ("/model codex", "Your ChatGPT plan, through Codex"),
-        ("/model kiro", "Your Kiro plan, through Kiro CLI"),
-        ("/claude", "Your Claude plan, in Claude Code itself"),
-        ("/model bedrock", "Claude through your AWS account, billed by use"),
-        ("/model anthropic", "Claude through the Anthropic API, billed by use"),
-        ("/model none", "No questions"),
-    ):
-        table.add_row(name, description)
-    hint = "\nAdd a model name to choose another model. AWSherlock never sees your sign-in."
-    return section("Model", facts([("Now", current)]), Text(), table, Text(hint, style=MUTED))
+def plan_items(plans: list[Plan]) -> list[PlanItem]:
+    """What a number chooses: each plan that is ready, followed by its models."""
+    items = []
+    for plan in sorted(plans, key=lambda plan: plan.billed):
+        if plan.ready:
+            items.append(PlanItem(plan, None))
+            items += [PlanItem(plan, model) for model in plan.models]
+    return items
+
+
+def models_view(
+    plans: list[Plan], items: list[PlanItem], now: tuple[str | None, str | None], waiting: bool
+) -> RenderableType:
+    """Who can answer on this computer. A question that is waiting is sent after the choice."""
+    lines: list[RenderableType] = [
+        Text(
+            (
+                "Choose who answers. Your question is sent after that."
+                if waiting
+                else "Choose who answers your questions. Scans and findings need nobody."
+            ),
+            style=INK,
+        )
+    ]
+
+    def group(title: str, billed: bool) -> None:
+        table = Table.grid(padding=(0, 2, 0, 0))
+        table.add_column(justify="right", style=MUTED, min_width=3)
+        table.add_column(style=ORANGE, width=1)
+        table.add_column(style=INK, no_wrap=True)
+        table.add_column(style=MUTED)
+        for number, item in enumerate(items, start=1):
+            if item.plan.billed is not billed:
+                continue
+            model = item.model.model_id if item.model else None
+            mark = DOTS if (item.plan.provider, model) == now else ""
+            if item.model is None:
+                name = Text(item.plan.title, style=f"bold {INK}")
+                about = Text(safe(item.plan.plan), style=INK)
+                if item.plan.note:
+                    about.append(f"  {item.plan.note}", style=MUTED)
+            else:
+                name = Text(f"  {safe(item.model.name)}")
+                about = Text(safe(item.model.about))
+            table.add_row(str(number), mark, name, about)
+        if table.row_count:
+            lines.extend((Text(f"\n{title}", style=MUTED), table))
+
+    group("Your plans", False)
+    group("Billed by use", True)
+    missing = [plan for plan in plans if not plan.ready]
+    if missing:
+        table = Table.grid(padding=(0, 2, 0, 0))
+        table.add_column(min_width=6)  # In line with the names above.
+        table.add_column(style=MUTED, no_wrap=True)
+        table.add_column(style=MUTED, overflow="fold")
+        for plan in missing:
+            table.add_row("", plan.title, safe(plan.note))
+        lines.extend((Text("\nNot ready", style=MUTED), table))
+    ending = "Type a number. /model none turns questions off."
+    lines.append(Text(f"\n{ending} AWSherlock never sees your sign-in.", style=MUTED))
+    return section("Model", *lines)
 
 
 def notice(text: str, *, problem: bool = False) -> Text:

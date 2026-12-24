@@ -11,7 +11,7 @@ from awsherlock.coverage_intelligence import coverage_issue_rows
 from awsherlock.evaluation import Report, evaluate_snapshot
 from awsherlock.scanner import SERVICES
 from awsherlock.load.models import Measurement
-from awsherlock.snapshot import Snapshot, SnapshotError, capture_snapshot
+from awsherlock.snapshot import Snapshot, SnapshotError, capture_regions, capture_snapshot
 
 _WORKERS = 4
 
@@ -119,22 +119,30 @@ class AgentSession:
                 )
             self._scan_calls += 1
             context = self._signed_in()
-        for region in missing:
+            contexts = [
+                replace(context, region=region, trail_status_cache={}, trail_selector_cache={})
+                for region in missing
+            ]
+            workers = min(_WORKERS, len(selected))
             try:
-                snapshot = capture_snapshot(
-                    replace(
-                        context,
-                        region=region,
-                        trail_status_cache={},
-                        trail_selector_cache={},
-                    ),
-                    list(selected),
-                    self.progress,
-                    max_workers=min(_WORKERS, len(selected)),
-                )
+                if len(contexts) == 1:
+                    snapshots = [
+                        capture_snapshot(
+                            contexts[0], list(selected), self.progress, max_workers=workers
+                        )
+                    ]
+                else:
+                    snapshots = capture_regions(
+                        contexts,
+                        list(selected),
+                        self.progress,
+                        max_workers=workers,
+                        capture=capture_snapshot,
+                    )
             except SnapshotError as error:
                 raise AgentError(f"The scan failed: {error}") from None
-            self._by_scope[region, selected] = self.add_snapshot(snapshot)
+            for region, snapshot in zip(missing, snapshots):
+                self._by_scope[region, selected] = self.add_snapshot(snapshot)
         return [self.get(self._by_scope[region, selected].scan_id) for region in targets]
 
     def get(self, scan_id: str) -> Scan:

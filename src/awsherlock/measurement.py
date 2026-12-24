@@ -1,15 +1,19 @@
 """Opt-in scan-local SDK invocation counts; never inspect API payloads."""
 
+from __future__ import annotations
+
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from threading import RLock
 from time import perf_counter
+from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
-from botocore.client import BaseClient
-from botocore.model import OperationModel
+if TYPE_CHECKING:
+    from botocore.client import BaseClient
+    from botocore.model import OperationModel
 
 
 @dataclass(frozen=True)

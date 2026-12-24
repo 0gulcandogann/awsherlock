@@ -810,7 +810,8 @@ it shows the account, the model and what is known so far.
 | `/open facts.json` | Read a saved snapshot, without AWS |
 | `/profile`, `/profile production` | List or change AWS profiles |
 | `/region eu-west-1,us-east-1` | Change regions |
-| `/model codex`, `kiro`, `bedrock`, `anthropic` or `none` | Choose who answers questions |
+| `/model` | See which AI plans on this computer are ready, with their models; a number chooses |
+| `/model codex`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model |
 | `/claude` | Open your Claude Code with these scans, then come back |
 | `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
 | `/update` | Install the newest version and leave |
@@ -930,7 +931,9 @@ awsherlock agent "Which role should I fix first?" --provider kiro
 awsherlock claude
 ```
 
-In the screen, use `/model codex`, `/model kiro` or `/claude`.
+In the screen, type `/model`. AWSherlock asks Codex, Claude Code and Kiro whether they are signed in
+and lists what is ready; that sends no question and shows no name or email address. Type a number to
+choose. If you ask a question first, it is sent after you choose.
 
 - **ChatGPT:** install [Codex](https://developers.openai.com/codex/cli) and run `codex login`.
   If Codex is signed in with an API key instead, AWSherlock says that use is billed.

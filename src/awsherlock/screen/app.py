@@ -5,11 +5,10 @@ from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic
 from typing import Any
 
-import boto3
 from botocore.exceptions import BotoCoreError
 from rich.console import COLOR_SYSTEMS, RenderableType
 from rich.text import Text
@@ -30,9 +29,11 @@ from textual.widgets.option_list import Option
 from awsherlock import __version__, updates
 from awsherlock.agent.citations import check_citations
 from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
+from awsherlock.agent.plans import Plan, find_plans
 from awsherlock.agent.session import AgentError, AgentSession, Scan
 from awsherlock.agent.subscription import AGENTS, codex_plan, find_program, open_claude
 from awsherlock.aws.profiles import list_profiles
+from awsherlock.aws.sdk import boto3
 from awsherlock.aws.session import SessionError
 from awsherlock.branding import terminal_text
 from awsherlock.html_report import HtmlScope
@@ -130,7 +131,11 @@ class HarnessApp(App[str]):
         self.session: AgentSession | None = None
         self.scans: list[Scan] = []
         self.items: list[
-            views.FindingItem | views.LeadItem | views.WorkflowItem | views.LoadItem
+            views.FindingItem
+            | views.LeadItem
+            | views.WorkflowItem
+            | views.LoadItem
+            | views.PlanItem
         ] = []
         self.loads: list[Measurement] = []
         self.workflows: WorkflowReport | None = None
@@ -140,12 +145,17 @@ class HarnessApp(App[str]):
         self.model: str | None = None
         self.snapshot_name: str | None = None
         self.agent: Any = None
+        self._following = 0.0  # Until when the page follows the content.
+        self.asked: Widget | None = None  # The last line somebody typed.
+        self.waiting: str | None = None  # A question asked before anybody could answer.
         self.busy: Activity | None = None
         self.backdrop = Backdrop()
         self._drawn = monotonic()
         self._rest = self._late = 0.0
         self._row = 0
         self._fitted: tuple[Size, Region] | None = None
+        self._loaded: Event | None = None
+        self._region: str | None = None
         self.history: list[str] = []
         self.position = 0
         self._interrupted = -10.0
@@ -325,7 +335,13 @@ class HarnessApp(App[str]):
         )
         self.theme = "paper"
         self.query_one("#menu").can_focus = False
-        self.use_scope(self.profile, None)
+        self.watch(self.query_one("#log"), "virtual_size", self.follow, init=False)
+        self.refresh_status()
+        if self.is_headless:
+            self.use_scope(self.profile, None)
+        else:  # Reading the region loads the AWS SDK; the page is there before that.
+            self._loaded = Event()
+            Thread(target=self.load_scope, daemon=True).start()
         self.query_one(Prompt).focus()
         if self.animation_level != "none":
             self.set_interval(1 / FRAMES_PER_SECOND, self.drift)
@@ -362,7 +378,8 @@ class HarnessApp(App[str]):
             region = self.scans[0].snapshot.metadata.region or "global" if self.scans else ""
             scope = [self.snapshot_name, region]
         else:
-            scope = [self.profile or "default profile", ", ".join(self.regions) or "no region"]
+            missing = "no region" if self._loaded is None else "…"
+            scope = [self.profile or "default profile", ", ".join(self.regions) or missing]
         if self.scans:
             scope.append(self.scans[0].snapshot.metadata.account_id)
         scope = [views.safe(part) for part in scope if part]
@@ -469,6 +486,7 @@ class HarnessApp(App[str]):
         self.open_menu(False)
 
     def action_scroll_log(self, direction: int) -> None:
+        self._following = 0.0  # The person decides from here on.
         log = self.query_one("#log")
         log.scroll_relative(y=direction * max(1, log.size.height - 2), animate=False)
 
@@ -502,6 +520,7 @@ class HarnessApp(App[str]):
 
     def submit(self, line: str) -> None:
         line = line.strip()
+        self.finish_scope()
         self.action_dismiss_menu()
         if line in _NEEDS_VALUE and self.query_one(Prompt).value.strip() != line:
             self.set_prompt(f"{line} ")
@@ -514,16 +533,26 @@ class HarnessApp(App[str]):
         if line.lower() in {"/exit", "/quit", "exit", "quit"}:
             self.exit()
             return
-        widget = self.show(Static(cards.Asked(terminal_text(line))))
+        self.asked = self.show(Static(cards.Asked(terminal_text(line))))
         if self.busy is not None:
             self.problem("Still working. Wait for the current step to finish.")
         else:
             self.dispatch_line(line)
-        self.call_after_refresh(
-            self.query_one("#log").scroll_to_widget, widget, top=True, animate=False
-        )
+        self.show_answer()
+
+    def show_answer(self) -> None:
+        """Bring the last typed line to the top, with what came of it below."""
+        self._following = monotonic() + 1  # Long content learns its height a little later.
+        self.call_after_refresh(self.follow)
+
+    def follow(self) -> None:
+        if monotonic() < self._following and self.asked is not None and self.asked.is_attached:
+            log = self.query_one("#log")
+            log.scroll_to_widget(self.asked, top=True, animate=False, force=True)
 
     def dispatch_line(self, line: str) -> None:
+        if not line.isdecimal() and not line.lower().startswith("/model"):
+            self.waiting = None  # Something else came first, so an old question is not sent.
         if line.isdecimal():
             self.open_item(int(line))
         elif line.startswith("/"):
@@ -570,6 +599,7 @@ class HarnessApp(App[str]):
                 done(result)
             else:
                 self.problem(self.explain(failure))
+            self.show_answer()
 
         def run() -> None:
             result, failure = None, None
@@ -593,6 +623,21 @@ class HarnessApp(App[str]):
             self.call_from_thread(update)
 
     # Scope
+
+    def load_scope(self) -> None:
+        with suppress(Exception):  # A broken configuration is reported when it is needed.
+            self._region = boto3.Session(profile_name=self.profile).region_name
+        self._loaded.set()
+        with suppress(RuntimeError):  # The page closed in the meantime.
+            self.call_from_thread(self.finish_scope)
+
+    def finish_scope(self) -> None:
+        """Whichever comes first: the region is known, or somebody types a command."""
+        if self._loaded is None:
+            return
+        self._loaded.wait()
+        self._loaded = None
+        self.use_scope(self.profile, [self._region] if self._region else [])
 
     def use_scope(self, profile: str | None, regions: list[str] | None) -> None:
         """Start a new session. Nothing contacts AWS until the first scan."""
@@ -708,6 +753,9 @@ class HarnessApp(App[str]):
         if isinstance(item, views.LoadItem):
             self.show(views.load_finding_view(item))
             return
+        if isinstance(item, views.PlanItem):
+            self.choose_model(item.plan.provider, item.model.model_id if item.model else None)
+            return
         result = build_investigations(item.scan.snapshot, report=item.scan.report)
         lead_id = item.lead["lead_id"]
         match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
@@ -805,11 +853,22 @@ class HarnessApp(App[str]):
     def command_model(self, value: str) -> None:
         provider, _, model = value.partition(" ")
         provider = provider.lower()
+        if provider in {*DESTINATIONS, "claude", "none"}:
+            self.choose_model(provider, model.strip() or None)
+            return
+
+        def show(plans: list[Plan]) -> None:
+            self.items = views.plan_items(plans)
+            now = self.provider, self.model
+            self.show(views.models_view(plans, self.items, now, self.waiting is not None))
+
+        self.work_on("Looking for the AI plans on this computer", find_plans, show)
+
+    def choose_model(self, provider: str, model: str | None) -> None:
+        """Take this one, and send the question that made the person choose."""
+        question, self.waiting = self.waiting, None
         if provider == "claude":
             self.command_claude("")
-            return
-        if provider not in {*DESTINATIONS, "none"}:
-            self.show(views.models_view(self.model_name()))
             return
         if provider != "none" and not self.has_package(
             "mcp" if provider in AGENTS else "anthropic"
@@ -823,7 +882,7 @@ class HarnessApp(App[str]):
             plan = "They use your Kiro plan. This connection has not been tested with Kiro yet."
         self.agent = None
         self.provider = None if provider == "none" else provider
-        self.model = model.strip() or None
+        self.model = model
         if self.provider is None:
             self.show(views.notice("No model. Every command still works."))
             return
@@ -834,6 +893,8 @@ class HarnessApp(App[str]):
                 "Secret values are never collected."
             )
         )
+        if question is not None:
+            self.ask(question)
 
     def has_package(self, name: str) -> bool:
         if importlib.util.find_spec(name) is not None:
@@ -900,20 +961,8 @@ class HarnessApp(App[str]):
 
     def ask(self, question: str) -> None:
         if self.provider is None:
-            self.show(
-                views.section(
-                    "No model chosen",
-                    Text(
-                        "Questions need a model. Your ChatGPT, Kiro or Claude plan can answer.",
-                        style=theme.INK,
-                    ),
-                    Text(
-                        "\n/model codex uses ChatGPT, /model kiro uses Kiro and /claude opens "
-                        "Claude Code. Or keep working for free with /scan, /findings and /leads.",
-                        style=theme.MUTED,
-                    ),
-                )
-            )
+            self.waiting = question
+            self.command_model("")
             return
         session = self.session
         if session is None:

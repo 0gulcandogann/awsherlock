@@ -2,9 +2,9 @@
 
 from dataclasses import dataclass
 
-from botocore.session import Session
 from botocore.exceptions import BotoCoreError
 
+from awsherlock.aws.sdk import botocore_session
 from awsherlock.aws.session import SessionError
 
 
@@ -21,7 +21,7 @@ def list_profiles() -> list[ProfileMetadata]:
     metadata providers must never execute during this local operation.
     """
     try:
-        profiles = Session().full_config.get("profiles", {})
+        profiles = botocore_session.Session().full_config.get("profiles", {})
     except (BotoCoreError, OSError):
         raise SessionError(
             "Could not read AWS profile configuration. Check your AWS config files."

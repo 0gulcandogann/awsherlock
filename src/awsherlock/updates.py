@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 from time import time
-from urllib.request import Request, urlopen
+from typing import Any
 
 from awsherlock import __version__
 
@@ -46,11 +46,16 @@ def wanted() -> bool:
     return not (os.environ.get(OFF) or os.environ.get("CI"))
 
 
+def urlopen(url: str, headers: dict[str, str], timeout: float) -> Any:
+    from urllib.request import Request, urlopen  # Loaded in the background, not at the start.
+
+    return urlopen(Request(url, headers=headers), timeout=timeout)
+
+
 def fetch_latest(timeout: float = 3) -> str | None:
     """The newest release this Python can run, or None when PyPI gives no clear answer."""
-    request = Request(RELEASES, headers={"User-Agent": "awsherlock"})
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with urlopen(RELEASES, {"User-Agent": "awsherlock"}, timeout) as response:
             info = json.loads(response.read(5_000_000))["info"]
         version, python = info["version"], info.get("requires_python") or ""
         needed = re.search(r">=\s*(\d+)\.(\d+)", python)

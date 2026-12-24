@@ -45,9 +45,25 @@ _CODEX_FEATURES = {
     "multi_agent",
     "plugins",
     "shell_tool",
+    "sleep_tool",
+    "tool_suggest",
     "unified_exec",
     "view_image",
 }
+# Codex adds its own coding instructions, the user's skills and more to every step. None of it
+# helps here and all of it counts against the plan. Tried with this version; older ones may
+# refuse a setting, so they keep their defaults.
+_CODEX_LEAN_FROM = (0, 179)
+_CODEX_LEAN = (
+    "agents.enabled=false",
+    "features.code_mode.direct_only_tool_namespaces=['mcp__awsherlock']",
+    "include_collaboration_mode_instructions=false",
+    "include_environment_context=false",
+    "include_permissions_instructions=false",
+    "skills.bundled.enabled=false",
+    "skills.include_instructions=false",
+)
+_ONLY_TOOLS = "Use only the awsherlock tools. Do not run commands, read files or browse."
 _TERMINAL_CODES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-_])")
 
 
@@ -136,6 +152,7 @@ class SubscriptionAgent:
 
     program = ""
     source = ""
+    instructed = False  # Whether the program gets the instructions outside the question.
 
     def __init__(
         self,
@@ -181,8 +198,7 @@ class SubscriptionAgent:
         return "\n\n".join(
             part
             for part in (
-                SYSTEM_PROMPT,
-                "Use only the awsherlock tools. Do not run commands, read files or browse.",
+                *(() if self.instructed else (SYSTEM_PROMPT, _ONLY_TOOLS)),
                 f"Session: {json.dumps(facts, sort_keys=True)}",
                 f"Earlier in this conversation:\n{past[-_REMEMBERED_CHARACTERS:]}" if past else "",
                 f"Question: {question}",
@@ -245,6 +261,34 @@ class CodexAgent(SubscriptionAgent):
         super().__init__(session, **options)
         self.source = codex_plan()
         self._disabled = self._features()
+        self.instructed = self._version() >= _CODEX_LEAN_FROM
+        self._answered = False
+
+    def _version(self) -> tuple[int, ...]:
+        try:
+            shown = subprocess.run(
+                [*self._program, "--version"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                stdin=subprocess.DEVNULL,
+                timeout=30,
+            ).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return (0,)
+        found = re.search(r"(\d+)\.(\d+)", shown)
+        return tuple(map(int, found.groups())) if found else (0,)
+
+    def ask(self, question: str) -> Answer:
+        try:
+            return super().ask(question)
+        except AgentError:
+            if not self.instructed or self._answered:
+                raise
+        # It stopped before it did anything: a newer Codex may refuse one of the settings.
+        self.instructed = False
+        return super().ask(question)
 
     def _features(self) -> list[str]:
         """Turn off only features this Codex version knows; unknown names are errors."""
@@ -283,6 +327,11 @@ class CodexAgent(SubscriptionAgent):
         for name in self._disabled:
             command += ["--disable", name]
         command += ["-c", "web_search='disabled'"]
+        if self.instructed:
+            path = folder / "instructions.md"
+            path.write_text(f"{SYSTEM_PROMPT}\n{_ONLY_TOOLS}\n", encoding="utf-8")
+            for setting in (*_CODEX_LEAN, f"model_instructions_file={_toml(str(path))}"):
+                command += ["-c", setting]
         for key, value in server.items():
             command += ["-c", f"mcp_servers.awsherlock.{key}={value}"]
         if self.model:
@@ -298,6 +347,7 @@ class CodexAgent(SubscriptionAgent):
                 continue
             if not isinstance(event, dict):
                 continue
+            self._answered = True
             kind, item = event.get("type"), event.get("item")
             item = item if isinstance(item, dict) else {}
             if kind == "item.started" and item.get("type") == "mcp_tool_call" and self.on_tool:
