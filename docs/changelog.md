@@ -8,6 +8,8 @@
 - `/paths` and `awsherlock paths` find users, roles and groups that could make themselves an
   administrator, for example by attaching a policy or by starting a function with an administrator
   role. They work with saved scans too. The agent can use them.
+- `/cis` and `awsherlock cis` arrange findings by 13 requirements of the CIS AWS Foundations Benchmark
+  5.0.0. A requirement passes only if the service was read completely.
 - `/diff` shows what is new and what is gone since the scan before, or since a file from `/save`.
 - The prompt, the command menu and the cards beside a conversation have a look of their own: boxes
   drawn from the same dots as the particles, orange on the left and purple on the right.

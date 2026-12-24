@@ -37,6 +37,7 @@ from awsherlock.aws.sdk import boto3
 from awsherlock.aws.session import SessionError
 from awsherlock.branding import terminal_text
 from awsherlock.diff import compare_snapshots
+from awsherlock.compliance import SERVICES, benchmark
 from awsherlock.escalation import escalation_paths
 from awsherlock.fixes import document, fix_for
 from awsherlock.html_report import HtmlScope
@@ -175,6 +176,7 @@ class HarnessApp(App[str]):
             "/leads": self.command_leads,
             "/coverage": self.command_coverage,
             "/paths": self.command_paths,
+            "/cis": self.command_cis,
             "/fix": self.command_fix,
             "/copy": self.command_copy,
             "/diff": self.command_diff,
@@ -801,6 +803,14 @@ class HarnessApp(App[str]):
                     items.append(views.PathItem(path))
         self.items = items
         self.show(views.paths_view(items, len(administrators), len(unread)))
+
+    def command_cis(self, value: str) -> None:
+        if not self.need_scans():
+            return
+        self.show(views.benchmark_view(benchmark([scan.report for scan in self.scans])))
+        scanned = {name for scan in self.scans for name in scan.snapshot.services}
+        if self.session is not None and self.session.can_scan and not set(SERVICES) <= scanned:
+            self.show(Text(f"For all of them: /scan {','.join(SERVICES)}", style=theme.MUTED))
 
     def command_fix(self, value: str) -> None:
         """Show how to correct one finding, or save the fixes for all of them."""

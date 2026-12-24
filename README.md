@@ -40,6 +40,7 @@ No AWS account at hand? Clone this repository and type these in the screen, or
 | `/diff` | `awsherlock diff` | What changed since the scan before? |
 | `/cicd` | `awsherlock cicd .` | Who can start a pipeline, and which AWS role does it enter? |
 | `/load` | `awsherlock load` | What is growing, close to a limit or unable to scale? |
+| `/cis` | `awsherlock cis` | Where do I stand on the CIS AWS Foundations Benchmark? 13 of its requirements |
 | `/report` | `awsherlock scan --output html` | One offline HTML file to share |
 | Just ask | `awsherlock agent "..."` | "Which role should I fix first, and why?" |
 
