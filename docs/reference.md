@@ -25,7 +25,7 @@ Alternatively, install with pip in an activated virtual environment:
 python -m pip install awsherlock
 ```
 
-Git is not required for an index installation. Upgrade an index-based pipx installation with `pipx upgrade awsherlock`; use `python -m pip install --upgrade awsherlock` in a virtual environment. The built-in `awsherlock --update` installs the GitHub `main` source and can include changes beyond the latest PyPI release.
+Git is not required for an index installation. Upgrade an index-based pipx installation with `pipx upgrade awsherlock`; use `python -m pip install --upgrade awsherlock` in a virtual environment. Or let AWSherlock do it: `/update` in the screen or `awsherlock --update`. See [updates](#update-or-remove).
 
 Maintainers: see the [publishing guide](https://github.com/0gulcandogann/awsherlock/blob/main/docs/publishing.md) for package validation and GitHub Release steps.
 Contributors: see [Contributing](contributing.md) and
@@ -383,14 +383,15 @@ awsherlock snapshot --help
 | --- | --- | --- |
 | `-h`, `--help` | Off | Show command help and exit without AWS calls. |
 | `--version` | Off | Print the installed version and exit without AWS calls. |
-| `--update` | Off | Update the installation from GitHub main; requires network access. See [updates](#update-or-remove). |
+| `--update` | Off | Install the newest release; requires network access. See [updates](#update-or-remove). |
+| `--update-main` | Off | Install unreleased changes from GitHub main; requires Git and network access. |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
 | `--list-checks` | Off | List all 48 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks and two CodePipeline checks are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
 | `--describe-check ID` | Not selected | Explain a supported check, required fact, remediation and scope; IDs are case-insensitive. Example: `AWSH-CT-001`. No AWS calls. |
 | `--color MODE` | `auto` | `auto`, `always` or `never`; honors `NO_COLOR`. Place before eager `--help`/`--version` to style them. |
 
-Choose one of `--update`, `--doctor`, `--list-checks`, `--list-services` or
+Choose one of `--update`, `--update-main`, `--doctor`, `--list-checks`, `--list-services` or
 `--describe-check`; these actions cannot be combined with each other or with a
 subcommand. `--version` exits eagerly rather than running other actions.
 
@@ -812,6 +813,7 @@ it shows the account, the model and what is known so far.
 | `/model codex`, `kiro`, `bedrock`, `anthropic` or `none` | Choose who answers questions |
 | `/claude` | Open your Claude Code with these scans, then come back |
 | `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
+| `/update` | Install the newest version and leave |
 | `/help`, `/clear`, `/exit` | |
 
 Type `/` to see the commands; arrow keys and Tab choose. Page Up and Page Down scroll.
@@ -1648,40 +1650,43 @@ You can also mount your own snapshot read-only and run offline with `--network n
 
 ## Update or remove
 
-Run the update commands from the directory where you cloned AWSherlock.
+When there is a new release, the opening page says so in the corner. Type `/update` to install it;
+the screen closes, the installer shows its own output, and you start `awsherlock` again. Outside
+the screen, run:
 
-For Linux and macOS installs made with the script:
+```bash
+awsherlock --update
+```
+
+Both use the way AWSherlock was installed: pipx, `uv tool`, or pip in a virtual environment. On
+Windows a program in a virtual environment cannot replace itself while it runs; AWSherlock then
+changes nothing and shows the command to type.
+`pipx upgrade awsherlock` does the same by hand. Ctrl+C cancels with exit code 130. Before v0.13,
+`--update` installed GitHub main and there was no notice, so update once with
+`pipx upgrade awsherlock`.
+
+**The check.** The screen asks `https://pypi.org/pypi/awsherlock/json` for the newest version at most
+once a day and keeps the answer in `~/.awsherlock/update.json`. The request carries no version,
+account or computer details. Without a connection nothing is shown. Commands in scripts and CI
+never ask. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns the check off.
+
+**Unreleased changes.** `awsherlock --update-main` installs GitHub main, which may be less stable and
+can keep the same version number. It needs Git. `pipx install --force awsherlock` returns to
+releases.
+
+**From a clone.** On Linux and macOS, for installs made with the script:
 
 ```bash
 git pull --ff-only
 ./install.sh
 ```
 
-For Windows pipx installs:
+On Windows with pipx:
 
 ```powershell
 git pull --ff-only
 py -m pipx install --force .
 ```
-
-Alternatively, update directly from GitHub main (internet required):
-
-```bash
-awsherlock --update
-awsherlock --version
-```
-
-Reinstalling from the updated clone also picks up changes that keep the same version number. If `awsherlock --update` does not refresh a clone-based pipx install, use the platform-specific commands above. Run update as a standalone command, without `scan` or other top-level actions. These instructions also appear in `awsherlock --help` and when running `awsherlock` without arguments.
-
-`--update` displays the installer logs directly. Ctrl+C cancels the update with exit code 130. The Quick start examples in `awsherlock --help` and the bare command are displayed in a bordered command/description table.
-
-The updater forces reinstallation so GitHub main changes are installed even when the package version stays the same. Older installed updaters can report success while leaving the old code in place. For Linux installs created by `install.sh`, refresh that updater once:
-
-```bash
-"$HOME/.local/share/awsherlock/venv/bin/python" -m pip install --upgrade --force-reinstall 'git+https://github.com/0gulcandogann/awsherlock.git@main'
-```
-
-The refreshed updater takes effect on the next invocation and displays real installer logs. `awsherlock --version` alone cannot distinguish code changes that share a version number.
 
 To remove a Windows pipx install:
 

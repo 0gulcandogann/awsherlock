@@ -35,6 +35,7 @@ COMMANDS = (
     ("/claude", "Open your Claude Code with these scans"),
     ("/theme", "Switch between light and dark"),
     ("/clear", "Clear the page"),
+    ("/update", "Install the newest version and leave"),
     ("/help", "Show every command"),
     ("/exit", "Leave"),
 )
@@ -134,6 +135,16 @@ def took(work: str, seconds: float) -> Text:
 def name() -> Text:
     """The words for a terminal too narrow for the large ones."""
     return Text.assemble(("aws", f"bold {ORANGE}"), ("herlock", f"bold {PURPLE}"))
+
+
+def edition(version: str, newer: str | None) -> Text:
+    """The version in the corner, and the way to a newer one."""
+    line = Text(justify="right")
+    if newer is not None:
+        line.append(f"{newer} is available  ", style=INK)
+        line.append("/update", style=f"bold {PURPLE}")
+        line.append("    ")
+    return line.append(version, style=MUTED)
 
 
 def keys(*, home: bool) -> Text:

@@ -68,6 +68,9 @@ checks match `awsherlock agent`. AWS text is always passed as literal text, neve
 Textual is imported only here. See the
 [design](superpowers/specs/2026-12-23-harness-screen-design.md).
 
+`updates.py` asks PyPI for the newest version at most once a day, only for a person at the screen,
+and installs it only on `/update` or `--update`, with the installer AWSherlock came from.
+
 ## Pipelines
 
 CodeBuild and CodePipeline are ordinary registered services. `BatchGetProjects` returns

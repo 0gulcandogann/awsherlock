@@ -1,7 +1,6 @@
 """Basic CLI behavior; no AWS credentials or network access required."""
 
 from unittest.mock import ANY, Mock
-import subprocess
 
 import pytest
 from typer.testing import CliRunner
@@ -90,39 +89,6 @@ def test_boxed_help_fits_current_terminal_width(width, args) -> None:
     assert "--help" in result.output
     assert "│" in result.output and "─" in result.output
     assert max(map(len, result.output.splitlines())) <= width
-
-
-def test_update_uses_current_python_and_main_branch(monkeypatch) -> None:
-    run = Mock()
-    monkeypatch.setattr("awsherlock.cli.subprocess.run", run)
-
-    result = runner.invoke(app, ["--update"])
-
-    assert result.exit_code == 0
-    run.assert_called_once_with(
-        [
-            __import__("sys").executable,
-            "-m",
-            "pip",
-            "install",
-            "--upgrade",
-            "--force-reinstall",
-            "git+https://github.com/0gulcandogann/awsherlock.git@main",
-        ],
-        check=True,
-    )
-
-
-def test_update_reports_pip_failure(monkeypatch) -> None:
-    monkeypatch.setattr(
-        "awsherlock.cli.subprocess.run",
-        Mock(side_effect=subprocess.CalledProcessError(1, "pip")),
-    )
-
-    result = runner.invoke(app, ["--update"])
-
-    assert result.exit_code == 1
-    assert "Update failed" in result.output
 
 
 def test_bare_command_shows_help_without_aws(context_factory: Mock) -> None:

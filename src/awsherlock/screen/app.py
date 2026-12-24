@@ -2,8 +2,10 @@
 
 import importlib.util
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
+from threading import Thread
 from time import monotonic
 from typing import Any
 
@@ -25,7 +27,7 @@ from textual.widget import Widget
 from textual.widgets import Input, Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
-from awsherlock import __version__
+from awsherlock import __version__, updates
 from awsherlock.agent.citations import check_citations
 from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
 from awsherlock.agent.session import AgentError, AgentSession, Scan
@@ -60,6 +62,7 @@ _FAILURES = (
 )
 _NEEDS_VALUE = {"/open", "/region"}
 FRAMES_PER_SECOND = 24
+UPDATE = "update"  # Returned when the person leaves in order to update.
 _REPAIR = "pipx install --force awsherlock"
 
 
@@ -109,7 +112,7 @@ class Activity(Static):
         self.update(views.indented(views.activity(self)))
 
 
-class HarnessApp(App[None]):
+class HarnessApp(App[str]):
     CSS = theme.CSS
     TITLE = "AWSherlock"
     ENABLE_COMMAND_PALETTE = False
@@ -163,6 +166,7 @@ class HarnessApp(App[None]):
             "/claude": self.command_claude,
             "/theme": self.command_theme,
             "/clear": self.command_clear,
+            "/update": self.command_update,
             "/help": lambda value: self.show(views.help_view()),
             "/exit": lambda value: self.exit(),
             "/quit": lambda value: self.exit(),
@@ -201,7 +205,7 @@ class HarnessApp(App[None]):
                         yield Static(id="keys", markup=False)
                         yield Static(id="totals", markup=False)
                 yield Static(classes="space")
-                yield Static(__version__, id="edition", markup=False)
+                yield Static(views.edition(__version__, None), id="edition", markup=False)
             side = VerticalScroll(Static(id="facts"), id="side")
             side.can_focus = False
             yield side
@@ -311,6 +315,18 @@ class HarnessApp(App[None]):
         self.query_one(Prompt).focus()
         if self.animation_level != "none":
             self.set_interval(1 / FRAMES_PER_SECOND, self.drift)
+        if not self.is_headless:
+            # A daemon thread, so a slow network never holds the program when it closes.
+            Thread(target=self.look_for_update, daemon=True).start()
+
+    def look_for_update(self) -> None:
+        newer = updates.available()
+        if newer is not None and self.is_running:
+            with suppress(RuntimeError):  # The page closed in the meantime.
+                self.call_from_thread(self.tell_about_update, newer)
+
+    def tell_about_update(self, newer: str) -> None:
+        self.query_one("#edition", Static).update(views.edition(__version__, newer))
 
     def model_name(self) -> str:
         if self.provider is None:
@@ -829,6 +845,22 @@ class HarnessApp(App[None]):
         self.refresh_status()
         self.set_mood()
 
+    def command_update(self, value: str) -> None:
+        """Leave and let the installer run, but only when there is something to install."""
+        if updates.is_working_copy():
+            self.problem("This is a working copy of the source. Update it with git pull.")
+            return
+
+        def decide(latest: str | None) -> None:
+            if latest is None:
+                self.problem("PyPI did not answer. Try again later.")
+            elif updates.is_newer(latest):
+                self.exit(UPDATE)
+            else:
+                self.show(views.notice(f"{__version__} is the newest version."))
+
+        self.work_on("Checking for a new version", updates.fetch_latest, decide)
+
     # Questions
 
     def ask(self, question: str) -> None:
@@ -895,5 +927,6 @@ class HarnessApp(App[None]):
         )
 
 
-def run_screen(profile: str | None = None) -> None:
-    HarnessApp(profile=profile).run()
+def run_screen(profile: str | None = None) -> str | None:
+    """Show the screen until the person leaves. Returns UPDATE when they want the new version."""
+    return HarnessApp(profile=profile).run()

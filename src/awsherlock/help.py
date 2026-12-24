@@ -50,7 +50,7 @@ class RootHelpGroup(TyperGroup):
                 "Ask an AI agent about your account.",
             ),
             ("awsherlock --describe-check AWSH-CT-001", "Explain a check offline."),
-            ("awsherlock --update", "Update from GitHub main; internet required."),
+            ("awsherlock --update", "Install the newest release; internet required."),
             ("awsherlock --version", "Verify the installed version after updating."),
             ("awsherlock scan --help", "All scan options and examples."),
             ("awsherlock snapshot --help", "Snapshot options and examples."),
