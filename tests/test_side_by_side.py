@@ -63,7 +63,7 @@ def test_a_stop_ends_the_rest():
 
     with pytest.raises(Stopped):
         side_by_side(read, range(500), at_once=2)
-    assert len(began) < 500
+    assert len(began) <= 2  # At most what each of the two threads was doing already.
 
 
 def test_what_many_need_is_read_once_even_if_they_ask_together():

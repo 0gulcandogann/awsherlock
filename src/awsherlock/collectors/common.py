@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 
 from botocore.exceptions import (
@@ -53,8 +53,19 @@ def side_by_side(
         for thing in things:
             result.add(read(thing))
         return result
+    ended = Event()  # Once one read ends everything, the ones that wait do not begin.
+
+    def read_on(thing: Any) -> CollectionResult:
+        if ended.is_set():
+            return CollectionResult()
+        try:
+            return read(thing)
+        except BaseException:
+            ended.set()
+            raise
+
     with ThreadPoolExecutor(min(at_once, len(things)), "awsherlock-read") as pool:
-        for part in pool.map(read, things):
+        for part in pool.map(read_on, things):
             result.add(part)
     return result
 
