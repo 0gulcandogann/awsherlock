@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.19.0 — 2026-12-24
 
 - Choosing Claude Code in `/model` no longer leaves the screen for Claude Code, and no longer drops the
   question that was waiting. The page says who can answer here, and `/claude` opens Claude Code.
