@@ -68,6 +68,8 @@ _FAILURES = (
     OSError,
 )
 _NEEDS_VALUE = {"/open", "/region"}
+_WRITING = "writing the answer"
+_DRAFT_EVERY = 0.08  # Seconds; faster than this only costs time.
 _AT_ONCE = {"/help", "/theme"}  # They change nothing a running step works with.
 _LONG = 10  # Seconds after which the terminal rings if somebody looked away.
 FRAMES_PER_SECOND = 24
@@ -122,7 +124,7 @@ class Activity(Static):
 
     def step(self, text: str, progress: tuple[int, int] | None) -> None:
         if progress is None and text != self.now:
-            self.steps += [self.now] if self.now else []
+            self.steps += [self.now] if self.now not in ("", _WRITING) else []
         self.now, self.progress = text, progress
         self.draw()
 
@@ -170,6 +172,8 @@ class HarnessApp(App[str]):
         self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
+        self.writing: Markdown | None = None  # The answer while it is being written.
+        self._drafted, self._drafted_at = "", 0.0
         self.busy: Activity | None = None
         self.backdrop = Backdrop()
         self._drawn = monotonic()
@@ -393,10 +397,10 @@ class HarnessApp(App[str]):
             return "none, commands work without one"
         return f"{self.model or 'default model'}, {DESTINATIONS[self.provider]}"
 
-    def show(self, body: RenderableType | Widget) -> Widget:
+    def show(self, body: RenderableType | Widget, before: Widget | None = None) -> Widget:
         widget = body if isinstance(body, Widget) else Static(views.indented(body))
         self.leave_home()
-        self.query_one("#log").mount(widget)
+        self.query_one("#log").mount(widget, before=before)
         self.refresh_status()
         return widget
 
@@ -722,7 +726,7 @@ class HarnessApp(App[str]):
             if busy.stopping:
                 self.show(views.notice(f"Stopped after {busy.seconds:.0f}s. Nothing was kept."))
             elif busy.seconds >= 1:
-                self.show(views.took(busy.work, busy.seconds))
+                self.show(views.took(busy.work, busy.seconds), before=self.writing)
             if busy.seconds >= _LONG and not self.app_focus:
                 self.bell()
             if busy.stopping:
@@ -731,6 +735,7 @@ class HarnessApp(App[str]):
                 done(result)
             else:
                 self.problem(self.explain(failure))
+            self.drop_answer()
             self.show_answer()
             if busy.queue and (busy.stopping or failure is not None):
                 lines = views.count(len(busy.queue), "waiting line")
@@ -770,6 +775,49 @@ class HarnessApp(App[str]):
 
         if self.is_running:
             self.call_from_thread(update)
+
+    # An answer while it is being written
+
+    def write(self, text: str) -> None:
+        """Show from the worker thread what has been written so far, a few times a second."""
+        if monotonic() - self._drafted_at < _DRAFT_EVERY or not self.is_running:
+            return
+
+        async def update() -> None:
+            if self.busy is None or self.busy.stopping:
+                return
+            safe = terminal_text(text, multiline=True)
+            if self.writing is not None:
+                await self.go_on_writing(safe)
+                return
+            self.busy.step(_WRITING, None)
+            self.writing, self._drafted = Markdown(safe, open_links=False), safe
+            self.leave_home()
+            await self.query_one("#log").mount(self.writing)  # Before that it takes no more text.
+
+        self.call_from_thread(update)
+        self._drafted_at = monotonic()
+
+    def go_on_writing(self, text: str) -> Any:
+        """Add what is new. Only another message, such as one after a tool call, starts over."""
+        shown, self._drafted = self._drafted, text
+        if text.startswith(shown):
+            return self.writing.append(text[len(shown) :])
+        return self.writing.update(text)
+
+    def keep_answer(self, text: str) -> None:
+        """The finished text stays where it was written."""
+        if self.writing is None:
+            self.show(Markdown(text, open_links=False))
+        else:
+            self.go_on_writing(text)
+            self.writing, self._drafted = None, ""
+
+    def drop_answer(self) -> None:
+        """A stopped or failed answer leaves nothing behind."""
+        if self.writing is not None:
+            self.writing.remove()
+        self.writing, self._drafted = None, ""
 
     # Scope
 
@@ -1260,8 +1308,7 @@ class HarnessApp(App[str]):
 
         def done(answer: Any) -> None:
             if answer.text:
-                safe = terminal_text(answer.text, multiline=True)
-                self.show(Markdown(safe, open_links=False))
+                self.keep_answer(terminal_text(answer.text, multiline=True))
                 checks = views.checks_view(check_citations(answer.text, session), session.gaps())
                 if checks is not None:
                     self.show(checks)
@@ -1279,7 +1326,9 @@ class HarnessApp(App[str]):
             self.step(tool_activity(name, arguments))
 
         if self.provider in AGENTS:
-            return AGENTS[self.provider](session, model=self.model, on_tool=show_tool)
+            return AGENTS[self.provider](
+                session, model=self.model, on_tool=show_tool, on_text=self.write
+            )
         from awsherlock.agent import loop
 
         region = None
@@ -1293,6 +1342,7 @@ class HarnessApp(App[str]):
             client,
             model=self.model or loop.default_model(region),
             on_tool=show_tool,
+            on_text=self.write,
         )
 
 

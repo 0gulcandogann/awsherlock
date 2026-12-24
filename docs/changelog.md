@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Answers are shown while they are written: word by word with the Anthropic API, line by line with
+  Kiro, and message by message with Codex and Amazon Bedrock, which hand out nothing smaller. Esc also
+  stops a model in the middle of an answer from the Anthropic API.
 - `/update` no longer contradicts the notice about a new version. In the first minutes after a release
   some servers of PyPI do not know it yet; AWSherlock now says so instead of "is the newest version" or
   "Update failed".

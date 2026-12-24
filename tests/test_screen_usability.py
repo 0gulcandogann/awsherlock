@@ -8,6 +8,7 @@ import boto3
 from botocore.config import Config
 import pytest
 from textual.events import Paste
+from textual.widgets import Markdown
 
 from awsherlock.agent.answer import Answer
 from awsherlock.agent.session import AgentError, AgentSession, Stopped
@@ -165,6 +166,83 @@ async def test_stopping_a_question_ends_the_program(screen):
     await screen.pilot.press("escape")
     await until(lambda: app.busy is None)
     assert closed.is_set() and "late" not in screen.page()
+
+
+# An answer while it is being written
+
+
+class Writer:
+    """Writes an answer in steps, one each time the test says so."""
+
+    def __init__(self, app, *steps, failure=None):
+        self.app, self.steps, self.failure = app, steps, failure
+        self.next, self.written = threading.Semaphore(0), 0
+
+    def ask(self, question):
+        for step in self.steps:
+            assert self.next.acquire(timeout=10)
+            self.app._drafted_at = 0.0  # Tests do not wait for the next moment to draw.
+            self.app.session.go_on()
+            self.app.write(step)
+            self.written += 1
+        assert self.next.acquire(timeout=10)
+        self.app.session.go_on()
+        if self.failure:
+            raise AgentError(self.failure)
+        return Answer(self.steps[-1] + " Then the bucket.", None, 1, 10, "plan")
+
+    def close(self):
+        self.next.release()
+
+    async def write(self):
+        before = self.written
+        self.next.release()
+        await until(lambda: self.written > before)
+        await asyncio.sleep(0.05)
+
+
+def markdown(app):
+    return [widget.source for widget in app.query(Markdown)]
+
+
+@screen()
+async def test_an_answer_is_shown_while_it_is_written_and_stays_in_its_place(screen):
+    app = screen.app
+    app.provider = "codex"
+    app.agent = writer = Writer(app, "Loo", "Looking.", "Fix the", "Fix the **role**.")
+    await type_line(screen, "Which role?")
+    seen = []
+    for _ in writer.steps:
+        await writer.write()
+        seen += markdown(app)
+    assert seen == list(writer.steps)
+    assert "writing the answer" in str(views.activity(app.busy))
+    shown = app.query_one(Markdown)
+    writer.next.release()
+    await until(lambda: app.busy is None)
+    await screen.pilot.pause(0.1)
+    assert markdown(app) == ["Fix the **role**. Then the bucket."]
+    assert app.query_one(Markdown) is shown and app.writing is None  # Nothing jumped.
+    assert "Fix the **role**. Then the bucket." in screen.page()
+
+
+@screen()
+@pytest.mark.parametrize("stopped", [True, False])
+async def test_half_an_answer_is_not_left_on_the_page(screen, stopped):
+    app = screen.app
+    app.provider = "codex"
+    app.agent = writer = Writer(app, "Fix the \x1b]0;owned\x07role", failure="The plan is used up.")
+    await type_line(screen, "Which role?")
+    await writer.write()
+    assert markdown(app) and "\x1b" not in markdown(app)[0]
+    if stopped:
+        await screen.pilot.press("escape")
+    else:
+        writer.next.release()
+    await until(lambda: app.busy is None)
+    await screen.pilot.pause(0.1)
+    assert markdown(app) == [] and app.writing is None
+    assert ("Stopped after" if stopped else "used up") in screen.page()
 
 
 # Lines typed while something runs

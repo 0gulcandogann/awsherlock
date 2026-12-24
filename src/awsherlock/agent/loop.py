@@ -20,6 +20,7 @@ from anthropic import (
 )
 from anthropic.lib.tools import ToolError
 from botocore.exceptions import BotoCoreError
+import httpx2
 
 from awsherlock.agent.answer import Answer
 from awsherlock.agent.prompt import SYSTEM_PROMPT
@@ -96,7 +97,7 @@ def _error_text(error: Exception, *, bedrock: bool) -> str:
         return "Amazon Bedrock is limiting requests for this account. Try again later."
     if isinstance(error, anthropic.APIStatusError):
         return f"Amazon Bedrock returned an error (HTTP {error.status_code}). Try again later."
-    if isinstance(error, anthropic.APIConnectionError):
+    if isinstance(error, (anthropic.APIConnectionError, httpx2.HTTPError)):
         return "Could not reach Amazon Bedrock. Check your network and --model-region."
     return "Could not sign in to Amazon Bedrock with your AWS credentials."
 
@@ -111,7 +112,7 @@ def _anthropic_error_text(error: Exception) -> str:
         )
     if isinstance(error, anthropic.RateLimitError):
         return "The Anthropic API is limiting requests for this account. Try again later."
-    if isinstance(error, anthropic.APIConnectionError):
+    if isinstance(error, (anthropic.APIConnectionError, httpx2.HTTPError)):
         return "Could not reach the Anthropic API. Check your network."
     if isinstance(error, anthropic.APIStatusError) and error.status_code not in (401, 403):
         return f"The Anthropic API returned an error (HTTP {error.status_code}). Try again later."
@@ -143,6 +144,7 @@ class AgentLoop:
         max_turns: int = 15,
         max_tokens: int = 200_000,
         on_tool: Callable[[str, dict], None] | None = None,
+        on_text: Callable[[str], None] | None = None,
     ) -> None:
         self.session = session
         self.client = client
@@ -150,10 +152,13 @@ class AgentLoop:
         self.max_turns = max_turns
         self.max_tokens = max_tokens
         self.on_tool = on_tool
+        self.on_text = on_text
         self._tools = [beta_tool(_reporting_errors(tool)) for tool in build_tools(session)]
         self._system = [
             {"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}
         ]
+        # The SDK's fallback for declined questions cannot read a stream in Bedrock's format.
+        self._streams = not isinstance(client, AnthropicBedrock)
         self._history: list[dict] = []
         self._cached_block: dict | None = None
         self._fallback = BetaFallbackState()
@@ -164,7 +169,13 @@ class AgentLoop:
         try:
             with self._fallback:
                 return self._run(question)
-        except (anthropic.AnthropicError, BotoCoreError, RuntimeError, TypeError) as error:
+        except (
+            anthropic.AnthropicError,
+            BotoCoreError,
+            RuntimeError,
+            TypeError,
+            httpx2.HTTPError,  # The connection broke while the answer was coming in.
+        ) as error:
             bedrock = isinstance(self.client, AnthropicBedrock)
             raise AgentError(_error_text(error, bedrock=bedrock)) from None
 
@@ -194,11 +205,13 @@ class AgentLoop:
             tools=self._tools,
             messages=history,
             output_config={"effort": "medium"},
+            stream=self._streams,
         )
         turns = tokens = 0
         text = ""
         try:
-            for message in runner:
+            for item in runner:
+                message = self._follow(item) if self._streams else item
                 turns += 1
                 usage = message.usage
                 tokens += (
@@ -207,6 +220,8 @@ class AgentLoop:
                     + usage.output_tokens
                 )
                 text = "\n\n".join(block.text for block in message.content if block.type == "text")
+                if self.on_text is not None and text and not self._streams:
+                    self.on_text(text)
                 if message.stop_reason != "tool_use":
                     stopped = _stop_text(message.stop_reason)
                     if stopped is None:
@@ -229,6 +244,16 @@ class AgentLoop:
         finally:
             runner.close()
         raise AgentError("The model stopped without an answer.")
+
+    def _follow(self, stream: Any) -> Any:
+        """Hand on the text while the model writes it."""
+        written = ""
+        for piece in stream.text_stream:
+            self.session.go_on()  # Leaving closes the stream, so the model stops writing.
+            written += piece
+            if self.on_text is not None:
+                self.on_text(written)
+        return stream.get_final_message()
 
     def _move_cache_breakpoint(self, block: dict) -> None:
         """Bedrock allows four breakpoints: keep one on the prompt and one on the newest result."""

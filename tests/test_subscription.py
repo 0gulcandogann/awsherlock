@@ -316,3 +316,17 @@ def test_a_real_failure_is_not_tried_twice(program):
     program.mode("limit")
     answer = CodexAgent(demo()).ask("One?")
     assert "limit" in answer.stopped and len(program.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "mode,agent,expected",
+    [
+        ("answer", CodexAgent, ["Looking.", "Fix it [AWSH-KMS-002]."]),
+        ("kiro", KiroAgent, ["Rotate it [AWSH-KMS-002]."]),
+    ],
+)
+def test_text_is_handed_on_as_soon_as_it_comes(program, mode, agent, expected):
+    program.mode(mode)
+    seen = []
+    assert agent(demo(), on_text=seen.append).ask("Which key?").text == expected[-1]
+    assert seen == expected

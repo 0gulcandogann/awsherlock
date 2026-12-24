@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -10,7 +11,7 @@ import anthropic  # noqa: E402
 import httpx2  # noqa: E402
 
 from awsherlock.agent.loop import AgentLoop, create_client, default_model  # noqa: E402
-from awsherlock.agent.session import AgentError, AgentSession  # noqa: E402
+from awsherlock.agent.session import AgentError, AgentSession, Stopped  # noqa: E402
 from awsherlock.snapshot import read_snapshot  # noqa: E402
 
 DEMO = Path(__file__).resolve().parents[1] / "examples/demo-investigation-snapshot.json"
@@ -42,6 +43,27 @@ def use(name, identifier="toolu_1", **arguments):
 REFUSAL = reply(stop="refusal", stop_details={"type": "refusal", "category": "cyber"})
 
 
+def events(answer):
+    """A finished reply as the events of a stream, its text in pieces of four characters."""
+    yield {"type": "message_start", "message": {**answer, "content": [], "stop_reason": None}}
+    for index, block in enumerate(answer["content"]):
+        if block["type"] == "text":
+            start = {"type": "text", "text": ""}
+            words = block["text"]
+            pieces = [words[at : at + 4] for at in range(0, len(words), 4)]
+            deltas = [{"type": "text_delta", "text": piece} for piece in pieces]
+        else:
+            start = {**block, "input": {}}
+            deltas = [{"type": "input_json_delta", "partial_json": json.dumps(block["input"])}]
+        yield {"type": "content_block_start", "index": index, "content_block": start}
+        for delta in deltas:
+            yield {"type": "content_block_delta", "index": index, "delta": delta}
+        yield {"type": "content_block_stop", "index": index}
+    ending = {key: answer.get(key) for key in ("stop_reason", "stop_sequence", "stop_details")}
+    yield {"type": "message_delta", "delta": ending, "usage": answer["usage"]}
+    yield {"type": "message_stop"}
+
+
 class Bedrock:
     def __init__(self, *replies):
         self.replies = list(replies)
@@ -54,6 +76,10 @@ class Bedrock:
         answer = self.replies.pop(0)
         if isinstance(answer, int):
             return httpx2.Response(answer, json={"message": "account 123456789012 denied"})
+        if self.requests[-1].get("stream"):
+            lines = (f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events(answer))
+            kind = {"content-type": "text/event-stream"}
+            return httpx2.Response(200, headers=kind, content=(line.encode() for line in lines))
         return httpx2.Response(200, json=answer)
 
 
@@ -287,3 +313,60 @@ def test_failed_question_leaves_no_history(make):
         loop.ask("Broken")
     loop.ask("Working")
     assert "Broken" not in json.dumps(server.requests[1])
+
+
+def test_the_answer_is_handed_on_while_it_is_written(make_anthropic):
+    loop, server = make_anthropic(
+        reply(text("Looking."), use("list_leads", scan_id="scan-1"), stop="tool_use"),
+        reply(text("Fix the role first.")),
+    )
+    seen = []
+    loop.on_text = seen.append
+    assert loop.ask("Leads?").text == "Fix the role first."
+    assert seen == ["Look", "Looking.", "Fix ", "Fix the ", "Fix the role", "Fix the role fir"] + [
+        "Fix the role first."
+    ]
+    assert all(request["stream"] for request in server.requests)
+
+
+def test_bedrock_hands_on_whole_messages_and_keeps_its_fallback(make):
+    loop, server = make(
+        reply(text("Looking."), use("list_leads", scan_id="scan-1"), stop="tool_use"),
+        REFUSAL,
+        reply(text("Done.")),
+    )
+    seen = []
+    loop.on_text = seen.append
+    assert loop.ask("Leads?").text == "Done." and seen == ["Looking.", "Done."]
+    assert all("stream" not in url for url in server.urls)
+
+
+def test_leaving_in_the_middle_of_an_answer_stops_the_model(make_anthropic):
+    loop, _ = make_anthropic(reply(text("word " * 200)), reply(text("Next.")))
+    seen = []
+
+    def hear(written):
+        seen.append(written)
+        loop.session.stopping.set()
+
+    loop.on_text = hear
+    with pytest.raises(Stopped):
+        loop.ask("Long?")
+    assert seen == ["word"]
+    loop.session.stopping.clear()
+    loop.on_text = None
+    assert loop.ask("Again?").text == "Next."  # Nothing of the stopped question is left.
+
+
+def test_a_connection_that_breaks_in_the_answer_is_explained(make_anthropic, monkeypatch):
+    loop, _ = make_anthropic(reply(text("never seen")))
+    whole = events
+
+    def broken(answer):
+        yield from list(whole(answer))[:2]
+        raise httpx2.ReadError("reset by 10.0.0.1")
+
+    monkeypatch.setattr(sys.modules[__name__], "events", broken)
+    with pytest.raises(AgentError, match="network") as caught:
+        loop.ask("Hello")
+    assert "10.0.0.1" not in str(caught.value)
