@@ -7,6 +7,7 @@ from typing import Literal
 
 from awsherlock.agent.session import AgentError, AgentSession, Scan, coverage_rows
 from awsherlock.catalog import describe_check as check_details
+from awsherlock.fixes import fix_for
 from awsherlock.investigation_engine import build_investigations
 from awsherlock.leads import investigation_leads
 from awsherlock.models import Severity
@@ -111,6 +112,32 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         if not 0 <= index < len(findings):
             raise AgentError(f"index must be from 0 to {len(findings) - 1}.")
         return _json(findings[index].to_dict())
+
+    def get_fix(scan_id: str, index: int) -> str:
+        """Get ready AWS CLI commands and Terraform that correct one finding.
+
+        Give these commands unchanged and with their warning. Nothing here runs them.
+
+        Args:
+            scan_id: Scan ID, for example scan-1.
+            index: The index shown by list_findings.
+        """
+        findings = session.get(scan_id).report.findings
+        if not 0 <= index < len(findings):
+            raise AgentError("No finding has that index. Use list_findings first.")
+        fix = fix_for(findings[index])
+        return _json(
+            {
+                "check_id": findings[index].id,
+                "resource_id": findings[index].resource_id,
+                "careful": fix.careful,
+                "check_first": [call.command() for call in fix.check],
+                "change": [call.command() for call in fix.change],
+                "undo": [call.command() for call in fix.undo],
+                "terraform": fix.terraform,
+                "steps": list(fix.steps),
+            }
+        )
 
     def list_leads(scan_id: str, offset: int = 0) -> str:
         """List what to look at first: findings joined on one workload and its role.
@@ -229,6 +256,7 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
     tools = [
         list_findings,
         get_finding,
+        get_fix,
         list_leads,
         get_investigation,
         get_coverage,

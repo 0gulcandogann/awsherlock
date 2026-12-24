@@ -470,6 +470,17 @@ supporting finding, relationship or coverage evidence is `UNKNOWN`, not a new
 attack path or confirmed remediation. This option does not change the five Lead
 rules or add a Lead-based exit threshold.
 
+### Correct findings
+
+`awsherlock fix facts.json` writes, for every finding, what to check first, the AWS CLI commands, a way
+back and Terraform. `--check AWSH-S3-001` and `--resource NAME` narrow it down. The output is Markdown.
+AWSherlock runs none of it.
+
+- Words in capitals, such as `YOUR-RANGE`, are yours to fill in.
+- Where a person has to decide, for example how to narrow a policy, it lists steps instead.
+- A resource name with characters that a shell could act on gets no command.
+- The commands were run with the AWS CLI against a local emulator, not against a live account.
+
 ### Review observed finding history
 
 `awsherlock history first.json later.json [more.json...]` reads two or more
@@ -802,6 +813,11 @@ it shows the account, the model and what is known so far.
 | `/scan`, or `/scan iam,lambda` | Scan now, read-only |
 | `/findings`, `/findings high`, `/findings s3` | List findings, most severe first |
 | `/leads` | List related findings worth reviewing together |
+| `/fix 3`, or `/fix` for the open finding | Commands and Terraform that correct it. AWSherlock runs none of them |
+| `/copy` | Put the commands of the open fix on the clipboard, each on one line |
+| `/fix all` | Save the fixes for every finding as Markdown |
+| `/diff`, or `/diff before.json` | What changed since the scan before, or since a saved one |
+| `/save`, or `/save before.json` | Save this scan for `/open` and `/diff` |
 | A number | Open that item from the last list |
 | `/coverage` | See what could not be checked |
 | `/load`, or `/load load.json` | What is growing, near a limit or unable to scale |

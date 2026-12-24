@@ -14,6 +14,7 @@ from awsherlock.agent.citations import Citations
 from awsherlock.agent.plans import Model, Plan
 from awsherlock.agent.session import Scan, coverage_rows
 from awsherlock.branding import terminal_text
+from awsherlock.fixes import Call, Fix
 from awsherlock.load.models import LoadFinding, Measurement
 from awsherlock.load.rules import number as number_text, shown_trend, sparkline, trends
 from awsherlock.models import Finding, Severity
@@ -26,10 +27,14 @@ COMMANDS = (
     ("/scan", "Scan the account, read-only"),
     ("/findings", "Findings by severity; add high, medium or a service"),
     ("/leads", "Related findings worth reviewing together"),
+    ("/fix", "Commands and Terraform for a finding, for example /fix 3"),
+    ("/copy", "Copy the commands of the fix you opened"),
+    ("/diff", "What changed since the scan before, or since a saved file"),
     ("/coverage", "What could not be checked"),
     ("/cicd", "Who can start your pipelines; add a repository folder"),
     ("/load", "What is growing, near a limit or unable to scale"),
     ("/report", "Save the HTML report"),
+    ("/save", "Save this scan to open or compare later"),
     ("/open", "Load a saved snapshot file"),
     ("/profile", "Show or change the AWS profile"),
     ("/region", "Change the regions, for example eu-west-1,us-east-1"),
@@ -347,6 +352,9 @@ def finding_view(item: FindingItem) -> RenderableType:
                 ),
                 *_paragraph("Risk", finding.risk),
                 *_paragraph("What to do", finding.remediation),
+                Text.assemble(
+                    ("\n/fix", f"bold {PURPLE}"), (" writes the commands for it.", MUTED)
+                ),
             ],
             [
                 *_paragraph("Evidence", evidence),
@@ -354,6 +362,79 @@ def finding_view(item: FindingItem) -> RenderableType:
             ],
         ),
     )
+
+
+def _commands(title: str, calls: tuple[Call, ...]) -> list[RenderableType]:
+    if not calls:
+        return []
+    lines = Text("\n".join(call.command() for call in calls), style=INK, overflow="fold")
+    return [Text(f"\n{title}", style=MUTED), lines]
+
+
+def fix_view(finding: Finding, fix: Fix) -> RenderableType:
+    """How to correct one finding. Commands come from fixes.py, which checks every name."""
+    parts: list[RenderableType] = [
+        Text.assemble(
+            (f"{safe(finding.resource_id)}  ", INK),
+            (f"{finding.region or 'global'}  ", MUTED),
+            (finding.id, MUTED),
+        )
+    ]
+    if fix.careful:
+        parts.append(Text.assemble(("\nCareful  ", f"bold {ORANGE}"), (fix.careful, INK)))
+    parts += _commands("Check first", fix.check)
+    parts += _commands("Change", fix.change)
+    parts += _commands("Undo", fix.undo)
+    if fix.terraform:
+        parts += [Text("\nTerraform", style=MUTED), Text(fix.terraform, style=INK)]
+    parts += _list("Also" if fix.change else "What to do", list(fix.steps))
+    if fix.change:
+        parts.append(
+            Text.assemble(
+                (
+                    "\nAWSherlock runs none of this. Words in capitals are yours to fill in.\n",
+                    MUTED,
+                ),
+                ("/copy", f"bold {PURPLE}"),
+                (" puts the commands under Change on the clipboard.", MUTED),
+            )
+        )
+    return detail("Fix", safe(finding.title), Group(*parts))
+
+
+def changes_view(changes: list[dict], since: str) -> RenderableType:
+    """What a newer scan shows that an older one did not, and the other way round."""
+    groups = (
+        ("NEW", "New", ALERT),
+        ("RESOLVED", "Gone", PURPLE),
+        ("UNKNOWN", "Cannot tell", MUTED),
+    )
+    counts = Counter(change["status"] for change in changes)
+    line = Text()
+    for status, title, ink in groups:
+        line.append(f"{counts[status]} ", style=f"bold {ink if counts[status] else MUTED}")
+        line.append(f"{title.lower()}     ", style=MUTED)
+    line.append(f"{counts['UNCHANGED']} ", style=f"bold {INK}")
+    line.append("unchanged", style=MUTED)
+    parts: list[RenderableType] = [Text(f"Compared with {safe(since)}", style=MUTED), Text(), line]
+    for status, title, ink in groups:
+        rows = [change for change in changes if change["status"] == status]
+        if not rows:
+            continue
+        table = Table.grid(padding=(0, 2, 0, 0))
+        table.add_column(no_wrap=True)
+        table.add_column(style=INK)
+        table.add_column(style=MUTED, overflow="fold")
+        for change in sorted(rows, key=lambda change: _ORDER[Severity(change["severity"])])[:PAGE]:
+            where = f"{safe(change['resource_id'])}  {change['region'] or 'global'}"
+            table.add_row(label(Severity(change["severity"])), safe(change["title"]), where)
+        parts += [Text(f"\n{title}", style=f"bold {ink}"), table]
+        if len(rows) > PAGE:
+            parts.append(Text(f"and {len(rows) - PAGE} more", style=MUTED))
+    if counts["UNKNOWN"]:
+        why = "A service was not read completely in one of the scans. /coverage explains why."
+        parts.append(Text(f"\n{why}", style=MUTED))
+    return section("Changes", *parts)
 
 
 def _paragraph(title: str, body: str) -> list[RenderableType]:
