@@ -15,6 +15,7 @@ from awsherlock.collectors.iam import collect_iam
 from awsherlock.iam_facts import policy_statements
 from awsherlock.models import Resource
 from awsherlock.rules.iam import IAM_RULES
+from iam_answers import ACCOUNT_SUMMARY
 from test_s3 import aws_error
 
 NOW = datetime(2026, 9, 15, tzinfo=timezone.utc)
@@ -151,13 +152,19 @@ def context():
     client.get_paginator.side_effect = lambda name: Mock(paginate=Mock(return_value=pages[name]))
     client.get_login_profile.return_value = {"LoginProfile": {"UserName": "alice"}}
     client.get_access_key_last_used.return_value = {"AccessKeyLastUsed": {}}
+    client.get_account_summary.return_value = ACCOUNT_SUMMARY
     return ScanContext("123456789012", "arn:aws:iam::123456789012:root", "aws", None, None, session)
 
 
 def test_collection_pagination_and_default_version(context):
     result = collect_iam(context, now=NOW)
     assert not result.issues
-    assert len(result.resources) == 3
+    assert [item.resource_type for item in result.resources] == [
+        "user",
+        "access_key",
+        "policy",
+        "root_user",
+    ]
     assert result.resources[0].data["console_mfa"] == {"console": True, "mfa": True}
     assert result.resources[1].data["key_age"]["days"] == 100
     assert result.resources[1].data["key_stale"]["days"] == 100
@@ -174,7 +181,7 @@ def test_access_denied(context, method):
     assert len(result.issues) == 1
     assert result.issues[0].message == "AccessDenied"
     assert "secret-marker" not in repr(result)
-    assert len(result.resources) == 3
+    assert len(result.resources) == 4
 
 
 def test_no_console_profile(context):
@@ -195,7 +202,7 @@ def test_cli_iam(context, monkeypatch):
 def test_authorization_denied(context):
     context.session.client.return_value.get_paginator.side_effect = aws_error("AccessDenied")
     result = collect_iam(context, now=NOW)
-    assert not result.resources
+    assert [item.resource_type for item in result.resources] == ["root_user"]  # Another request.
     assert result.issues[0].message == "AccessDenied"
 
 
@@ -243,3 +250,24 @@ def test_policies_only_aws_can_change_are_not_reported(arn, count):
     item = resource({"statements": policy_statements(wide)})
     item = replace(item, resource_type="policy", resource_arn=arn)
     assert sum(len(rule.evaluate(item)) for rule in IAM_RULES[1:3]) == count
+
+
+LOGS = ["logs:CreateLogGroup", "logs:createlogstream", "logs:PutLogEvents"]
+
+
+@pytest.mark.parametrize(
+    "statement, reported",
+    [
+        ({"Action": LOGS, "Resource": "*"}, False),
+        ({"Action": LOGS[0], "Resource": "arn:aws:logs:eu-west-1:123456789012:*"}, False),
+        ({"Action": [*LOGS, "logs:GetLogEvents"], "Resource": "*"}, True),
+        ({"Action": [*LOGS, "s3:GetObject"], "Resource": "*"}, True),
+        ({"Action": "logs:*", "Resource": "*"}, True),
+        ({"Action": LOGS, "NotResource": "arn:aws:logs:eu-west-1:123456789012:*"}, True),
+        ({"NotAction": LOGS, "Resource": "*"}, True),
+    ],
+)
+def test_writing_logs_is_not_a_wide_permission(statement, reported):
+    """Every Lambda function gets these, often as a policy of its own."""
+    facts = policy_statements({"Statement": {"Effect": "Allow", **statement}})
+    assert bool(IAM_RULES[2].evaluate(resource({"statements": facts}))) is reported

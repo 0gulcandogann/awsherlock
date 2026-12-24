@@ -212,3 +212,27 @@ def test_reasons_are_complete_sentences(reason):
     why, what_to_do = _REASONS[reason]
     filled = what_to_do.format(service="s3", actions="s3:GetBucketLogging")
     assert why.endswith(".") and filled.endswith(".") and "{" not in filled
+
+
+def test_a_denied_account_summary_names_the_root_user_and_the_action():
+    entry = {
+        "service": "iam",
+        "status": "PARTIAL",
+        "issues": [
+            {"resource_id": "root", "operation": "GetAccountSummary", "message": "AccessDenied"},
+            *(
+                {
+                    "resource_id": "root",
+                    "operation": "RequiredFact",
+                    "message": f"{check} requires {fact}; a related collection issue is recorded separately.",
+                }
+                for check, fact in (("AWSH-IAM-013", "root_keys"), ("AWSH-IAM-014", "root_mfa"))
+            ),
+        ],
+    }
+    (gap,) = explain_gaps([("eu-west-1", entry)])
+    assert gap.not_checked == (
+        "Access keys of the root user (AWSH-IAM-013)",
+        "Second factor of the root user (AWSH-IAM-014)",
+    )
+    assert "Allow iam:GetAccountSummary for" in gap.what_to_do

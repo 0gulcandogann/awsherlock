@@ -50,7 +50,7 @@ AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS
 | `/load` | Refused requests, limits that are close, and resources that cannot scale |
 | `/fix 3` | Commands that correct finding 3 |
 | `/diff` | What is new and what is gone since the last scan |
-| `/cis` | 13 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
+| `/cis` | 15 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
 | `/report` | Everything in one HTML file that works offline |
 
 The same works without the screen, for example in CI. These exit with 3 if there is a finding of high
@@ -102,7 +102,7 @@ nothing about your account is sent to anyone but AWS. Secret values are never co
 
 ## When another tool is the better choice
 
-AWSherlock has 48 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
+AWSherlock has 50 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
 audit, use [Prowler](https://github.com/prowler-cloud/prowler), which listed 662 checks and 50 frameworks
 for AWS in December 2026. AWSherlock is for the question after that: which of these belong together, and
 where do I start?

@@ -32,6 +32,7 @@ class Requirement:
     limit: str = ""  # What our checks leave open. Such a requirement never passes.
     network: str = ""  # Only findings that are about this network.
     nothing: str = ""  # The check that reports that there is nothing to judge.
+    always: bool = False  # Every account has this, so a scan without it did not look.
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,8 @@ class Result:
 
 
 REQUIREMENTS = (
+    Requirement("1.3", "The root user has no access keys", "iam", ("AWSH-IAM-013",), always=True),
+    Requirement("1.4", "The root user has a second factor", "iam", ("AWSH-IAM-014",), always=True),
     Requirement("1.9", "Console users have a second factor", "iam", ("AWSH-IAM-004",)),
     Requirement(
         "1.11",
@@ -126,6 +129,10 @@ def benchmark(reports: list[Report]) -> list[Result]:
             status, why = Status.UNKNOWN, f"{requirement.service} was only partly read."
         elif requirement.limit:
             status, why = Status.UNKNOWN, requirement.limit
+        elif requirement.always and not any(
+            set(requirement.checks) & report.judged for report in reports
+        ):
+            status, why = Status.UNKNOWN, "The scan is older than this check. Scan again."
         elif requirement.nothing and all(
             any(finding.id == requirement.nothing for finding in report.findings)
             for report in reports
@@ -138,8 +145,8 @@ def benchmark(reports: list[Report]) -> list[Result]:
 
 
 LIMITS = (
-    f"Covers {len(REQUIREMENTS)} requirements in the scanned regions. The others, such as the root "
-    "user, password policy, flow logs and AWS Config, are not read. This is not a certification."
+    f"Covers {len(REQUIREMENTS)} requirements in the scanned regions. The others, such as the "
+    "password policy, flow logs and AWS Config, are not read. This is not a certification."
 )
 
 

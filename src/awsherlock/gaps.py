@@ -56,6 +56,8 @@ _SETTINGS = {
         "identity_usage": "Last use of roles",
         "identity_trust": "Who may assume a role",
         "identity_approval": "Approval of identities",
+        "root_keys": "Access keys of the root user",
+        "root_mfa": "Second factor of the root user",
     },
     "s3": {
         "public_access_block": "Block Public Access of the bucket",
@@ -125,6 +127,8 @@ _NOT_OF_A_RESOURCE = frozenset(
         "usable_trail",
         "enabled_detector_present",
         "model_invocation_logging_configuration",
+        "root_keys",
+        "root_mfa",
     }
 )
 
@@ -139,6 +143,7 @@ _READS = {
         "ConsoleMFA": _Read(("iam:GetLoginProfile", "iam:ListMFADevices"), ("console_mfa",)),
         "ListAccessKeys": _Read(("iam:ListAccessKeys",), ("key_age", "key_stale")),
         "GetAccessKeyLastUsed": _Read(("iam:GetAccessKeyLastUsed",), ("key_stale",)),
+        "GetAccountSummary": _Read(("iam:GetAccountSummary",), ("root_keys", "root_mfa")),
         "IdentityProfile": _Read(("iam:ListRoleTags", "iam:ListUserTags"), ("identity_profile",)),
         "IdentityManagedPolicy": _Read(("iam:GetPolicy", "iam:GetPolicyVersion"), ("statements",)),
         "RoleTrust": _Read(facts=("identity_trust",)),
