@@ -306,15 +306,24 @@ def _public_address(finding: Finding) -> Fix:
     )
 
 
-def _volume(finding: Finding) -> Fix:
+def _encrypt_new_volumes(finding: Finding) -> Fix:
+    def call(operation: str) -> Call:
+        return Call("ec2", operation, {}, finding.region)
+
     return Fix(
+        careful="Volumes that exist stay as they are. Sharing a snapshot with another account "
+        "needs a customer managed key from then on.",
+        check=(call("GetEbsEncryptionByDefault"),),
+        change=(call("EnableEbsEncryptionByDefault"),),
+        undo=(call("DisableEbsEncryptionByDefault"),),
+        terraform='resource "aws_ebs_encryption_by_default" "this" {\n  enabled = true\n}',
+    )
+
+
+def _volume(finding: Finding) -> Fix:
+    return replace(
+        _encrypt_new_volumes(finding),
         careful="This protects new volumes only. The volume in this finding has to be replaced.",
-        check=(Call("ec2", "GetEbsEncryptionByDefault", {}, finding.region),),
-        change=(Call("ec2", "EnableEbsEncryptionByDefault", {}, finding.region),),
-        undo=(Call("ec2", "DisableEbsEncryptionByDefault", {}, finding.region),),
-        terraform="""resource "aws_ebs_encryption_by_default" "this" {
-  enabled = true
-}""",
         steps=(
             "Make a snapshot of the volume and copy it with encryption.",
             "Create a volume from the copy, stop the instance and swap the volumes.",
@@ -547,6 +556,134 @@ def _private_builds(finding: Finding) -> Fix:
     )
 
 
+def _flow_log(finding: Finding) -> Fix:
+    vpc = _plain(finding.resource_id)
+    where = "arn:aws:s3:::YOUR-LOG-BUCKET"
+    return Fix(
+        careful="Delivery and storage of the logs are billed by volume. A default VPC that nobody "
+        "uses is better deleted.",
+        check=(
+            Call(
+                "ec2",
+                "DescribeNetworkInterfaces",
+                {"Filters": [{"Name": "vpc-id", "Values": [vpc]}]},
+                finding.region,
+            ),
+        ),
+        change=(
+            Call(
+                "ec2",
+                "CreateFlowLogs",
+                {
+                    "ResourceIds": [vpc],
+                    "ResourceType": "VPC",
+                    "TrafficType": "ALL",
+                    "LogDestinationType": "s3",
+                    "LogDestination": where,
+                },
+                finding.region,
+            ),
+        ),
+        undo=(Call("ec2", "DeleteFlowLogs", {"FlowLogIds": ["YOUR-FLOW-LOG-ID"]}, finding.region),),
+        terraform=f"""resource "aws_flow_log" "{_label(vpc)}" {{
+  vpc_id               = "{vpc}"
+  traffic_type         = "ALL"
+  log_destination_type = "s3"
+  log_destination      = "{where}"
+}}""",
+    )
+
+
+def _fixed_tags(finding: Finding) -> Fix:
+    name = _plain(finding.resource_id)
+
+    def call(setting: str) -> Call:
+        params = {"repositoryName": name, "imageTagMutability": setting}
+        return Call("ecr", "PutImageTagMutability", params, finding.region)
+
+    return Fix(
+        careful="A push to a tag that exists fails from then on. Builds that move a tag such as "
+        "latest have to use new tags first.",
+        check=(Call("ecr", "DescribeImages", {"repositoryName": name}, finding.region),),
+        change=(call("IMMUTABLE"),),
+        undo=(call("MUTABLE"),),
+        terraform='# In the aws_ecr_repository resource:\nimage_tag_mutability = "IMMUTABLE"',
+    )
+
+
+def _cluster(finding: Finding, params: dict) -> Call:
+    name = _plain(finding.resource_id)
+    return Call("eks", "UpdateClusterConfig", {"name": name, **params}, finding.region)
+
+
+def _cluster_endpoint(finding: Finding) -> Fix:
+    def call(ranges: list[str]) -> Call:
+        return _cluster(finding, {"resourcesVpcConfig": {"publicAccessCidrs": ranges}})
+
+    return Fix(
+        careful="Everybody outside the ranges loses access to the Kubernetes API. If the private "
+        "endpoint is off, the addresses of the nodes have to be in the ranges too.",
+        check=_one("eks", "DescribeCluster", "name")(finding),
+        change=(call(["YOUR-RANGE"]),),
+        undo=(call(["0.0.0.0/0"]),),
+        terraform='# In vpc_config of the aws_eks_cluster resource:\npublic_access_cidrs = ["YOUR-RANGE"]',
+    )
+
+
+def _cluster_audit(finding: Finding) -> Fix:
+    def call(enabled: bool) -> Call:
+        logs = [{"types": ["audit"], "enabled": enabled}]
+        return _cluster(finding, {"logging": {"clusterLogging": logs}})
+
+    return Fix(
+        careful="CloudWatch Logs bills the log by volume, and a busy cluster writes a lot. Give "
+        "the log group a retention time.",
+        check=_one("eks", "DescribeCluster", "name")(finding),
+        change=(call(True),),
+        undo=(call(False),),
+        terraform='# In the aws_eks_cluster resource:\nenabled_cluster_log_types = ["audit"]',
+    )
+
+
+def _queue_url(finding: Finding) -> str:
+    end = "amazonaws.com.cn" if (finding.region or "").startswith("cn-") else "amazonaws.com"
+    return f"https://sqs.{finding.region}.{end}/{finding.account_id}/{_plain(finding.resource_id)}"
+
+
+def _queue_attributes(finding: Finding) -> tuple[Call, ...]:
+    params = {"QueueUrl": _queue_url(finding), "AttributeNames": ["All"]}
+    return (Call("sqs", "GetQueueAttributes", params, finding.region),)
+
+
+def _queue_encryption(finding: Finding) -> Fix:
+    def call(value: str) -> Call:
+        params = {"QueueUrl": _queue_url(finding), "Attributes": {"SqsManagedSseEnabled": value}}
+        return Call("sqs", "SetQueueAttributes", params, finding.region)
+
+    return Fix(
+        careful="Messages that are in the queue already stay as they are.",
+        check=_queue_attributes(finding),
+        change=(call("true"),),
+        undo=(call("false"),),
+        terraform="# In the aws_sqs_queue resource:\nsqs_managed_sse_enabled = true",
+    )
+
+
+def _task_definition(finding: Finding) -> tuple[Call, ...]:
+    params = {"taskDefinition": _plain(finding.resource_id)}
+    return (Call("ecs", "DescribeTaskDefinition", params, finding.region),)
+
+
+def _service(finding: Finding) -> tuple[Call, ...]:
+    cluster, _, name = _plain(finding.resource_id).partition("/")
+    params = {"cluster": cluster, "services": [name]}
+    return (Call("ecs", "DescribeServices", params, finding.region),)
+
+
+def _password_policy(finding: Finding) -> tuple[Call, ...]:
+    return (Call("iam", "GetAccountPasswordPolicy"),)
+
+
 def _decide(
     *steps: str, look: Callable[[Finding], tuple[Call, ...]] | None = None, careful: str = ""
 ):
@@ -647,6 +784,20 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
         "Without its key the secret cannot be read. Enable the key, or cancel its deletion.",
         look=_one("secretsmanager", "DescribeSecret", "SecretId"),
     ),
+    "AWSH-IAM-015": _decide(
+        "Set the minimum length to 14 or more in the account's password policy.",
+        "Users who sign in through IAM Identity Center are not affected by this policy.",
+        look=_password_policy,
+        careful="An update replaces the whole policy, so repeat the settings you want to keep. "
+        "People choose a longer password at their next change, not before.",
+    ),
+    "AWSH-IAM-016": _decide(
+        "Let the account's password policy remember 24 passwords.",
+        look=_password_policy,
+        careful="An update replaces the whole policy, so repeat the settings you want to keep.",
+    ),
+    "AWSH-EC2-007": _encrypt_new_volumes,
+    "AWSH-EC2-008": _flow_log,
     "AWSH-CT-001": _decide(
         "Create one multi-region trail with log file validation and its own bucket.",
         "The first copy of management events is free; the storage is not.",
@@ -701,6 +852,68 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
         look=_one("codepipeline", "GetPipeline", "name"),
     ),
     "AWSH-CP-002": _decide(*_NARROW),
+    "AWSH-CONFIG-001": _decide(
+        "Decide which regions you need it in. AWS Config is billed by recorded changes, and by "
+        "evaluations of its rules.",
+        "In the console, open AWS Config in this region and record all resource types with the "
+        "service-linked role. Record global types, such as IAM, in one region only.",
+        look=lambda finding: (
+            Call("config", "DescribeConfigurationRecorderStatus", {}, finding.region),
+        ),
+    ),
+    "AWSH-ECR-001": _decide(
+        *_BROAD_PRINCIPAL, look=_one("ecr", "GetRepositoryPolicy", "repositoryName")
+    ),
+    "AWSH-ECR-002": _decide(
+        "Add a scan on push rule to the registry. The filter * covers every repository.",
+        "Basic scanning costs nothing. Enhanced scanning with Amazon Inspector is billed by image.",
+        look=lambda finding: (Call("ecr", "GetRegistryScanningConfiguration", {}, finding.region),),
+        careful="The setting of the registry is replaced as a whole, so keep its other rules.",
+    ),
+    "AWSH-ECR-003": _fixed_tags,
+    "AWSH-ECS-001": _decide(
+        "Find out what the container needs the privileges for. Often one Linux capability is enough.",
+        "Register a new revision without privileged and update the service.",
+        look=_task_definition,
+    ),
+    "AWSH-ECS-002": _decide(
+        "Rotate the value now. Everybody who can read the task definition has seen it.",
+        "Store the new one in Secrets Manager and name it under secrets instead of environment.",
+        "Register a new revision, update the service and deregister the old revisions.",
+    ),
+    "AWSH-ECS-003": _decide(
+        "Put a load balancer in front if the service is meant for the internet.",
+        "Move the tasks to private subnets with a way out through NAT or VPC endpoints.",
+        "Then turn off the public address in the service's network configuration.",
+        look=_service,
+        careful="Without a way out, tasks cannot pull their image and do not start.",
+    ),
+    "AWSH-ECS-004": _decide(*_NARROW, look=_task_definition),
+    "AWSH-EKS-001": _cluster_endpoint,
+    "AWSH-EKS-002": _cluster_audit,
+    "AWSH-SQS-001": _decide(*_BROAD_PRINCIPAL, look=_queue_attributes),
+    "AWSH-SQS-002": _queue_encryption,
+    "AWSH-SNS-001": _decide(
+        *_BROAD_PRINCIPAL,
+        look=lambda finding: (
+            Call(
+                "sns",
+                "GetTopicAttributes",
+                {"TopicArn": _plain(finding.resource_arn or "")},
+                finding.region,
+            ),
+        ),
+    ),
+    "AWSH-APIGW-001": _decide(
+        "Go through the routes. Some are meant for everybody, such as a sign-in or a webhook that "
+        "checks a signature itself.",
+        "Give the others an authorizer: IAM, JWT or Cognito, or a Lambda function.",
+        "Deploy the API again. A REST API keeps its old settings until then.",
+    ),
+    "AWSH-APIGW-002": _decide(
+        "Create a log group with a retention time and name it in the settings of the stage.",
+        "Log who called what and the result, and leave out tokens and bodies.",
+    ),
 }
 
 

@@ -33,6 +33,7 @@ _COLLECTION_OPERATIONS = {
             "ConsoleMFA",
             "GetAccessKeyLastUsed",
             "GetAccountAuthorizationDetails",
+            "GetAccountPasswordPolicy",
             "GetAccountSummary",
             "GetAgent",
             "GetAgentRuntime",
@@ -85,11 +86,14 @@ _COLLECTION_OPERATIONS = {
             "DescribeVolumes",
             "EC2Client",
             "Region",
+            "describe_flow_logs",
             "describe_instances",
             "describe_instances.addresses",
             "describe_instances.metadata",
             "describe_security_groups",
             "describe_volumes",
+            "describe_vpcs",
+            "get_ebs_encryption_by_default",
         }
     ),
     "lambda": frozenset(
@@ -156,6 +160,28 @@ _COLLECTION_OPERATIONS = {
     "codepipeline": frozenset(
         {"GetPipeline", "ListAttachedRolePolicies", "ListPipelines", "Region"}
     ),
+    "config": frozenset({"ConfigurationRecorder", "Region"}),
+    "ecr": frozenset(
+        {
+            "DescribeRepositories",
+            "GetRegistryScanningConfiguration",
+            "GetRepositoryPolicy",
+            "Region",
+        }
+    ),
+    "ecs": frozenset(
+        {
+            "DescribeServices",
+            "DescribeTaskDefinition",
+            "ListAttachedRolePolicies",
+            "ListClusters",
+            "Region",
+        }
+    ),
+    "eks": frozenset({"DescribeCluster", "ListClusters", "Region"}),
+    "sqs": frozenset({"GetQueueAttributes", "ListQueues", "Region"}),
+    "sns": frozenset({"GetTopicAttributes", "ListTopics", "Region"}),
+    "apigateway": frozenset({"GetApis", "GetRoutes", "GetStages", "Region"}),
 }
 
 _MESSAGE_REASONS = {

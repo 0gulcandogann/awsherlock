@@ -13,7 +13,7 @@ from awsherlock.evaluation import Report
 from awsherlock.models import Finding
 
 BENCHMARK = "CIS AWS Foundations Benchmark 5.0.0"
-SERVICES = ("iam", "s3", "ec2", "cloudtrail", "kms", "rds")
+SERVICES = ("iam", "s3", "ec2", "cloudtrail", "config", "kms", "rds")
 _IPV4, _IPV6 = "0.0.0.0/0", "::/0"
 
 
@@ -32,7 +32,7 @@ class Requirement:
     limit: str = ""  # What our checks leave open. Such a requirement never passes.
     network: str = ""  # Only findings that are about this network.
     nothing: str = ""  # The check that reports that there is nothing to judge.
-    always: bool = False  # Every account has this, so a scan without it did not look.
+    since: str = ""  # A check that every scan judges since this requirement can be answered.
 
 
 @dataclass(frozen=True)
@@ -44,8 +44,26 @@ class Result:
 
 
 REQUIREMENTS = (
-    Requirement("1.3", "The root user has no access keys", "iam", ("AWSH-IAM-013",), always=True),
-    Requirement("1.4", "The root user has a second factor", "iam", ("AWSH-IAM-014",), always=True),
+    Requirement(
+        "1.3", "The root user has no access keys", "iam", ("AWSH-IAM-013",), since="AWSH-IAM-013"
+    ),
+    Requirement(
+        "1.4", "The root user has a second factor", "iam", ("AWSH-IAM-014",), since="AWSH-IAM-014"
+    ),
+    Requirement(
+        "1.7",
+        "Passwords have at least 14 characters",
+        "iam",
+        ("AWSH-IAM-015",),
+        since="AWSH-IAM-015",
+    ),
+    Requirement(
+        "1.8",
+        "Old passwords cannot be used again",
+        "iam",
+        ("AWSH-IAM-016",),
+        since="AWSH-IAM-016",
+    ),
     Requirement("1.9", "Console users have a second factor", "iam", ("AWSH-IAM-004",)),
     Requirement(
         "1.11",
@@ -71,13 +89,28 @@ REQUIREMENTS = (
         ("AWSH-CT-003",),
         nothing="AWSH-CT-001",
     ),
+    Requirement(
+        "3.3",
+        "AWS Config records in every region",
+        "config",
+        ("AWSH-CONFIG-001",),
+        "AWSherlock does not check global resource types, the role of the recorder and where the "
+        "records go.",
+    ),
     Requirement("3.6", "KMS keys rotate", "kms", ("AWSH-KMS-001",)),
+    Requirement(
+        "3.7",
+        "VPCs keep flow logs",
+        "ec2",
+        ("AWSH-EC2-008",),
+        since="AWSH-EC2-007",
+    ),
     Requirement(
         "5.1.1",
         "New EBS volumes are encrypted by default",
         "ec2",
-        ("AWSH-EC2-006",),
-        "AWSherlock looks at the volumes that exist, not at the setting for new ones.",
+        ("AWSH-EC2-007",),
+        since="AWSH-EC2-007",
     ),
     Requirement(
         "5.3",
@@ -129,8 +162,8 @@ def benchmark(reports: list[Report]) -> list[Result]:
             status, why = Status.UNKNOWN, f"{requirement.service} was only partly read."
         elif requirement.limit:
             status, why = Status.UNKNOWN, requirement.limit
-        elif requirement.always and not any(
-            set(requirement.checks) & report.judged for report in reports
+        elif requirement.since and not all(
+            requirement.since in report.judged for report in reports
         ):
             status, why = Status.UNKNOWN, "The scan is older than this check. Scan again."
         elif requirement.nothing and all(
@@ -145,8 +178,8 @@ def benchmark(reports: list[Report]) -> list[Result]:
 
 
 LIMITS = (
-    f"Covers {len(REQUIREMENTS)} requirements in the scanned regions. The others, such as the "
-    "password policy, flow logs and AWS Config, are not read. This is not a certification."
+    f"Covers {len(REQUIREMENTS)} requirements in the scanned regions. The others, such as network "
+    "ACLs, EFS and the default security groups, are not read. This is not a certification."
 )
 
 

@@ -58,6 +58,7 @@ _SETTINGS = {
         "identity_approval": "Approval of identities",
         "root_keys": "Access keys of the root user",
         "root_mfa": "Second factor of the root user",
+        "password_policy": "Password policy of the account",
     },
     "s3": {
         "public_access_block": "Block Public Access of the bucket",
@@ -72,6 +73,8 @@ _SETTINGS = {
         "metadata": "IMDSv2 on instances",
         "addresses": "Public addresses of instances",
         "encrypted": "Encryption of volumes",
+        "ebs_default_encryption": "Encryption of new volumes",
+        "flow_logs": "Flow logs of VPCs",
     },
     "lambda": {
         "urls": "Authentication of function URLs",
@@ -113,6 +116,31 @@ _SETTINGS = {
         "legacy_github_source": "GitHub connection of the pipeline",
         "role_policies": "Policies of the pipeline role",
     },
+    "config": {"recorder": "Whether AWS Config records every resource"},
+    "ecr": {
+        "policy": "Who the repository policy allows",
+        "scanned": "Scanning of new images",
+        "mutable_tags": "Whether tags can be overwritten",
+    },
+    "ecs": {
+        "public_ip": "Public addresses of tasks",
+        "privileged": "Privileged containers",
+        "secret_like_names": "Secrets in plaintext variables",
+        "role_policies": "Policies of the task role",
+    },
+    "eks": {
+        "public_endpoint": "Who can reach the Kubernetes API",
+        "audit_log": "Audit log of the cluster",
+    },
+    "sqs": {
+        "policy": "Who the queue policy allows",
+        "encrypted": "Encryption of messages",
+    },
+    "sns": {"policy": "Who the topic policy allows"},
+    "apigateway": {
+        "open_routes": "Authorization of routes",
+        "unlogged_stages": "Access logs of stages",
+    },
 }
 # Facts that only complete another one.
 _PART_OF = {
@@ -129,6 +157,9 @@ _NOT_OF_A_RESOURCE = frozenset(
         "model_invocation_logging_configuration",
         "root_keys",
         "root_mfa",
+        "password_policy",
+        "ebs_default_encryption",
+        "recorder",
     }
 )
 
@@ -144,6 +175,7 @@ _READS = {
         "ListAccessKeys": _Read(("iam:ListAccessKeys",), ("key_age", "key_stale")),
         "GetAccessKeyLastUsed": _Read(("iam:GetAccessKeyLastUsed",), ("key_stale",)),
         "GetAccountSummary": _Read(("iam:GetAccountSummary",), ("root_keys", "root_mfa")),
+        "GetAccountPasswordPolicy": _Read(("iam:GetAccountPasswordPolicy",), ("password_policy",)),
         "IdentityProfile": _Read(("iam:ListRoleTags", "iam:ListUserTags"), ("identity_profile",)),
         "IdentityManagedPolicy": _Read(("iam:GetPolicy", "iam:GetPolicyVersion"), ("statements",)),
         "RoleTrust": _Read(facts=("identity_trust",)),
@@ -205,6 +237,11 @@ _READS = {
         "GetInstanceProfile": _Read(
             ("iam:GetInstanceProfile",), subject="Which role an instance uses"
         ),
+        "get_ebs_encryption_by_default": _Read(
+            ("ec2:GetEbsEncryptionByDefault",), ("ebs_default_encryption",)
+        ),
+        "describe_vpcs": _Read(("ec2:DescribeVpcs",), subject="Some or all VPCs"),
+        "describe_flow_logs": _Read(("ec2:DescribeFlowLogs",), ("flow_logs",)),
     },
     "lambda": {
         "ListFunctions": _Read(("lambda:ListFunctions",), subject="Some or all functions"),
@@ -291,6 +328,58 @@ _READS = {
             "Every setting of a pipeline",
         ),
         "ListAttachedRolePolicies": _ROLE_POLICIES,
+    },
+    "config": {
+        "ConfigurationRecorder": _Read(
+            (
+                "config:DescribeConfigurationRecorders",
+                "config:DescribeConfigurationRecorderStatus",
+            ),
+            ("recorder",),
+        ),
+    },
+    "ecr": {
+        "DescribeRepositories": _Read(
+            ("ecr:DescribeRepositories",), ("mutable_tags",), "Some or all repositories"
+        ),
+        "GetRepositoryPolicy": _Read(("ecr:GetRepositoryPolicy",), ("policy",)),
+        "GetRegistryScanningConfiguration": _Read(
+            ("ecr:GetRegistryScanningConfiguration",), ("scanned",)
+        ),
+    },
+    "ecs": {
+        "ListClusters": _Read(("ecs:ListClusters",), subject="Some or all clusters"),
+        "DescribeServices": _Read(
+            ("ecs:ListServices", "ecs:DescribeServices"), subject="Services of a cluster"
+        ),
+        "DescribeTaskDefinition": _Read(
+            ("ecs:DescribeTaskDefinition",),
+            ("privileged", "secret_like_names", "role_policies"),
+        ),
+        "ListAttachedRolePolicies": _ROLE_POLICIES,
+    },
+    "eks": {
+        "ListClusters": _Read(("eks:ListClusters",), subject="Some or all clusters"),
+        "DescribeCluster": _Read(
+            ("eks:DescribeCluster",), ("public_endpoint", "audit_log"), "Every setting of a cluster"
+        ),
+    },
+    "sqs": {
+        "ListQueues": _Read(("sqs:ListQueues",), subject="Some or all queues"),
+        "GetQueueAttributes": _Read(
+            ("sqs:GetQueueAttributes",), ("policy",), "Every setting of a queue"
+        ),
+    },
+    "sns": {
+        "ListTopics": _Read(("sns:ListTopics",), subject="Some or all topics"),
+        "GetTopicAttributes": _Read(
+            ("sns:GetTopicAttributes",), ("policy",), "The policy of a topic"
+        ),
+    },
+    "apigateway": {
+        "GetApis": _Read(("apigateway:GET",), subject="Some or all APIs"),
+        "GetStages": _Read(("apigateway:GET",), ("unlogged_stages",)),
+        "GetRoutes": _Read(("apigateway:GET",), ("open_routes",)),
     },
 }
 # What the evaluation, not a request to AWS, says is missing.

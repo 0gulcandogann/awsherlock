@@ -15,6 +15,7 @@ from botocore.exceptions import (
     EndpointConnectionError,
 )
 
+from awsherlock.aws.context import ScanContext
 from awsherlock.models import JSONValue, Resource, Relationship
 
 
@@ -74,6 +75,32 @@ def side_by_side(
         except BaseException:
             ended.set()
             raise
+    return result
+
+
+def read_region(
+    context: ScanContext,
+    service: str,
+    name: str,
+    operation: str,
+    listed: Callable[[Any], Iterable[Any]],
+    read: Callable[[Any, Any], CollectionResult],
+    *,
+    at_once: int = _AT_ONCE,
+) -> CollectionResult:
+    """List what a service has in the scanned region and read each of it."""
+    if context.region is None:
+        issue = CollectionIssue(None, "Region", f"Configure an AWS region for {name}")
+        return CollectionResult(issues=[issue])
+    client, things, failed = None, [], []
+    try:
+        client = context.client(service, region_name=context.region)
+        for thing in listed(client):
+            things.append(thing)
+    except AWS_ERRORS as error:
+        failed.append(CollectionIssue(None, operation, error_message(error)))
+    result = side_by_side(lambda thing: read(client, thing), things, at_once=at_once)
+    result.issues += failed
     return result
 
 

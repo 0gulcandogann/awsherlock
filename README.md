@@ -43,14 +43,14 @@ AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS
 
 | Type | To see |
 | --- | --- |
-| `/scan` | Findings in IAM, S3, EC2, Lambda, Secrets Manager, CloudTrail and KMS. [Six more services](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services) on request |
+| `/scan` | Findings in IAM, S3, EC2, Lambda, Secrets Manager, CloudTrail and KMS. [Thirteen more services](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services) on request |
 | `/leads` | Findings on one function, server or build that are worse together with its role |
 | `/paths` | Users, roles and groups that could make themselves an administrator |
 | `/cicd` | Who can start your GitHub workflows, and the AWS role each one enters |
 | `/load` | Refused requests, limits that are close, and resources that cannot scale |
 | `/fix 3` | Commands that correct finding 3 |
 | `/diff` | What is new and what is gone since the last scan |
-| `/cis` | 15 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
+| `/cis` | 19 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
 | `/report` | Everything in one HTML file that works offline |
 
 The same works without the screen, for example in CI. These exit with 3 if there is a finding of high
@@ -102,7 +102,7 @@ nothing about your account is sent to anyone but AWS. Secret values are never co
 
 ## When another tool is the better choice
 
-AWSherlock has 50 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
+AWSherlock has 69 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
 audit, use [Prowler](https://github.com/prowler-cloud/prowler), which listed 662 checks and 50 frameworks
 for AWS in December 2026. AWSherlock is for the question after that: which of these belong together, and
 where do I start?

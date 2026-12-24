@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Settings of the whole account are checked: the password policy (`AWSH-IAM-015`, `AWSH-IAM-016`),
+  encryption of new EBS volumes (`AWSH-EC2-007`) and VPC flow logs (`AWSH-EC2-008`). They need four more
+  read permissions, all part of `SecurityAudit`: `iam:GetAccountPasswordPolicy`,
+  `ec2:GetEbsEncryptionByDefault`, `ec2:DescribeVpcs` and `ec2:DescribeFlowLogs`.
+- Seven more services on request: `config`, `ecr`, `ecs`, `eks`, `sqs`, `sns` and `apigateway`, with 15
+  checks.
+- `/cis` answers 19 requirements instead of 15. New are 1.7, 1.8, 3.3 and 3.7, and 5.1.1 now looks at the
+  setting itself.
 - `/update` no longer contradicts the notice about a new version. In the first minutes after a release
   some servers of PyPI do not know it yet; AWSherlock now says so instead of "is the newest version" or
   "Update failed".

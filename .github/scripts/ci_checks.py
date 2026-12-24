@@ -25,6 +25,7 @@ def mocked_scan(volume_response):
             "describe_volumes": (
                 [volume_response] if isinstance(volume_response, dict) else volume_response
             ),
+            "describe_vpcs": [{"Vpcs": []}],
         }[method]
         result = Mock()
         if isinstance(pages, Exception):
@@ -34,6 +35,7 @@ def mocked_scan(volume_response):
         return result
 
     client.get_paginator.side_effect = paginator
+    client.get_ebs_encryption_by_default.return_value = {"EbsEncryptionByDefault": True}
     session = Mock()
     session.client.return_value = client
     context = ScanContext(
@@ -65,7 +67,8 @@ def main():
     assert [finding.id for finding in insecure.findings] == ["AWSH-EC2-006"]
     assert not secure.findings and not secure.incomplete
     assert not denied.findings and denied.incomplete
-    assert denied.coverage[0]["status"] == "ACCESS_DENIED"
+    # The setting of the region could still be read.
+    assert denied.coverage[0]["status"] == "PARTIAL"
     assert any(
         issue["message"].startswith("AccessDenied") for issue in denied.coverage[0]["issues"]
     )

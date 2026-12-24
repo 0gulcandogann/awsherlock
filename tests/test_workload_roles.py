@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from botocore.exceptions import ClientError
 
-from iam_answers import ACCOUNT_SUMMARY
+from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY
 from awsherlock.aws.context import ScanContext
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.leads import investigation_leads
@@ -31,6 +31,12 @@ class Fake:
     def get_account_summary(self):
         return ACCOUNT_SUMMARY
 
+    def get_ebs_encryption_by_default(self):
+        return {"EbsEncryptionByDefault": True}
+
+    def get_account_password_policy(self):
+        return PASSWORD_POLICY
+
     def get_paginator(self, operation):
         instance = {
             "State": {"Name": "running"},
@@ -42,6 +48,7 @@ class Fake:
         pages = {
             "describe_security_groups": {"SecurityGroups": []},
             "describe_volumes": {"Volumes": []},
+            "describe_vpcs": {"Vpcs": []},
             "describe_instances": {
                 "Reservations": [
                     {"Instances": [{**instance, "InstanceId": f"i-{n}"} for n in (1, 2)]}

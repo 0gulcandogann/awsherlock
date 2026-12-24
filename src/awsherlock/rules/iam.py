@@ -5,6 +5,7 @@ import re
 
 from awsherlock.models import Finding, Resource, Severity
 from awsherlock.rules.identity import IDENTITY_RULES
+from awsherlock.rules.settings import PASSWORD_RULES
 
 # AWS requires a wildcard below these resources, so it does not widen the policy: the objects
 # of one bucket, the streams of one log group, the indexes of one table, and the random
@@ -204,4 +205,4 @@ ROOT_RULES = (
         "Register a passkey, a security key or an authenticator app for the root user.",
     ),
 )
-IAM_RULES += IDENTITY_RULES + ROOT_RULES
+IAM_RULES += IDENTITY_RULES + ROOT_RULES + PASSWORD_RULES

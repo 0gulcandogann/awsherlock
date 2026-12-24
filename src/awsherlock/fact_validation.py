@@ -23,9 +23,12 @@ SCHEMAS = {
     ("iam", "key_stale"): {"days": int, "never_used": bool},
     ("iam", "root_keys"): {"present": bool},
     ("iam", "root_mfa"): {"sign_in": bool, "mfa": bool},
+    ("iam", "password_policy"): {"length": int, "remembered": int},
     ("ec2", "metadata"): {"endpoint": str, "tokens": str},
     ("ec2", "addresses"): [str],
     ("ec2", "encrypted"): bool,
+    ("ec2", "ebs_default_encryption"): bool,
+    ("ec2", "flow_logs"): bool,
     ("lambda", "urls"): [{"arn": str, "auth": str}],
     ("lambda", "role_policies"): [str],
     ("lambda", "runtime"): {
@@ -62,7 +65,23 @@ SCHEMAS = {
     ("codepipeline", "build_projects"): [{"region": str, "project": str}],
     ("codepipeline", "service_role"): str,
     ("codepipeline", "role_policies"): [str],
+    ("config", "recorder"): str,
+    ("ecr", "policy"): [RESOURCE_STATEMENT],
+    ("ecr", "scanned"): bool,
+    ("ecr", "mutable_tags"): bool,
+    ("ecs", "public_ip"): bool,
+    ("ecs", "privileged"): [str],
+    ("ecs", "secret_like_names"): [str],
+    ("ecs", "role_policies"): [str],
+    ("eks", "public_endpoint"): {"public": bool, "cidrs": [str]},
+    ("eks", "audit_log"): bool,
+    ("sqs", "policy"): [RESOURCE_STATEMENT],
+    ("sqs", "encrypted"): bool,
+    ("sns", "policy"): [RESOURCE_STATEMENT],
+    ("apigateway", "open_routes"): [str],
+    ("apigateway", "unlogged_stages"): [str],
 }
+_RECORDER_STATES = {"none", "stopped", "failing", "partial", "all"}
 _PULL_REQUEST_ACCESS = {"none", "open", "unfiltered", "filtered", "approval"}
 
 _BEDROCK_AGENT_STATUSES = {
@@ -201,6 +220,8 @@ def validate_resource_facts(resource: Resource) -> None:
             if not isinstance(value, str) or value not in _PULL_REQUEST_ACCESS:
                 raise ValueError("Invalid pull request access")
             continue
+        if resource.service == "config" and value not in _RECORDER_STATES:
+            raise ValueError("Invalid recorder state")
         if resource.service == "ec2" and fact == "ingress":
             if not isinstance(value, list):
                 raise ValueError("Invalid ingress")
@@ -240,6 +261,9 @@ def validate_resource_facts(resource: Resource) -> None:
 
             if not set(value) <= MANAGEMENT_SOURCES:
                 raise ValueError("Invalid management source exclusions")
+        if fact == "public_endpoint":
+            for cidr in value["cidrs"]:
+                ip_network(cidr)
         if fact in {"statements", "policy"}:
             if any(s["effect"] not in {"Allow", "Deny"} or not s["actions"] for s in value):
                 raise ValueError("Invalid policy facts")

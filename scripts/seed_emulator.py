@@ -229,6 +229,126 @@ def pipelines(roles: dict[str, str]) -> None:
     )
 
 
+def platform(region: str, account: str, roles: dict[str, str]) -> None:
+    """Containers, queues, topics and an API, each once as it should be and once not."""
+    everybody = {"Effect": "Allow", "Principal": "*"}
+
+    def shared(action: str, resource: str) -> str:
+        statement = {**everybody, "Action": action, "Resource": resource}
+        return json.dumps({"Version": "2012-10-17", "Statement": [statement]})
+
+    ecr = boto3.client("ecr")
+    attempt(
+        "ecr good",
+        lambda: ecr.create_repository(
+            repositoryName="team/app",
+            imageTagMutability="IMMUTABLE",
+            imageScanningConfiguration={"scanOnPush": True},
+        ),
+    )
+    attempt("ecr open", lambda: ecr.create_repository(repositoryName="public-tools"))
+    attempt(
+        "ecr policy",
+        lambda: ecr.set_repository_policy(
+            repositoryName="public-tools",
+            policyText=json.dumps(
+                {
+                    "Version": "2012-10-17",
+                    "Statement": [{**everybody, "Action": "ecr:BatchGetImage"}],
+                }
+            ),
+        ),
+    )
+    sqs, sns = boto3.client("sqs"), boto3.client("sns")
+    arn = f"arn:aws:sqs:{region}:{account}:inbox"
+    attempt(
+        "sqs open",
+        lambda: sqs.create_queue(
+            QueueName="inbox",
+            Attributes={"Policy": shared("sqs:*", arn), "SqsManagedSseEnabled": "false"},
+        ),
+    )
+    attempt(
+        "sqs good",
+        lambda: sqs.create_queue(QueueName="orders", Attributes={"SqsManagedSseEnabled": "true"}),
+    )
+    attempt("sns new", lambda: sns.create_topic(Name="alerts"))
+    topic = attempt("sns open", lambda: sns.create_topic(Name="news")["TopicArn"])
+    attempt(
+        "sns policy",
+        lambda: sns.set_topic_attributes(
+            TopicArn=topic,
+            AttributeName="Policy",
+            AttributeValue=shared("sns:Publish", topic),
+        ),
+    )
+    ec2 = boto3.client("ec2")
+    subnet = ec2.describe_subnets()["Subnets"][0]["SubnetId"]
+    ecs = boto3.client("ecs")
+    attempt("ecs cluster", lambda: ecs.create_cluster(clusterName="main"))
+    attempt(
+        "ecs task",
+        lambda: ecs.register_task_definition(
+            family="web",
+            networkMode="awsvpc",
+            taskRoleArn=roles["web-role"],
+            containerDefinitions=[
+                {
+                    "name": "app",
+                    "image": "app",
+                    "memory": 128,
+                    "privileged": True,
+                    "environment": [{"name": "DB_PASSWORD", "value": "PLANTED-SECRET-4"}],
+                }
+            ],
+        ),
+    )
+    attempt(
+        "ecs service",
+        lambda: ecs.create_service(
+            cluster="main",
+            serviceName="web",
+            taskDefinition="web",
+            desiredCount=0,
+            networkConfiguration={
+                "awsvpcConfiguration": {"subnets": [subnet], "assignPublicIp": "ENABLED"}
+            },
+        ),
+    )
+    attempt(
+        "eks",
+        lambda: boto3.client("eks").create_cluster(
+            name="main",
+            roleArn=roles["web-role"],
+            resourcesVpcConfig={
+                "subnetIds": [subnet],
+                "endpointPublicAccess": True,
+                "publicAccessCidrs": ["0.0.0.0/0"],
+            },
+        ),
+    )
+
+    def rest() -> None:
+        api = boto3.client("apigateway")
+        identifier = api.create_rest_api(name="shop")["id"]
+        root = api.get_resources(restApiId=identifier)["items"][0]["id"]
+        for verb, kind in (("GET", "NONE"), ("POST", "AWS_IAM")):
+            where = {"restApiId": identifier, "resourceId": root, "httpMethod": verb}
+            api.put_method(**where, authorizationType=kind)
+            api.put_integration(**where, type="MOCK")
+        api.create_deployment(restApiId=identifier, stageName="prod")
+
+    def http() -> None:
+        api = boto3.client("apigatewayv2")
+        identifier = api.create_api(Name="web", ProtocolType="HTTP")["ApiId"]
+        api.create_route(ApiId=identifier, RouteKey="GET /open", AuthorizationType="NONE")
+        api.create_route(ApiId=identifier, RouteKey="GET /mine", AuthorizationType="AWS_IAM")
+        api.create_stage(ApiId=identifier, StageName="live")
+
+    attempt("rest api", rest)
+    attempt("http api", http)
+
+
 def load() -> None:
     """Two weeks of growing load, two points a day."""
     cloudwatch = boto3.client("cloudwatch")
@@ -290,6 +410,7 @@ def main() -> None:
     workloads(region, roles)
     databases()
     pipelines(roles)
+    platform(region, account, roles)
     load()
     print(f"Ready: emulated account {account} in {region}.")
     for item in skipped:

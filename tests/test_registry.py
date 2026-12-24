@@ -31,12 +31,19 @@ EXPECTED_SERVICES = (
     "bedrock",
     "codebuild",
     "codepipeline",
+    "config",
+    "ecr",
+    "ecs",
+    "eks",
+    "sqs",
+    "sns",
+    "apigateway",
 )
-EXPECTED_COUNTS = (14, 5, 6, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2)
+EXPECTED_COUNTS = (16, 5, 8, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2)
 EXPECTED_IDS = (
-    *(f"AWSH-IAM-{number:03}" for number in range(1, 15)),
+    *(f"AWSH-IAM-{number:03}" for number in range(1, 17)),
     *(f"AWSH-S3-{number:03}" for number in range(1, 6)),
-    *(f"AWSH-EC2-{number:03}" for number in range(1, 7)),
+    *(f"AWSH-EC2-{number:03}" for number in range(1, 9)),
     *(f"AWSH-LAMBDA-{number:03}" for number in range(1, 4)),
     *(f"AWSH-SECRET-{number:03}" for number in range(1, 4)),
     *(f"AWSH-CT-{number:03}" for number in range(1, 5)),
@@ -49,6 +56,16 @@ EXPECTED_IDS = (
     *(f"AWSH-CB-{number:03}" for number in range(1, 5)),
     "AWSH-CP-001",
     "AWSH-CP-002",
+    "AWSH-CONFIG-001",
+    *(f"AWSH-ECR-{number:03}" for number in range(1, 4)),
+    *(f"AWSH-ECS-{number:03}" for number in range(1, 5)),
+    "AWSH-EKS-001",
+    "AWSH-EKS-002",
+    "AWSH-SQS-001",
+    "AWSH-SQS-002",
+    "AWSH-SNS-001",
+    "AWSH-APIGW-001",
+    "AWSH-APIGW-002",
 )
 
 
@@ -341,6 +358,53 @@ def _runtime_parity_resources() -> dict[str, Resource]:
             "root_user", {"root_mfa": {"sign_in": True, "mfa": False}}, service="iam"
         ),
     }
+    passwords = {"password_policy": {"length": 8, "remembered": 0}}
+    everybody = {
+        "effect": "Allow",
+        "broad_principal": True,
+        "conditional": False,
+        "actions": ["*"],
+    }
+    broad = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+    for prefix, service, kind, numbers, data in (
+        ("IAM", "iam", "password_policy", (15, 16), passwords),
+        ("EC2", "ec2", "regional-settings", (7,), {"ebs_default_encryption": False}),
+        ("EC2", "ec2", "vpc", (8,), {"flow_logs": False}),
+        ("CONFIG", "config", "regional-summary", (1,), {"recorder": "none"}),
+        (
+            "ECR",
+            "ecr",
+            "repository",
+            (1, 2, 3),
+            {"policy": [everybody], "scanned": False, "mutable_tags": True},
+        ),
+        (
+            "ECS",
+            "ecs",
+            "task-definition",
+            (1, 2, 4),
+            {"privileged": ["app"], "secret_like_names": ["API_KEY"], "role_policies": broad},
+        ),
+        ("ECS", "ecs", "service", (3,), {"public_ip": True}),
+        (
+            "EKS",
+            "eks",
+            "cluster",
+            (1, 2),
+            {"public_endpoint": {"public": True, "cidrs": ["0.0.0.0/0"]}, "audit_log": False},
+        ),
+        ("SQS", "sqs", "queue", (1, 2), {"policy": [everybody], "encrypted": False}),
+        ("SNS", "sns", "topic", (1,), {"policy": [everybody]}),
+        (
+            "APIGW",
+            "apigateway",
+            "api",
+            (1, 2),
+            {"open_routes": ["GET /"], "unlogged_stages": ["prod"]},
+        ),
+    ):
+        found = _resource(kind, data, service=service)
+        cases.update({f"AWSH-{prefix}-{number:03}": found for number in numbers})
     s3 = _resource(
         "bucket",
         {

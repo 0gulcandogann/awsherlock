@@ -107,6 +107,13 @@ def context():
             {"Volumes": [{"VolumeId": "vol-first", "Encrypted": True}]},
             {"Volumes": [{"VolumeId": "vol-second", "Encrypted": False}]},
         ],
+        "describe_vpcs": [{"Vpcs": [{"VpcId": "vpc-test"}]}],
+        "describe_flow_logs": [
+            {"FlowLogs": [{"ResourceId": "vpc-test", "FlowLogStatus": "ACTIVE"}]}
+        ],
+    }
+    session.client.return_value.get_ebs_encryption_by_default.return_value = {
+        "EbsEncryptionByDefault": True
     }
     session.client.return_value.get_paginator.side_effect = lambda method: Mock(
         paginate=Mock(return_value=pages[method])
@@ -119,10 +126,13 @@ def context():
 def test_collection(context):
     result = collect_ec2(context)
     assert not result.issues
-    assert len(result.resources) == 4
-    assert (
-        result.resources[-1].resource_arn == "arn:aws:ec2:eu-west-1:123456789012:volume/vol-second"
-    )
+    assert [resource.resource_arn for resource in result.resources[3:]] == [
+        "arn:aws:ec2:eu-west-1:123456789012:volume/vol-second",
+        None,
+        "arn:aws:ec2:eu-west-1:123456789012:vpc/vpc-test",
+    ]
+    assert result.resources[4].data == {"ebs_default_encryption": True}
+    assert result.resources[5].data == {"flow_logs": True}
     context.session.client.assert_called_once_with("ec2", region_name="eu-west-1")
 
 
@@ -131,8 +141,8 @@ def test_denied(context):
         "UnauthorizedOperation"
     )
     result = collect_ec2(context)
-    assert len(result.issues) == 3
-    assert not result.resources
+    assert len(result.issues) == 4
+    assert [item.resource_type for item in result.resources] == ["regional-settings"]
     assert all(issue.message == "AccessDenied" for issue in result.issues)
 
 

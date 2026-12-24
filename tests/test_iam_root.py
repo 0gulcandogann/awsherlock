@@ -12,7 +12,7 @@ from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.fixes import fix_for
 from awsherlock.models import Severity
 from awsherlock.snapshot import capture_snapshot, snapshot_from_dict
-from iam_answers import SAFE_ROOT as SAFE
+from iam_answers import PASSWORD_POLICY, SAFE_ROOT as SAFE
 from test_s3 import aws_error
 
 ACCOUNT = "123456789012"
@@ -25,6 +25,7 @@ def context(summary):
         client.get_account_summary.side_effect = summary
     else:
         client.get_account_summary.return_value = {"SummaryMap": summary}
+    client.get_account_password_policy.return_value = PASSWORD_POLICY
     session = Mock()
     session.client.return_value = client
     return ScanContext(
@@ -128,5 +129,11 @@ def test_users_and_the_root_user_do_not_wait_for_the_whole_list():
     )
     client.get_login_profile.return_value = {"LoginProfile": {}}
     client.get_account_summary.side_effect = summary
+    client.get_account_password_policy.return_value = PASSWORD_POLICY
     result = collect_iam(context)
-    assert [r.resource_id for r in result.resources] == ["first", "second", "root"]
+    assert [r.resource_id for r in result.resources] == [
+        "first",
+        "second",
+        "root",
+        "password-policy",
+    ]

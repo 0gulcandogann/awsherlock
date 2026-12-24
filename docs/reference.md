@@ -389,7 +389,7 @@ awsherlock snapshot --help
 | `--update` | Off | Install the newest release; requires network access. See [updates](#update-or-remove). |
 | `--update-main` | Off | Install unreleased changes from GitHub main; requires Git and network access. |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
-| `--list-checks` | Off | List all 50 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks and two CodePipeline checks are opt-in. |
+| `--list-checks` | Off | List all 69 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 15 checks of AWS Config, ECR, ECS, EKS, SQS, SNS and API Gateway are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
 | `--describe-check ID` | Not selected | Explain a supported check, required fact, remediation and scope; IDs are case-insensitive. Example: `AWSH-CT-001`. No AWS calls. |
 | `--color MODE` | `auto` | `auto`, `always` or `never`; honors `NO_COLOR`. Place before eager `--help`/`--version` to style them. |
@@ -475,7 +475,7 @@ rules or add a Lead-based exit threshold.
 
 ### Compare with the CIS benchmark
 
-`awsherlock cis facts.json` arranges findings by 15 requirements of the CIS AWS Foundations Benchmark 5.0.0.
+`awsherlock cis facts.json` arranges findings by 19 requirements of the CIS AWS Foundations Benchmark 5.0.0.
 Give several snapshots of one account for several regions. The numbers follow
 [AWS's table](https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
 
@@ -485,7 +485,7 @@ Give several snapshots of one account for several regions. The numbers follow
 | PASS | The service was read completely and nothing was found |
 | UNKNOWN | Not scanned, only partly read, or our check answers only a part of the requirement |
 
-For all of them, scan `iam,s3,ec2,cloudtrail,kms,rds`. The benchmark has more requirements, and this is
+For all of them, scan `iam,s3,ec2,cloudtrail,config,kms,rds`. The benchmark has more requirements, and this is
 not a certification.
 
 ### Find ways to become administrator
@@ -702,7 +702,7 @@ option name in full.
 | `--role ARN` | No assumed role | Assume an IAM role for a single-account scan, or for organization discovery/source authentication. |
 | `--role-session-name NAME` | `AWSherlock` | Name the assumed-role session; requires `--role` in a single-account scan. In organization mode, applies to member-account roles. |
 | `--external-id ID` | Not supplied | External ID for the assumed role; requires `--role` in a single-account scan. In organization mode, applies to member-account roles. |
-| `--services LIST` | Seven default services | Comma-separated supported service names; RDS, GuardDuty, DynamoDB, Bedrock, CodeBuild and CodePipeline are opt-in. Offline selection must exist in the snapshot. |
+| `--services LIST` | Seven default services | Comma-separated supported service names; RDS, GuardDuty, DynamoDB, Bedrock, CodeBuild, CodePipeline, AWS Config, ECR, ECS, EKS, SQS, SNS and API Gateway are opt-in. Offline selection must exist in the snapshot. |
 | `--checks LIST` | All checks | Evaluate comma-separated registered IDs, such as `AWSH-S3-001,AWSH-S3-003`. Collection is unchanged; IDs must belong to the selected services/snapshot. Excluded checks remain visible in coverage. |
 | `--accounts LIST` | All discovered accounts | Organization-only: scan comma-separated 12-digit IDs. Discovery still lists all accounts; excluded and undiscovered requested accounts are `NOT_SCANNED`. |
 | `--ous LIST` | No OU restriction | Organization-only: comma-separated OU IDs and all descendants; intersects `--accounts`. Requires paginated `organizations:ListChildren`. Failed membership discovery prevents role assumption for uncertain accounts. |
@@ -779,7 +779,7 @@ it is different from scan's `--output FORMAT`.
 | --- | --- | --- |
 | `--help` | Off | Show snapshot help without contacting AWS. |
 | `--output PATH` | Required | Write a new normalized JSON snapshot file; existing files are not overwritten. |
-| `--services LIST` | Seven default services | Select supported services using a comma-separated list; RDS, GuardDuty, DynamoDB, Bedrock, CodeBuild and CodePipeline are opt-in. |
+| `--services LIST` | Seven default services | Select supported services using a comma-separated list; RDS, GuardDuty, DynamoDB, Bedrock, CodeBuild, CodePipeline, AWS Config, ECR, ECS, EKS, SQS, SNS and API Gateway are opt-in. |
 | `--profile NAME` | SDK credential chain | Authenticate with a named AWS profile. |
 | `--role ARN` | No assumed role | Assume this IAM role before collecting facts. |
 | `--role-session-name NAME` | `AWSherlock` | Set the role session name; requires `--role`. |
@@ -1220,9 +1220,9 @@ Snapshots reflect the time of collection. They contain account IDs, resource nam
 
 | Service | Count | Configuration reviewed |
 | --- | ---: | --- |
-| IAM | 12 | Six default policy/credential checks; six opt-in ownership, purpose, stale role, trust and approval checks |
+| IAM | 16 | Six default policy/credential checks, two for the root user and two for the password policy; six opt-in ownership, purpose, stale role, trust and approval checks |
 | S3 | 5 | Public access safeguards, default encryption, versioning, access logging, public policy status |
-| EC2 | 6 | Internet-wide SSH, RDP and database ingress; IMDSv1; public addresses; EBS encryption |
+| EC2 | 8 | Internet-wide SSH, RDP and database ingress; IMDSv1; public addresses; EBS encryption and its default; VPC flow logs |
 | Lambda | 3 | Public function URLs, broad managed execution-role policies, deprecated runtimes |
 | Secrets Manager | 3 | Rotation, broad resource-policy principals, custom encryption key state |
 | CloudTrail | 4 | Usable trail, multi-region/global logging, log validation and management-event read/write or source gaps |
@@ -1233,6 +1233,13 @@ Snapshots reflect the time of collection. They contain account IDs, resource nam
 | Bedrock (opt-in) | 2 | Agents Classic DRAFT Guardrail association; Bedrock Runtime model invocation logging configuration |
 | CodeBuild (opt-in) | 4 | Pull request triggers, secret-like plaintext variable names, public results, broad build role |
 | CodePipeline (opt-in) | 2 | Older GitHub OAuth source, broad pipeline role |
+| AWS Config (opt-in) | 1 | Recorder present, running and recording every type |
+| ECR (opt-in) | 3 | Public repository policies, scanning of new images, tags that can be overwritten |
+| ECS (opt-in) | 4 | Privileged containers, secret-like plaintext variable names, public addresses, broad task role |
+| EKS (opt-in) | 2 | API endpoint open to the internet, audit log |
+| SQS (opt-in) | 2 | Public queue policies, encryption at rest |
+| SNS (opt-in) | 1 | Public topic policies |
+| API Gateway (opt-in) | 2 | Routes without authorization, stages without an access log |
 | GitHub Actions files | 5 | [Local workflow files](#check-your-pipelines), no AWS access needed |
 
 [Checks and permissions](#checks-and-permissions) lists the check IDs, finding triggers, required AWS actions, and service-specific limits.
@@ -1325,7 +1332,7 @@ reported for them. Stale passwords are not checked.
 
 Required reads: `iam:GetAccountAuthorizationDetails`, `iam:GetLoginProfile`,
 `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`,
-`iam:GetAccountSummary`. For the eight core checks, a missing normalized fact names its check ID in
+`iam:GetAccountSummary`, `iam:GetAccountPasswordPolicy`. For the ten core checks, a missing normalized fact names its check ID in
 coverage. A matching per-resource policy, console-MFA or key-last-used failure
 is reported separately; otherwise the fact is absent from the snapshot.
 Inactive keys are excluded from the stale-key check. Key IDs and raw policy
@@ -1643,6 +1650,49 @@ anchored, as in `^(123|456)$`; an unanchored ID also matches longer IDs. The Lea
 `PIPELINE-ENTRY-BROAD-ROLE` joins AWSH-CB-001 and AWSH-CB-004 on the same project. Only
 attached AWS-managed policies are read; inline and custom policies need the IAM scan.
 
+### AWS Config, containers, queues, topics and APIs (opt-in)
+
+Run `awsherlock scan --services config,ecr,ecs,eks,sqs,sns,apigateway --region eu-west-1`, or only the ones you use.
+
+| Check | Finding | Severity |
+| --- | --- | --- |
+| AWSH-CONFIG-001 | AWS Config does not record every resource in this region | MEDIUM |
+| AWSH-ECR-001 | Repository policy allows everybody | HIGH |
+| AWSH-ECR-002 | New images are not scanned | MEDIUM |
+| AWSH-ECR-003 | Image tags can be overwritten | LOW |
+| AWSH-ECS-001 | Container runs with the privileges of its host | HIGH |
+| AWSH-ECS-002 | Plaintext container variable looks like a secret | HIGH |
+| AWSH-ECS-003 | Service gives its tasks public addresses | MEDIUM |
+| AWSH-ECS-004 | Task role has a broad AWS-managed policy | HIGH |
+| AWSH-EKS-001 | Kubernetes API answers the whole internet | MEDIUM |
+| AWSH-EKS-002 | Cluster keeps no audit log | MEDIUM |
+| AWSH-SQS-001 | Queue policy allows everybody | HIGH |
+| AWSH-SQS-002 | Messages in the queue are not encrypted | MEDIUM |
+| AWSH-SNS-001 | Topic policy allows everybody | HIGH |
+| AWSH-APIGW-001 | API routes answer without authorization | MEDIUM |
+| AWSH-APIGW-002 | API stage keeps no access log | LOW |
+
+| Service | Required reads |
+| --- | --- |
+| AWS Config | `config:DescribeConfigurationRecorders`, `config:DescribeConfigurationRecorderStatus` |
+| ECR | `ecr:DescribeRepositories`, `ecr:GetRepositoryPolicy`, `ecr:GetRegistryScanningConfiguration` |
+| ECS | `ecs:ListClusters`, `ecs:ListServices`, `ecs:DescribeServices`, `ecs:DescribeTaskDefinition`, `iam:ListAttachedRolePolicies` |
+| EKS | `eks:ListClusters`, `eks:DescribeCluster` |
+| SQS | `sqs:ListQueues`, `sqs:GetQueueAttributes` |
+| SNS | `sns:ListTopics`, `sns:GetTopicAttributes` |
+| API Gateway | `apigateway:GET` |
+
+- A policy counts as public only if a statement allows everybody and has no condition. The policy every
+  SNS topic starts with has one.
+- ECR: a filter of the registry with scan on push or continuous scanning counts as scanning.
+- ECS: only services and the task definitions they use are read. Tasks started by hand or by a schedule
+  are not seen. Values of variables are never kept, only the names that look like secrets.
+- EKS: Kubernetes data is encrypted by AWS since version 1.28, so there is no check for it. Nothing
+  inside the cluster is read.
+- API Gateway: private APIs, REST APIs with a resource policy and APIs without a stage get no finding
+  about routes. Requests with OPTIONS are left out, because browsers send them without a sign-in. For
+  WebSocket APIs only `$connect` counts, the only route that can be authorized.
+
 ### Check IDs for the remaining services
 
 | Check | Finding trigger | Severity |
@@ -1655,12 +1705,16 @@ attached AWS-managed policies are read; inline and custom policies need the IAM 
 | AWSH-IAM-006 | Active access key unused for over 90 days, or never used and older than 90 days | MEDIUM |
 | AWSH-IAM-013 | Root user has access keys | CRITICAL |
 | AWSH-IAM-014 | Root user can sign in and has no MFA device. Without a root password, as in many member accounts, there is no finding | CRITICAL |
+| AWSH-IAM-015 | Password policy, or the AWS default without one, allows fewer than 14 characters | MEDIUM |
+| AWSH-IAM-016 | Password policy does not remember 24 passwords | LOW |
 | AWSH-EC2-001 | Security group permits internet-wide SSH | HIGH |
 | AWSH-EC2-002 | Security group permits internet-wide RDP | HIGH |
 | AWSH-EC2-003 | Security group permits internet-wide access to a listed database port | HIGH |
 | AWSH-EC2-004 | Instance metadata permits IMDSv1 | MEDIUM |
 | AWSH-EC2-005 | Instance has public IPv4 or global IPv6 addressing | MEDIUM |
 | AWSH-EC2-006 | EBS volume is unencrypted | HIGH |
+| AWSH-EC2-007 | EBS encryption by default is off in the region | MEDIUM |
+| AWSH-EC2-008 | VPC has no active flow log of its own. Logs of single subnets or interfaces do not count | MEDIUM |
 | AWSH-LAMBDA-001 | Function URL authentication is NONE | HIGH |
 | AWSH-LAMBDA-002 | Execution role directly has AWS AdministratorAccess or PowerUserAccess | HIGH |
 | AWSH-LAMBDA-003 | Managed runtime is deprecated in the bundled catalogue | MEDIUM |

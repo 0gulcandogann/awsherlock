@@ -42,6 +42,9 @@ SPECIAL = {  # Check: (resource ID, ARN, evidence) where the ordinary ones do no
     "AWSH-RDS-002": ("db-instance:shop", None, {}),
     "AWSH-RDS-003": ("db-instance:shop", None, {}),
     "AWSH-DDB-001": ("table:orders", None, {}),
+    "AWSH-ECS-003": ("main/web", None, {}),
+    "AWSH-ECS-001": ("web:7", None, {}),
+    "AWSH-APIGW-001": ("shop/a1b2c3", None, {}),
     "AWSH-CB-003": ("site", f"arn:aws:codebuild:{REGION}:{ACCOUNT}:project/site", {}),
 }
 
@@ -83,6 +86,9 @@ def test_aws_knows_every_operation_and_parameter(check):
             name: FILLED.get(value, value) if isinstance(value, str) else value
             for name, value in call.params.items()
         }  # What a person puts in.
+        if model.input_shape is None:  # An operation without any parameter.
+            assert not call.params
+            continue
         report = ParamValidator().validate(filled, model.input_shape)
         assert not report.has_errors(), report.generate_report()
         for name, value in call.params.items():
