@@ -443,9 +443,18 @@ async def test_a_result_that_comes_later_is_brought_into_view(screen, monkeypatc
     await screen.pilot.pause()
     done.set()
     await screen.app.workers.wait_for_complete()
+    await screen.pilot.pause()
+    log, asked = screen.app.query_one("#log"), screen.app.asked
+    for _ in range(100):  # A slow computer lays the page out later.
+        if asked.region.y == log.region.y:
+            break
+        await asyncio.sleep(0.01)
+    assert log.scroll_offset.y > 0 and asked.region.y == log.region.y
+    await screen.pilot.press("pageup")
+    before = log.scroll_offset.y
+    screen.app.show(views.help_view())
     await screen.pilot.pause(0.1)
-    log = screen.app.query_one("#log")
-    assert log.scroll_offset.y > 0 and screen.app.asked.region.y == log.region.y
+    assert log.scroll_offset.y == before  # Whoever scrolls is not pulled back.
 
 
 @screen()
