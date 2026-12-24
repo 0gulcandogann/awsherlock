@@ -1,0 +1,41 @@
+name: A result is wrong or missing
+description: AWSherlock reports something that is not so, misses something, or could not read a service.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Please leave out account IDs, names, addresses and keys: issues are public.
+        Did you find a security hole in AWSherlock itself? Then report it
+        [privately](https://github.com/0gulcandogann/awsherlock/security/advisories/new).
+  - type: input
+    id: service
+    attributes:
+      label: Service or check
+      placeholder: RDS, or AWSH-RDS-002
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - It reports something that is not so
+        - It misses something
+        - It could not read the service
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: seen
+    attributes:
+      label: What did AWSherlock say, and what is it really?
+      placeholder: It says the database is not encrypted. In the console, encryption is on.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      description: The first line of awsherlock --version, and Linux, macOS or Windows.
+    validations:
+      required: true
