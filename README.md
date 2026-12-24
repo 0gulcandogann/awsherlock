@@ -33,7 +33,7 @@ Then type these in the screen that opens:
 
 Type the number of a line to open it. You get the evidence, the risk, and what AWSherlock could not check.
 
-![The list of findings in the demo account](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-findings.png)
+![The /cicd page: two of the three workflow findings enter example-webhook-role, which has AdministratorAccess](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-cicd.png)
 
 ## Scan your own account
 
@@ -76,7 +76,9 @@ Careful  Attach a narrow policy first. Whatever uses this identity loses every
          permission that only this policy gave.
 
 Check    aws iam list-attached-role-policies --role-name example-webhook-role
-Change   aws iam detach-role-policy --role-name example-webhook-role \
+Change   aws iam attach-role-policy --role-name example-webhook-role \
+           --policy-arn YOUR-POLICY-ARN
+         aws iam detach-role-policy --role-name example-webhook-role \
            --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
 Undo     aws iam attach-role-policy --role-name example-webhook-role \
            --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
@@ -105,7 +107,7 @@ audit, use [Prowler](https://github.com/prowler-cloud/prowler), which listed 662
 for AWS in December 2026. AWSherlock is for the question after that: which of these belong together, and
 where do I start?
 
-It also reads configuration only. It does not attack anything, and a finding does not prove that
+It only looks at settings and metrics. It does not attack anything, and a finding does not prove that
 somebody could get in.
 
 ## What has been tested
