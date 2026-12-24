@@ -131,6 +131,7 @@ def network(default=True, logs=(), **changes):
             "get_ebs_encryption_by_default": {"EbsEncryptionByDefault": default},
             "describe_vpcs": [{"Vpcs": [{"VpcId": "vpc-1"}]}, {"Vpcs": [{"VpcId": "vpc-2"}]}],
             "describe_flow_logs": [{"FlowLogs": list(logs)}],
+            "describe_network_acls": {"NetworkAcls": []},
             **changes,
         }
     )

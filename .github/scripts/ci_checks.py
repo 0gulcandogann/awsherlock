@@ -26,6 +26,7 @@ def mocked_scan(volume_response):
                 [volume_response] if isinstance(volume_response, dict) else volume_response
             ),
             "describe_vpcs": [{"Vpcs": []}],
+            "describe_network_acls": [{"NetworkAcls": []}],
         }[method]
         result = Mock()
         if isinstance(pages, Exception):

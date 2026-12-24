@@ -196,6 +196,8 @@ def ec2_missing_fact_issue(
         "encrypted": "describe_volumes",
         "ebs_default_encryption": "get_ebs_encryption_by_default",
         "flow_logs": "describe_flow_logs",
+        "default_rules": "describe_security_groups",
+        "remote_admin": "describe_network_acls",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Two more checks in every EC2 scan, both LOW: rules in the default security group of a VPC
+  (`AWSH-EC2-009`) and a network ACL that lets everybody reach SSH or RDP (`AWSH-EC2-010`). They need one
+  more read permission, `ec2:DescribeNetworkAcls`, which `SecurityAudit` includes.
+- `efs` is a new service on request. `AWSH-EFS-001` finds file systems without encryption.
+- `/cis` answers 22 requirements instead of 19. New are 2.3.1, 5.2 and 5.5. 5.2 never passes, because
+  default network ACLs are not judged.
+
 ## v0.18.0 — 2026-12-24
 
 - `/fix` says what AWS charges after a correction, with a price and the page of the service, for example

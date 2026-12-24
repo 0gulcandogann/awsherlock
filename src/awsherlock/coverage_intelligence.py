@@ -90,6 +90,7 @@ _COLLECTION_OPERATIONS = {
             "describe_instances",
             "describe_instances.addresses",
             "describe_instances.metadata",
+            "describe_network_acls",
             "describe_security_groups",
             "describe_volumes",
             "describe_vpcs",
@@ -182,6 +183,7 @@ _COLLECTION_OPERATIONS = {
     "sqs": frozenset({"GetQueueAttributes", "ListQueues", "Region"}),
     "sns": frozenset({"GetTopicAttributes", "ListTopics", "Region"}),
     "apigateway": frozenset({"GetApis", "GetRoutes", "GetStages", "Region"}),
+    "efs": frozenset({"DescribeFileSystems", "Region"}),
 }
 
 _MESSAGE_REASONS = {

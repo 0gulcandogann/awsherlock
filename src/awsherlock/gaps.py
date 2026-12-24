@@ -75,6 +75,8 @@ _SETTINGS = {
         "encrypted": "Encryption of volumes",
         "ebs_default_encryption": "Encryption of new volumes",
         "flow_logs": "Flow logs of VPCs",
+        "default_rules": "Rules of default security groups",
+        "remote_admin": "SSH and RDP in network ACLs",
     },
     "lambda": {
         "urls": "Authentication of function URLs",
@@ -141,6 +143,7 @@ _SETTINGS = {
         "open_routes": "Authorization of routes",
         "unlogged_stages": "Access logs of stages",
     },
+    "efs": {"encrypted": "Encryption of file systems"},
 }
 # Facts that only complete another one.
 _PART_OF = {
@@ -228,7 +231,9 @@ _READS = {
     "ec2": {
         "EC2Client": _Read(subject="Every EC2 check"),
         "describe_security_groups": _Read(
-            ("ec2:DescribeSecurityGroups",), ("ingress",), "Some or all security groups"
+            ("ec2:DescribeSecurityGroups",),
+            ("ingress", "default_rules"),
+            "Some or all security groups",
         ),
         "describe_instances": _Read(("ec2:DescribeInstances",), subject="Some or all instances"),
         "describe_instances.metadata": _Read(facts=("metadata",)),
@@ -242,6 +247,9 @@ _READS = {
         ),
         "describe_vpcs": _Read(("ec2:DescribeVpcs",), subject="Some or all VPCs"),
         "describe_flow_logs": _Read(("ec2:DescribeFlowLogs",), ("flow_logs",)),
+        "describe_network_acls": _Read(
+            ("ec2:DescribeNetworkAcls",), ("remote_admin",), "Some or all network ACLs"
+        ),
     },
     "lambda": {
         "ListFunctions": _Read(("lambda:ListFunctions",), subject="Some or all functions"),
@@ -380,6 +388,13 @@ _READS = {
         "GetApis": _Read(("apigateway:GET",), subject="Some or all APIs"),
         "GetStages": _Read(("apigateway:GET",), ("unlogged_stages",)),
         "GetRoutes": _Read(("apigateway:GET",), ("open_routes",)),
+    },
+    "efs": {
+        "DescribeFileSystems": _Read(
+            ("elasticfilesystem:DescribeFileSystems",),
+            ("encrypted",),
+            "Some or all file systems",
+        ),
     },
 }
 # What the evaluation, not a request to AWS, says is missing.

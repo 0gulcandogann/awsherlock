@@ -38,7 +38,7 @@ def test_discovery_needs_no_aws_and_does_not_leak_environment(option, no_aws, mo
         assert "Package path:" in result.output
         assert "Stderr terminal:" in result.output
     elif option == "--list-checks":
-        assert "69 supported checks" in result.output
+        assert "72 supported checks" in result.output
         assert "AWSH-CT-001" in result.output
         assert "AWSH-SECRET-003" in result.output
     else:
@@ -51,9 +51,9 @@ def test_service_catalog_marks_default_and_opt_in_services(no_aws):
 
     assert result.exit_code == 0
     lines = [line.strip() for line in result.output.splitlines() if "checks" in line]
-    assert len(lines) == 20
+    assert len(lines) == 21
     assert sum("Default" in line for line in lines) == 7
-    assert sum("Opt-in" in line for line in lines) == 13
+    assert sum("Opt-in" in line for line in lines) == 14
     assert any("iam" in line and "16 checks" in line and "Default" in line for line in lines)
     assert any("bedrock" in line and "2 checks" in line and "Opt-in" in line for line in lines)
     no_aws.assert_not_called()
@@ -62,13 +62,13 @@ def test_service_catalog_marks_default_and_opt_in_services(no_aws):
 def test_catalog_ids_are_unique_and_match_supported_check_families():
     catalog = check_catalog()
     ids = {entry[0] for entry in catalog}
-    assert len(ids) == len(catalog) == 69
+    assert len(ids) == len(catalog) == 72
     expected = {
         f"AWSH-{prefix}-{number:03}"
         for prefix, count in (
             ("IAM", 16),
             ("S3", 5),
-            ("EC2", 8),
+            ("EC2", 10),
             ("LAMBDA", 3),
             ("SECRET", 3),
             ("CT", 4),
@@ -86,6 +86,7 @@ def test_catalog_ids_are_unique_and_match_supported_check_families():
             ("SQS", 2),
             ("SNS", 1),
             ("APIGW", 2),
+            ("EFS", 1),
         )
         for number in range(1, count + 1)
     }

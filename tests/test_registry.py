@@ -38,12 +38,13 @@ EXPECTED_SERVICES = (
     "sqs",
     "sns",
     "apigateway",
+    "efs",
 )
-EXPECTED_COUNTS = (16, 5, 8, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2)
+EXPECTED_COUNTS = (16, 5, 10, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2, 1)
 EXPECTED_IDS = (
     *(f"AWSH-IAM-{number:03}" for number in range(1, 17)),
     *(f"AWSH-S3-{number:03}" for number in range(1, 6)),
-    *(f"AWSH-EC2-{number:03}" for number in range(1, 9)),
+    *(f"AWSH-EC2-{number:03}" for number in range(1, 11)),
     *(f"AWSH-LAMBDA-{number:03}" for number in range(1, 4)),
     *(f"AWSH-SECRET-{number:03}" for number in range(1, 4)),
     *(f"AWSH-CT-{number:03}" for number in range(1, 5)),
@@ -66,6 +67,7 @@ EXPECTED_IDS = (
     "AWSH-SNS-001",
     "AWSH-APIGW-001",
     "AWSH-APIGW-002",
+    "AWSH-EFS-001",
 )
 
 
@@ -402,6 +404,26 @@ def _runtime_parity_resources() -> dict[str, Resource]:
             (1, 2),
             {"open_routes": ["GET /"], "unlogged_stages": ["prod"]},
         ),
+        (
+            "EC2",
+            "ec2",
+            "default-security-group",
+            (9,),
+            {"default_rules": {"vpc": "vpc-1", "inbound": 1, "outbound": 1, "untouched": True}},
+        ),
+        (
+            "EC2",
+            "ec2",
+            "network-acl",
+            (10,),
+            {
+                "remote_admin": {
+                    "default": False,
+                    "open": [{"port": 22, "cidr": "::/0", "rule": 100}],
+                }
+            },
+        ),
+        ("EFS", "efs", "file-system", (1,), {"encrypted": False}),
     ):
         found = _resource(kind, data, service=service)
         cases.update({f"AWSH-{prefix}-{number:03}": found for number in numbers})
