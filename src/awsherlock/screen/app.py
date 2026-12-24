@@ -36,6 +36,8 @@ from awsherlock.aws.profiles import list_profiles
 from awsherlock.aws.sdk import boto3
 from awsherlock.aws.session import SessionError
 from awsherlock.branding import terminal_text
+from awsherlock.diff import compare_snapshots
+from awsherlock.fixes import document, fix_for
 from awsherlock.html_report import HtmlScope
 from awsherlock.investigation_engine import build_investigations
 from awsherlock.load.models import LoadError, Measurement, read_measurements
@@ -47,7 +49,7 @@ from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import cards, night, theme, views
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
-from awsherlock.snapshot import SnapshotError
+from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
 from awsherlock.workflows.links import link_roles
 from awsherlock.workflows.models import WorkflowReport
 from awsherlock.workflows.reader import WorkflowError
@@ -137,6 +139,9 @@ class HarnessApp(App[str]):
             | views.LoadItem
             | views.PlanItem
         ] = []
+        self.previous: list[Scan] = []  # The scans before the ones on the page.
+        self.opened: views.FindingItem | None = None
+        self.commands_to_copy = ""
         self.loads: list[Measurement] = []
         self.workflows: WorkflowReport | None = None
         self.workflow_root: Path | None = None
@@ -166,6 +171,10 @@ class HarnessApp(App[str]):
             "/more": self.command_more,
             "/leads": self.command_leads,
             "/coverage": self.command_coverage,
+            "/fix": self.command_fix,
+            "/copy": self.command_copy,
+            "/diff": self.command_diff,
+            "/save": self.command_save,
             "/cicd": self.command_cicd,
             "/load": self.command_load,
             "/report": self.command_report,
@@ -659,6 +668,7 @@ class HarnessApp(App[str]):
     def set_session(self, session: AgentSession | None) -> None:
         self.session, self.agent = session, None
         self.scans, self.items, self.shown = [], [], 0
+        self.previous, self.opened, self.commands_to_copy = [], None, ""
         if session is not None:
             session.progress = lambda stage, completed, total: self.step(
                 stage.split()[-1].lower(), (completed, total)
@@ -695,8 +705,12 @@ class HarnessApp(App[str]):
         session.begin_question()
 
         def done(scans: list[Scan]) -> None:
-            self.scans = scans
+            self.previous, self.scans = self.scans, scans
             self.show_findings(None)
+            if self.previous:
+                self.show(
+                    Text("/diff shows what changed since the scan before.", style=theme.MUTED)
+                )
             if any(scan.report.incomplete for scan in scans):
                 self.show(
                     Text("Some checks could not finish. /coverage explains why.", style=theme.MUTED)
@@ -745,6 +759,7 @@ class HarnessApp(App[str]):
             return
         item = self.items[number - 1]
         if isinstance(item, views.FindingItem):
+            self.opened = item
             self.show(views.finding_view(item))
             return
         if isinstance(item, views.WorkflowItem):
@@ -760,6 +775,86 @@ class HarnessApp(App[str]):
         lead_id = item.lead["lead_id"]
         match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
         self.show(views.lead_view(item, match.to_dict()))
+
+    def command_fix(self, value: str) -> None:
+        """Show how to correct one finding, or save the fixes for all of them."""
+        if not self.need_scans():
+            return
+        if value.lower() == "all":
+            findings = [item.finding for item in views.ordered_findings(self.scans)]
+            path = self._new_file("awsherlock-fixes", ".md")
+            with path.open("x", encoding="utf-8") as output:
+                output.write(document(findings))
+            what = f"Fixes for {views.count(len(findings), 'finding')} saved: {path}"
+            self.show(views.notice(what))
+            return
+        item = self.opened
+        if value.isdecimal():
+            number = int(value)
+            item = self.items[number - 1] if 1 <= number <= len(self.items) else None
+        if not isinstance(item, views.FindingItem):
+            self.problem("Name a number from /findings, for example /fix 3, or type /fix all.")
+            return
+        self.opened = item
+        fix = fix_for(item.finding)
+        self.commands_to_copy = "\n".join(call.command() for call in fix.change)
+        self.show(views.fix_view(item.finding, fix))
+
+    def command_copy(self, value: str) -> None:
+        """Whole lines, because the page breaks long commands."""
+        if not self.commands_to_copy:
+            self.problem("Open a fix that has commands first, for example /fix 3.")
+            return
+        self.copy_to_clipboard(self.commands_to_copy)
+        lines = self.commands_to_copy.count("\n") + 1
+        self.show(views.notice(f"{views.count(lines, 'command')} on the clipboard."))
+
+    def command_diff(self, value: str) -> None:
+        """Compare with the scan before, or with a snapshot file."""
+        if not self.need_scans():
+            return
+        if value:
+            path = Path(value.strip("\"'")).expanduser()
+            older, since = [read_snapshot(path)], path.name
+        else:
+            older = [scan.snapshot for scan in self.previous]
+            since = "the scan before"
+        if not older:
+            self.problem("There is no earlier scan. Scan again, or name a file: /diff before.json")
+            return
+        before = {(old.metadata.account_id, old.metadata.region): old for old in older}
+        changes, matched = {}, False
+        for scan in self.scans:
+            data = scan.snapshot.metadata
+            old = before.get((data.account_id, data.region))
+            if old is None:
+                continue
+            matched = True
+            for change in compare_snapshots(old, scan.snapshot)["changes"]:
+                key = tuple(
+                    change[name] for name in ("status", "check_id", "region", "resource_id")
+                )
+                changes[key] = change  # IAM and S3 are the same in every region.
+        if not matched:
+            self.problem("That scan is from another account or region, so it cannot be compared.")
+            return
+        self.show(views.changes_view(list(changes.values()), since))
+
+    def command_save(self, value: str) -> None:
+        """Keep the normalized facts, without secrets, for /open and /diff."""
+        if not self.need_scans():
+            return
+        target = Path(value.strip("\"'")).expanduser() if value else None
+        for scan in self.scans:
+            path = target or self._new_file("awsherlock-scan", ".json")
+            if len(self.scans) > 1:
+                path = path.with_stem(f"{path.stem}-{scan.snapshot.metadata.region}")
+            write_snapshot(scan.snapshot, path)
+            self.show(views.notice(f"Scan saved: {path.resolve()}"))
+
+    @staticmethod
+    def _new_file(name: str, ending: str) -> Path:
+        return Path(f"{name}-{datetime.now():%Y%m%d-%H%M%S}{ending}").resolve()
 
     def command_coverage(self, value: str) -> None:
         if self.need_scans():

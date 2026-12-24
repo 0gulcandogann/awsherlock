@@ -35,6 +35,8 @@ No AWS account at hand? Clone this repository and type these in the screen, or
 | --- | --- | --- |
 | `/scan` | `awsherlock scan` | What is misconfigured? |
 | `/leads` | `awsherlock leads` | Which findings belong together and come first? |
+| `/fix 3` | `awsherlock fix` | How do I correct it? AWS commands and Terraform, which it never runs |
+| `/diff` | `awsherlock diff` | What changed since the scan before? |
 | `/cicd` | `awsherlock cicd .` | Who can start a pipeline, and which AWS role does it enter? |
 | `/load` | `awsherlock load` | What is growing, close to a limit or unable to scale? |
 | `/report` | `awsherlock scan --output html` | One offline HTML file to share |

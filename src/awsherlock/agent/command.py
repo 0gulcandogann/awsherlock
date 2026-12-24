@@ -30,6 +30,7 @@ _MAX_GAPS = 8
 _ACTIVITY = {
     "list_findings": "Reading findings",
     "get_finding": "Reading a finding",
+    "get_fix": "Looking up the fix",
     "list_leads": "Reading leads",
     "get_investigation": "Reading a lead's evidence",
     "get_coverage": "Checking coverage",

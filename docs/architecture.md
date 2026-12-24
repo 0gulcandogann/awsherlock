@@ -74,6 +74,9 @@ Textual is imported only here. See the
 `updates.py` asks PyPI for the newest version at most once a day, only for a person at the screen,
 and installs it only on `/update` or `--update`, with the installer AWSherlock came from.
 
+`fixes.py` writes corrections as AWS operations with parameters. Tests hold each one against botocore's
+service definitions. Names from the account are checked before they reach a command.
+
 ## Pipelines
 
 CodeBuild and CodePipeline are ordinary registered services. `BatchGetProjects` returns

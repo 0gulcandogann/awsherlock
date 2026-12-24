@@ -200,6 +200,38 @@ def diff_command(
             raise typer.Exit(code=3)
 
 
+@app.command("fix")
+def fix_command(
+    snapshot: Annotated[Path, typer.Argument(help="Saved snapshot JSON.")],
+    check: Annotated[
+        str | None, typer.Option("--check", help="Only this check, for example AWSH-S3-001.")
+    ] = None,
+    resource: Annotated[
+        str | None, typer.Option("--resource", help="Only this resource name or ID.")
+    ] = None,
+) -> None:
+    """Write commands and Terraform that correct findings, as Markdown. Runs none of them."""
+    from awsherlock.fixes import document
+
+    try:
+        findings = evaluate_snapshot(read_snapshot(snapshot)).findings
+    except SnapshotError as error:
+        message(f"Error: {error}", style=RED, err=True)
+        raise typer.Exit(code=1) from None
+    except OSError:
+        message("Error: Could not read the snapshot file. Check the path.", style=RED, err=True)
+        raise typer.Exit(code=1) from None
+    chosen = [
+        finding
+        for finding in findings
+        if check in (None, finding.id) and resource in (None, finding.resource_id)
+    ]
+    if not chosen:
+        message("No finding matches.", style=YELLOW, err=True)
+        raise typer.Exit(code=1)
+    typer.echo(document(chosen))
+
+
 @app.command("history")
 def history_command(
     snapshots: Annotated[

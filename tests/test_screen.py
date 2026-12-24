@@ -24,7 +24,7 @@ from typer.testing import CliRunner
 from awsherlock.agent.answer import Answer
 from awsherlock.agent.plans import Model, Plan
 from awsherlock.agent.subscription import AGENTS
-from awsherlock.agent.session import AgentError
+from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
 from awsherlock.cli import app as cli
@@ -156,7 +156,7 @@ async def test_slash_lists_commands_and_keys_choose(screen):
     await screen.pilot.pause()
     marked = [str(option.prompt).startswith(cards.DOTS) for option in menu.options]
     assert marked == [index == 1 for index in range(len(views.COMMANDS))]
-    await screen.pilot.press("c", "o")
+    await screen.pilot.press("c", "o", "v")
     assert menu.option_count == 1
     await screen.pilot.press("tab")
     assert screen.app.query_one(Prompt).value == "/coverage "
@@ -181,6 +181,88 @@ async def test_scan_finds_sorts_and_opens_by_number(screen, aws):
     assert screen.page().count(title) == listed + 1 and "What to do" in screen.page()
     await screen.enter("99")
     assert "No item has that number" in screen.page()
+
+
+@screen()
+async def test_fix_shows_commands_for_a_number_or_the_open_finding(screen):
+    await screen.enter("/fix 1")
+    assert "Nothing scanned yet" in screen.page()
+    await screen.enter("/scan")
+    await screen.enter("/fix")
+    assert "Name a number from /findings" in screen.page()
+
+    def number(check):
+        items = enumerate(screen.app.items, start=1)
+        return next(index for index, item in items if item.finding.id == check)
+
+    await screen.enter(f"/fix {number('AWSH-LAMBDA-001')}")
+    page = "".join(screen.page().split())  # Long commands are broken anywhere.
+    assert "awslambdaupdate-function-url-config" in page and "--auth-typeAWS_IAM" in page
+    assert "Careful" in page and "Undo" in page and "Terraform" in page
+    assert "AWSherlockrunsnoneofthis" in page
+    await screen.enter("/copy")
+    assert screen.app.clipboard.startswith("aws lambda update-function-url-config")
+    assert "\n" not in screen.app.clipboard and "1 command on the clipboard" in screen.page()
+    await screen.enter(str(number("AWSH-S3-003")))
+    await screen.enter("/fix")
+    assert "put-bucket-versioning" in screen.page()
+    await screen.enter("/leads")
+    await screen.enter("/fix 1")
+    assert screen.page().count("Name a number from /findings") == 2
+
+
+@screen()
+async def test_all_fixes_are_saved_to_a_new_file(screen, tmp_path):
+    await screen.enter("/scan")
+    await screen.enter("/fix all")
+    (path,) = tmp_path.glob("awsherlock-fixes-*.md")
+    text = path.read_text(encoding="utf-8")
+    assert text.count("\n## ") == 8 and "ran none of them" in text
+
+
+@screen()
+async def test_diff_compares_with_the_scan_before(screen, monkeypatch):
+    app = screen.app
+    await screen.enter("/scan")
+    await screen.enter("/diff")
+    assert "There is no earlier scan" in screen.page()
+    first = app.scans[0].snapshot
+    fewer = replace(
+        first,
+        services={
+            name: replace(result, resources=[]) if name == "iam" else result
+            for name, result in first.services.items()
+        },
+        relationships=(),
+    )
+    scan = AgentSession(snapshot=fewer).scans["scan-1"]
+    monkeypatch.setattr(app.session, "run_scan", lambda services, refresh: [scan])
+    await screen.enter("/scan")
+    assert "/diff shows what changed" in screen.page()
+    await screen.enter("/diff")
+    page = " ".join(screen.page().split())
+    assert "Compared with the scan before" in page and "0 new" in page
+    assert "Gone" in page and "example-batch-role global" in page
+
+
+@screen()
+async def test_saved_scans_can_be_compared_later(screen, tmp_path):
+    await screen.enter("/save")
+    assert "Nothing scanned yet" in screen.page()
+    await screen.enter(f"/open {DEMO}")
+    await screen.enter("/save before.json")
+    assert (tmp_path / "before.json").is_file()
+    await screen.enter("/save before.json")
+    assert "already exists" in screen.page()
+    await screen.enter("/diff before.json")
+    page = " ".join(screen.page().split())
+    assert "Compared with before.json" in page and "0 new" in page and "8 unchanged" in page
+    text = (tmp_path / "before.json").read_text(encoding="utf-8")
+    other = text.replace('"region": "eu-central-1"', '"region": "us-east-1"')
+    other = other.replace("eu-central-1", "us-east-1")
+    (tmp_path / "other.json").write_text(other, encoding="utf-8")
+    await screen.enter("/diff other.json")
+    assert "another account or region" in " ".join(screen.page().split())
 
 
 @screen()
