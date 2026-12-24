@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.20.0 — 2026-12-25
 
 - Sessions: `awsherlock --resume` lists the earlier ones and `awsherlock --continue` opens the last, with its
   scans, questions, answers and model. `/resume` and `/new` do it on the page. After the first scan the page
