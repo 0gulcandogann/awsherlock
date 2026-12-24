@@ -16,6 +16,9 @@ from awsherlock.snapshot import read_snapshot, write_snapshot
 
 _STATE = "state.json"
 _LOAD = "load.json"
+_QUESTION = "question.txt"
+_ANSWER = "answer.md"
+_LONGEST_ANSWER = 100_000
 
 
 def save(session: AgentSession, folder: Path) -> None:
@@ -57,6 +60,26 @@ def load(session: AgentSession, folder: Path) -> None:
         session.workflow_checks |= set(state["workflow_checks"])
         session.workflow_gaps = list(state["workflow_gaps"])
         session.used_loads |= set(state["used_loads"]) & set(session.loads)
+
+
+def write_question(folder: Path, text: str) -> None:
+    _replace(folder / _QUESTION, text)
+
+
+def read_question(folder: Path) -> str | None:
+    """What a program that was opened for one question should answer, if it was."""
+    path = folder / _QUESTION
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
+def write_answer(folder: Path, text: str) -> None:
+    _replace(folder / _ANSWER, text[:_LONGEST_ANSWER])
+
+
+def read_answer(folder: Path) -> str | None:
+    path = folder / _ANSWER
+    text = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+    return text or None
 
 
 @contextmanager

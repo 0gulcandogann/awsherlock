@@ -1,11 +1,12 @@
 """Ask an AI program the user already installed and signed in to, on their own plan.
 
 AWSherlock starts the official program and never touches its sign-in. Claude plans may not
-be used this way by other products, so Claude Code is only opened for the user.
+be used this way by other products, so Claude Code is opened for the user, who sees and steers
+it. It gets the question and saves its answer through AWSherlock's tools.
 """
 
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,7 @@ import sys
 from threading import Timer
 
 from awsherlock.agent.answer import Answer
-from awsherlock.agent.exchange import shared_folder
+from awsherlock.agent.exchange import read_answer, shared_folder, write_question
 from awsherlock.agent.prompt import SYSTEM_PROMPT
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.agent.tools import scan_summaries
@@ -413,6 +414,32 @@ class KiroAgent(SubscriptionAgent):
 
 
 AGENTS = {"codex": CodexAgent, "kiro": KiroAgent}
+# Always the same words: the question itself never becomes part of a command line.
+_FETCH = (
+    "Call the awsherlock tool read_question. It returns my question and how to answer it. "
+    "Then save your answer with the awsherlock tool save_answer."
+)
+
+
+class ClaudeCode(SubscriptionAgent):
+    """Open Claude Code with a question. The person watches, and leaves when it has answered."""
+
+    program = "claude"
+    source = "Claude Code"
+
+    def ask(self, question: str) -> Answer:
+        self.session.begin_question()
+        with shared_folder(self.session) as folder:
+            write_question(folder, self._prompt(question))
+            options = ["--model", self.model] if self.model else []
+            _run_claude(self._program, self.session, folder, [_FETCH, *options])
+            text = read_answer(folder)
+        if text is None:
+            return Answer(
+                "", "Claude Code was closed before it saved an answer.", 0, 0, self.source
+            )
+        self._past.append((question, text))
+        return Answer(text, None, 0, 0, self.source)
 
 
 def open_claude(session: AgentSession) -> int:
@@ -420,19 +447,25 @@ def open_claude(session: AgentSession) -> int:
     program = find_program("claude")
     session.begin_question()
     with shared_folder(session) as folder:
-        command, *arguments = server_command(session, folder)
-        config = folder / "claude-mcp.json"
-        config.write_text(
-            json.dumps({"mcpServers": {"awsherlock": {"command": command, "args": arguments}}}),
-            encoding="utf-8",
-        )
-        # Ctrl+C belongs to Claude Code while it has the terminal.
-        previous = signal.signal(signal.SIGINT, lambda number, frame: None)
-        try:
-            return subprocess.run(
-                [*program, "--mcp-config", str(config), "--allowedTools", "mcp__awsherlock"]
-            ).returncode
-        except OSError:
-            raise AgentError("Claude Code could not be started.") from None
-        finally:
-            signal.signal(signal.SIGINT, previous)
+        return _run_claude(program, session, folder)
+
+
+def _run_claude(
+    program: list[str], session: AgentSession, folder: Path, first: Sequence[str] = ()
+) -> int:
+    command, *arguments = server_command(session, folder)
+    config = folder / "claude-mcp.json"
+    config.write_text(
+        json.dumps({"mcpServers": {"awsherlock": {"command": command, "args": arguments}}}),
+        encoding="utf-8",
+    )
+    # The options below take every word that follows, so the question comes before them.
+    options = ["--mcp-config", str(config), "--allowedTools", "mcp__awsherlock"]
+    # Ctrl+C belongs to Claude Code while it has the terminal.
+    previous = signal.signal(signal.SIGINT, lambda number, frame: None)
+    try:
+        return subprocess.run([*program, *first, *options]).returncode
+    except OSError:
+        raise AgentError("Claude Code could not be started.") from None
+    finally:
+        signal.signal(signal.SIGINT, previous)

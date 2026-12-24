@@ -955,24 +955,24 @@ def models_view(
 
 
 def claude_view(waiting: bool) -> RenderableType:
-    """Why a Claude plan cannot answer here, and what can."""
+    """What a yes to Claude Code means, before anything is opened or sent."""
     rows = [
-        ("/claude", "opens Claude Code with these scans. Close it to come back here."),
-        ("/model anthropic", "Claude answers on this page, with an API key. Billed by use."),
-        ("/model bedrock", "Claude answers on this page, with your AWS account. Billed by use."),
-        ("/model codex", "OpenAI's model answers on this page, with your ChatGPT plan."),
+        ("What happens", "Each question opens Claude Code, which asks it with AWSherlock's tools."),
+        ("The answer", "Type /exit there when it is ready. It comes back to this page."),
+        ("What is sent", "Findings, account IDs, ARNs and resource names. Never secret values."),
+        ("What it uses", "Your own sign-in in Claude Code, for example your Claude plan."),
+        ("Why it opens", "Anthropic does not clearly allow a plan to be used in the background."),
     ]
     lines = [
-        Text("Your Claude plan answers in Claude Code itself, not on this page.\n", style=INK),
+        Text("Send your questions to Claude Code?\n", style=INK),
         facts(rows),
+        Text("\nIn a new folder Claude Code first asks whether you trust it.", style=MUTED),
         Text(
-            "\nClaude Code asks once in every folder whether you trust it. That question is its own.",
-            style=MUTED,
+            ("Your question is sent after a yes. " if waiting else "") + "Type yes or no.",
+            style=f"bold {INK}",
         ),
     ]
-    if waiting:
-        lines.append(Text("Your question is kept until you choose another model.", style=MUTED))
-    return section("Claude", *lines)
+    return section("Claude Code", *lines)
 
 
 def notice(text: str, *, problem: bool = False) -> Text:

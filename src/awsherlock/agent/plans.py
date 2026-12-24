@@ -80,7 +80,7 @@ def claude() -> Plan:
     kind = status.get("subscriptionType")
     known = isinstance(kind, str) and re.fullmatch(r"[a-z_ ]{2,20}", kind)
     plan = f"Claude {kind.replace('_', ' ').title()} plan" if known else "your Claude sign-in"
-    return Plan("claude", "Claude Code", plan, "answers in Claude Code, type /claude")
+    return Plan("claude", "Claude Code", plan, "answers in Claude Code and brings it back")
 
 
 def kiro() -> Plan:
