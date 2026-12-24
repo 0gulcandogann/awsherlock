@@ -345,6 +345,22 @@ def platform(region: str, account: str, roles: dict[str, str]) -> None:
         api.create_route(ApiId=identifier, RouteKey="GET /mine", AuthorizationType="AWS_IAM")
         api.create_stage(ApiId=identifier, StageName="live")
 
+    def files() -> None:
+        efs = boto3.client("efs")
+        for name, encrypted in (("old", False), ("new", True)):
+            efs.create_file_system(CreationToken=name, Encrypted=encrypted)
+
+    def acls() -> None:
+        vpc = ec2.describe_vpcs()["Vpcs"][0]["VpcId"]
+        for refused, allowed in ((90, 100), (110, 100)):  # The lower number decides.
+            acl = ec2.create_network_acl(VpcId=vpc)["NetworkAcl"]["NetworkAclId"]
+            rule = {"NetworkAclId": acl, "Egress": False, "CidrBlock": "0.0.0.0/0"}
+            ssh = {"Protocol": "6", "PortRange": {"From": 22, "To": 22}}
+            ec2.create_network_acl_entry(**rule, **ssh, RuleNumber=refused, RuleAction="deny")
+            ec2.create_network_acl_entry(**rule, **ssh, RuleNumber=allowed, RuleAction="allow")
+
+    attempt("efs", files)
+    attempt("network acls", acls)
     attempt("rest api", rest)
     attempt("http api", http)
 

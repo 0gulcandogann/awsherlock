@@ -31,12 +31,18 @@ SSH = {"protocol": "tcp", "from": 22, "to": 22, "cidrs": ["0.0.0.0/0", "::/0"]}
 FILLED = {"YOUR-POLICY-ARN": ADMIN, "ACCESS-KEY-ID": "A" * 20}
 SPECIAL = {  # Check: (resource ID, ARN, evidence) where the ordinary ones do not fit.
     "AWSH-IAM-001": ("app", f"arn:aws:iam::{ACCOUNT}:role/app", {"attached": [ADMIN]}),
+    "AWSH-S3-006": ("shop", "arn:aws:s3:::shop", {}),
     "AWSH-IAM-005": ("ann/key-0", None, {}),
     "AWSH-IAM-006": ("ann/key-0", None, {}),
     "AWSH-EC2-001": ("sg-0a1b", None, {"ingress": [SSH]}),
     "AWSH-EC2-002": ("sg-0a1b", None, {"ingress": [{**SSH, "from": 3389, "to": 3389}]}),
     "AWSH-EC2-003": ("sg-0a1b", None, {"ingress": [{**SSH, "protocol": "-1"}]}),
     "AWSH-EC2-004": ("i-0a1b", None, {}),
+    "AWSH-EC2-009": (
+        "sg-0a1b",
+        None,
+        {"default_rules": {"vpc": "vpc-0a1b", "inbound": 1, "outbound": 1, "untouched": True}},
+    ),
     "AWSH-LAMBDA-001": ("hook", FUNCTION, {"urls": [{"arn": FUNCTION, "auth": "NONE"}]}),
     "AWSH-RDS-001": ("db-cluster-snapshot:shop-1", None, {}),
     "AWSH-RDS-002": ("db-instance:shop", None, {}),

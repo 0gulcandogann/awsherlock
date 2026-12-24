@@ -23,6 +23,10 @@ ENCRYPTION = {
         "Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]
     }
 }
+TLS_ONLY = {
+    "Policy": '{"Statement": {"Effect": "Deny", "Principal": "*", "Action": "s3:*", "Resource": "*", '
+    '"Condition": {"Bool": {"aws:SecureTransport": "false"}}}}'
+}
 LOGGING = {"LoggingEnabled": {"TargetBucket": "audit-logs", "TargetPrefix": ""}}
 
 
@@ -32,6 +36,7 @@ def stub_extra_reads(stub: Stubber, name: str, account: str) -> None:
     stub.add_response("get_bucket_versioning", {"Status": "Enabled"}, params)
     stub.add_response("get_bucket_logging", LOGGING, params)
     stub.add_response("get_bucket_policy_status", {"PolicyStatus": {"IsPublic": False}}, params)
+    stub.add_response("get_bucket_policy", TLS_ONLY, params)
 
 
 def aws_error(code: str) -> ClientError:
@@ -51,6 +56,7 @@ def context() -> ScanContext:
     client.get_bucket_versioning.return_value = {"Status": "Enabled"}
     client.get_bucket_logging.return_value = LOGGING
     client.get_bucket_policy_status.return_value = {"PolicyStatus": {"IsPublic": False}}
+    client.get_bucket_policy.return_value = TLS_ONLY
     account_client = Mock()
     account_client.get_public_access_block.return_value = {
         "PublicAccessBlockConfiguration": dict.fromkeys(FLAGS, False)

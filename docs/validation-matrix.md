@@ -3,10 +3,10 @@
 [README](../README.md) · [Pilot procedure](pilot.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 69 registered checks: 35 default, six opt-in
+evaluation pipeline. There are 75 registered checks: 39 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
 one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks,
-two opt-in CodePipeline checks and 15 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS and API Gateway. A bounded v0.3.0 live pilot exercised empty RDS and
+two opt-in CodePipeline checks and 17 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer. A bounded v0.3.0 live pilot exercised empty RDS and
 DynamoDB listings plus an absent GuardDuty detector in one account/region; the
 GuardDuty case produced `AWSH-GD-001` with complete coverage and matched offline
 replay. Other check scenarios and resource-dependent positive/negative pairs
@@ -32,7 +32,7 @@ still block reads. Check selection restricts evaluation, not collection, so
 | --- | --- |
 | S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`; account context also reads `s3:GetAccountPublicAccessBlock` once per collection using S3 Control GetPublicAccessBlock |
 | IAM | `iam:GetAccountAuthorizationDetails`; default IAM collection also reads `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:GetAccountSummary`, `iam:GetAccountPasswordPolicy` |
-| EC2 | `ec2:DescribeSecurityGroups`, `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `ec2:GetEbsEncryptionByDefault`, `ec2:DescribeVpcs`, `ec2:DescribeFlowLogs`, `iam:GetInstanceProfile` |
+| EC2 | `ec2:DescribeSecurityGroups`, `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `ec2:GetEbsEncryptionByDefault`, `ec2:DescribeVpcs`, `ec2:DescribeFlowLogs`, `ec2:DescribeNetworkAcls`, `iam:GetInstanceProfile` |
 | Lambda | `lambda:ListFunctions` |
 | Secrets | `secretsmanager:ListSecrets` |
 | CloudTrail | `cloudtrail:DescribeTrails`, `cloudtrail:GetTrailStatus`, `cloudtrail:GetEventSelectors`; detail reads use the trail home region |
@@ -49,6 +49,8 @@ still block reads. Check selection restricts evaluation, not collection, so
 | SQS (opt-in) | `sqs:ListQueues`, `sqs:GetQueueAttributes` |
 | SNS (opt-in) | `sns:ListTopics`, `sns:GetTopicAttributes` |
 | API Gateway (opt-in) | `apigateway:GET` |
+| EFS (opt-in) | `elasticfilesystem:DescribeFileSystems` |
+| Access Analyzer (opt-in) | `access-analyzer:ListAnalyzers` |
 | Governance | IAM bundle; `iam:ListRoleTags`, `iam:ListUserTags` when tags are absent from authorization details; `iam:GetPolicy`, `iam:GetPolicyVersion` for unresolved managed-policy joins; workload context uses `lambda:ListFunctions`, `ec2:DescribeInstances`, `iam:GetInstanceProfile` |
 
 Single-account authentication resolves `sts:GetCallerIdentity`; cross-account
@@ -65,6 +67,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-S3-003 | `versioning` is not Enabled | `s3:GetBucketVersioning` | Absent or Suspended / Enabled | Configuration only; retention/recovery is not tested |
 | AWSH-S3-004 | `logging` has no destination | `s3:GetBucketLogging` | No destination / configured destination | No delivery verification or alternative logging evaluation |
 | AWSH-S3-005 | `policy_public` is true | `s3:GetBucketPolicyStatus` | IsPublic true / false or confirmed NoSuchBucketPolicy | AWS policy classification; no downloaded policy analysis or effective-access proof |
+| AWSH-S3-006 | `tls_only.enforced` is false | `s3:GetBucketPolicy` | No policy / a Deny for everybody and `s3:*` without `aws:SecureTransport`, on the bucket and its objects | Only two yes-or-no answers about the policy are kept; other ways to force TLS are not recognized |
 
 ## IAM — default configuration
 
@@ -80,6 +83,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-IAM-014 | `root_mfa`: the root user can sign in and has no MFA device | `iam:GetAccountSummary` | Root password without MFA / with MFA, or no root password | The kind of device is not read |
 | AWSH-IAM-015 | `password_policy`: fewer than 14 characters | `iam:GetAccountPasswordPolicy` | No policy, or length 13 / length 14 | Applies to IAM users only; whether any has a password is not considered |
 | AWSH-IAM-016 | `password_policy`: fewer than 24 passwords remembered | `iam:GetAccountPasswordPolicy` | No reuse prevention / 24 | Applies to IAM users only |
+| AWSH-IAM-017 | `attached` or `statements` of a user is not empty | `iam:GetAccountAuthorizationDetails` | User with a policy of its own / user with groups only | What the policies allow does not matter |
 
 ## EC2 — regional configuration
 
@@ -93,6 +97,8 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-EC2-006 | `encrypted` is false | `ec2:DescribeVolumes` | Unencrypted volume / encrypted volume | Volume configuration; key permissions, snapshots and guest data not inspected |
 | AWSH-EC2-007 | `ebs_default_encryption` is false | `ec2:GetEbsEncryptionByDefault` | Setting off / on | One finding per region; existing volumes are AWSH-EC2-006 |
 | AWSH-EC2-008 | `flow_logs` is false | `ec2:DescribeVpcs`, `ec2:DescribeFlowLogs` | VPC without an active flow log / with one | Logs of subnets and interfaces do not count; delivery and traffic type are not judged |
+| AWSH-EC2-009 | `default_rules`: any inbound or outbound rule | `ec2:DescribeSecurityGroups` | Default group as AWS creates it / without rules | Whether anything uses the group is not read |
+| AWSH-EC2-010 | `remote_admin`: the lowest rule about TCP 22 or 3389 and any address allows it | `ec2:DescribeNetworkAcls` | Own ACL that allows everything / that refuses the port first | Default ACLs are left out; security groups are not considered |
 
 ## Lambda and Secrets Manager — regional configuration
 

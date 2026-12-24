@@ -29,6 +29,7 @@ LOCAL_PREDICATES = {
     "STALE-BROAD-IAM-ROLE": (("AWSH-IAM-009",), BROAD),
     "AI-WORKLOAD-BROAD-EXECUTION-ROLE": (),
     "PIPELINE-ENTRY-BROAD-ROLE": (("AWSH-CB-001",), ("AWSH-CB-004",)),
+    "PUBLIC-ECS-SERVICE-BROAD-ROLE": (("AWSH-ECS-003",),),
 }
 
 
@@ -104,6 +105,9 @@ def _valid_locator(ref: dict) -> bool:
         ("ec2", "instance"): "instance/",
         ("bedrock", "agent"): "agent/",
         ("codebuild", "project"): "project/",
+        ("codepipeline", "pipeline"): "",
+        ("ecs", "service"): "service/",
+        ("ecs", "task-definition"): "task-definition/",
     }
     prefix = prefixes.get((ref["service"], ref["resource_type"]))
     if prefix is None or not parts[5].startswith(prefix):
@@ -113,6 +117,9 @@ def _valid_locator(ref: dict) -> bool:
         if re.fullmatch(r"role/(?:[\x21-\x7e]+/)?[A-Za-z0-9_+=,.@-]{1,64}", parts[5]) is None:
             return False
         identifier = identifier.rsplit("/", 1)[-1]
+    if (ref["service"], ref["resource_type"]) == ("ecs", "service") and "/" not in identifier:
+        # An ARN from before 2018 names the service without its cluster.
+        return identifier == ref["resource_id"].rsplit("/", 1)[-1]
     return identifier == ref["resource_id"]
 
 

@@ -31,7 +31,7 @@ def test_exact_id_or_arn_selection_keeps_coverage(snapshot, selector):
     report = evaluate_snapshot(snapshot, selected_resources=[selector])
     assert [f.resource_id for f in report.findings] == ["other-bucket"]
     assert report.incomplete and report.coverage[0]["resources"] == 2
-    assert report.coverage[0]["not_scanned"] == 9
+    assert report.coverage[0]["not_scanned"] == 10
     assert snapshot.to_dict() == original
     assert report.metadata["matched_resource_selectors"] == [selector]
     assert "Resource excluded by --resources" in render_html(report)

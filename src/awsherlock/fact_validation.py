@@ -29,6 +29,8 @@ SCHEMAS = {
     ("ec2", "encrypted"): bool,
     ("ec2", "ebs_default_encryption"): bool,
     ("ec2", "flow_logs"): bool,
+    ("ec2", "default_rules"): {"vpc": str, "inbound": int, "outbound": int, "untouched": bool},
+    ("ec2", "remote_admin"): {"default": bool, "open": [{"port": int, "cidr": str, "rule": int}]},
     ("lambda", "urls"): [{"arn": str, "auth": str}],
     ("lambda", "role_policies"): [str],
     ("lambda", "runtime"): {
@@ -80,6 +82,8 @@ SCHEMAS = {
     ("sns", "policy"): [RESOURCE_STATEMENT],
     ("apigateway", "open_routes"): [str],
     ("apigateway", "unlogged_stages"): [str],
+    ("efs", "encrypted"): bool,
+    ("accessanalyzer", "external_analyzer"): bool,
 }
 _RECORDER_STATES = {"none", "stopped", "failing", "partial", "all"}
 _PULL_REQUEST_ACCESS = {"none", "open", "unfiltered", "filtered", "approval"}

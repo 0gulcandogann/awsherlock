@@ -13,7 +13,7 @@ from awsherlock.evaluation import Report
 from awsherlock.models import Finding
 
 BENCHMARK = "CIS AWS Foundations Benchmark 5.0.0"
-SERVICES = ("iam", "s3", "ec2", "cloudtrail", "config", "kms", "rds")
+SERVICES = ("iam", "s3", "ec2", "cloudtrail", "config", "kms", "rds", "efs", "accessanalyzer")
 _IPV4, _IPV6 = "0.0.0.0/0", "::/0"
 
 
@@ -33,6 +33,7 @@ class Requirement:
     network: str = ""  # Only findings that are about this network.
     nothing: str = ""  # The check that reports that there is nothing to judge.
     since: str = ""  # A check that every scan judges since this requirement can be answered.
+    beside: str = ""  # Wherever this check had something to judge, ours must have had too.
 
 
 @dataclass(frozen=True)
@@ -73,9 +74,26 @@ REQUIREMENTS = (
         "AWSherlock reports access keys after 90 days and does not read when a password was used.",
     ),
     Requirement("1.13", "Access keys are replaced within 90 days", "iam", ("AWSH-IAM-005",)),
+    Requirement(
+        "1.14", "Users get permissions only through groups or roles", "iam", ("AWSH-IAM-017",)
+    ),
+    Requirement(
+        "1.19",
+        "Access Analyzer looks for access from outside",
+        "accessanalyzer",
+        ("AWSH-AA-001",),
+    ),
+    Requirement(
+        "2.1.1",
+        "S3 buckets refuse requests without TLS",
+        "s3",
+        ("AWSH-S3-006",),
+        beside="AWSH-S3-005",  # Both look at every bucket.
+    ),
     Requirement("2.1.4", "S3 buckets block public access", "s3", ("AWSH-S3-001",)),
     Requirement("2.2.1", "RDS instances are encrypted", "rds", ("AWSH-RDS-002",)),
     Requirement("2.2.3", "RDS instances are not public", "rds", ("AWSH-RDS-003",)),
+    Requirement("2.3.1", "EFS file systems are encrypted", "efs", ("AWSH-EFS-001",)),
     Requirement(
         "3.1",
         "A multi-region trail records management events",
@@ -113,6 +131,13 @@ REQUIREMENTS = (
         since="AWSH-EC2-007",
     ),
     Requirement(
+        "5.2",
+        "Network ACLs close remote administration to everybody",
+        "ec2",
+        ("AWSH-EC2-010",),
+        "AWSherlock, like Security Hub, does not judge a default network ACL. AWS creates it open.",
+    ),
+    Requirement(
         "5.3",
         "No remote administration from any IPv4 address",
         "ec2",
@@ -125,6 +150,14 @@ REQUIREMENTS = (
         "ec2",
         ("AWSH-EC2-001", "AWSH-EC2-002"),
         network=_IPV6,
+    ),
+    Requirement(
+        "5.5",
+        "Default security groups have no rules",
+        "ec2",
+        ("AWSH-EC2-009",),
+        since="AWSH-EC2-007",
+        beside="AWSH-EC2-008",  # Every VPC has a default group.
     ),
     Requirement("5.7", "Instances require IMDSv2", "ec2", ("AWSH-EC2-004",)),
 )
@@ -139,6 +172,13 @@ def _about(finding: Finding, requirement: Requirement) -> bool:
     return isinstance(rules, list) and any(
         requirement.network in rule.get("cidrs", ()) for rule in rules
     )
+
+
+def _asked(requirement: Requirement, report: Report) -> bool:
+    """Whether the scan is new enough to answer this requirement."""
+    if requirement.since and requirement.since not in report.judged:
+        return False
+    return requirement.beside not in report.judged or set(requirement.checks) <= report.judged
 
 
 def benchmark(reports: list[Report]) -> list[Result]:
@@ -162,8 +202,8 @@ def benchmark(reports: list[Report]) -> list[Result]:
             status, why = Status.UNKNOWN, f"{requirement.service} was only partly read."
         elif requirement.limit:
             status, why = Status.UNKNOWN, requirement.limit
-        elif requirement.since and not all(
-            requirement.since in report.judged for report in reports
+        elif (requirement.since or requirement.beside) and not all(
+            _asked(requirement, report) for report in reports
         ):
             status, why = Status.UNKNOWN, "The scan is older than this check. Scan again."
         elif requirement.nothing and all(
@@ -178,8 +218,8 @@ def benchmark(reports: list[Report]) -> list[Result]:
 
 
 LIMITS = (
-    f"Covers {len(REQUIREMENTS)} requirements in the scanned regions. The others, such as network "
-    "ACLs, EFS and the default security groups, are not read. This is not a certification."
+    f"Covers {len(REQUIREMENTS)} requirements in the scanned regions. The others, such as a "
+    "support role and security contacts, are not read. This is not a certification."
 )
 
 

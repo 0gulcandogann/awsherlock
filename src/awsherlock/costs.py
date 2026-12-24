@@ -74,6 +74,10 @@ COSTS = {
     ),
     "AWSH-ECS-002": Cost(_SECRET, "secrets-manager/pricing"),
     "AWSH-ECS-003": Cost(_NAT, "vpc/pricing"),
+    "AWSH-EFS-001": Cost(
+        "$0.36 a month for each GB of Standard storage, twice for as long as both file systems exist.",
+        "efs/pricing",
+    ),
     "AWSH-EKS-002": Cost(_LOGS, "cloudwatch/pricing"),
     "AWSH-APIGW-002": Cost(_LOGS, "cloudwatch/pricing"),
     "AWSH-CONFIG-001": Cost(

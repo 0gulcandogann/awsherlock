@@ -30,7 +30,7 @@ to each artifact, not to every output produced by AWSherlock.
 | Snapshot diff | `diff --output json` | `1` | `kind: snapshot-diff`; incomplete after-coverage can make a disappearance `UNKNOWN`. |
 | Snapshot diff with Lead Delta | `diff --include-leads --output json` | `2` | Opt-in only; adds separate `lead_delta` object v1/policy v1. [Lead Delta contract](lead-delta.md). Finding thresholds and snapshot schemas are unchanged. |
 | Finding history | `history --output json` | `1` | `kind: finding-history`. |
-| Investigation leads | `leads --output json` | `2` | `kind: investigation-leads`; five existing patterns. Lead Delta does not change these rules or IDs. |
+| Investigation leads | `leads --output json` | `2` | `kind: investigation-leads`; seven patterns. Lead Delta does not change these rules or IDs. |
 | Investigation Evidence Pack | `investigate --output json` | `1` | `kind: investigation-evidence-pack`; exact-one-Lead minimized offline export. COMPLETE export exits 0; PARTIAL export or fatal runtime error exits 1; usage errors exit 2. HTML requires `--report-file`. [Evidence Pack contract](investigation-evidence-pack.md). |
 | Contextual investigations | `investigate --contextual --output json` | `1` | `kind: contextual-investigations`; separate priority policy v1, traceable conditions and references. Optional exact `--lead-id` selection. Incomplete artifact exits 1; provisional priority alone does not. [Contextual schema](contextual-investigations.md). |
 | Coverage Diagnostics | `coverage --output json` | `1` | `kind: coverage-diagnostics`; offline evidence-derived limitations and positive-observation context. COMPLETE is recorded evaluation status, never an account security PASS or inventory-completeness claim. |

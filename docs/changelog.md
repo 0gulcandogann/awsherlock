@@ -2,8 +2,28 @@
 
 ## Unreleased
 
+- Two more checks in every EC2 scan, both LOW: rules in the default security group of a VPC
+  (`AWSH-EC2-009`) and a network ACL that lets everybody reach SSH or RDP (`AWSH-EC2-010`). They need one
+  more read permission, `ec2:DescribeNetworkAcls`, which `SecurityAudit` includes.
+- `efs` is a new service on request. `AWSH-EFS-001` finds file systems without encryption.
+- Buckets that accept requests without TLS (`AWSH-S3-006`) and policies attached to a user
+  (`AWSH-IAM-017`), both LOW and in every scan. The first one needs `s3:GetBucketPolicy`, which
+  `SecurityAudit` includes. Of the policy only two yes-or-no answers are kept.
+- `accessanalyzer` is a new service on request. `AWSH-AA-001` says when no analyzer looks for access from
+  outside. That kind of analyzer is free.
+- `/cis` answers 25 requirements instead of 19. New are 1.14, 1.19, 2.1.1, 2.3.1, 5.2 and 5.5. 5.2 never
+  passes, because default network ACLs are not judged.
+
+## v0.18.0 — 2026-12-24
+
 - `/fix` says what AWS charges after a correction, with a price and the page of the service, for example
   that a NAT gateway costs about $38 a month. The README says what a scan costs.
+- `/leads` connects ECS too: a service that gives its tasks public addresses and whose containers run with
+  a broad role is one lead (`PUBLIC-ECS-SERVICE-BROAD-ROLE`). Scan `iam,ecs` to include inline and custom
+  policies.
+- `awsherlock investigate` can export the lead about builds that pull requests start. It stopped with
+  `UNSUPPORTED_SUPPORTING_CHECK`.
+- A lead about a role without an owner is no longer `BLOCKED` when a CodePipeline pipeline uses the role.
 
 ## v0.17.0 — 2026-12-24
 

@@ -49,6 +49,7 @@ class Fake:
             "describe_security_groups": {"SecurityGroups": []},
             "describe_volumes": {"Volumes": []},
             "describe_vpcs": {"Vpcs": []},
+            "describe_network_acls": {"NetworkAcls": []},
             "describe_instances": {
                 "Reservations": [
                     {"Instances": [{**instance, "InstanceId": f"i-{n}"} for n in (1, 2)]}

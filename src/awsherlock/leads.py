@@ -481,6 +481,97 @@ def _pull_request_build_broad_role(context: CorrelationContext) -> tuple[Lead, .
     return tuple(candidates)
 
 
+def _public_ecs_service_broad_role(context: CorrelationContext) -> tuple[Lead, ...]:
+    public = _by_resource(context, "AWSH-ECS-003")
+    tasks = _by_resource(context, "AWSH-ECS-004")
+    candidates = []
+    for key in sorted(public):
+        resource = context.resource_for(
+            key, resource_type="service", resource_arn=public[key][0].resource_arn
+        )
+        if resource is None or resource.service != "ecs":
+            continue
+        subject = resource_ref(resource)
+        edges = context.relationships_from.get(subject.logical_key, ())
+        uses = tuple(
+            edge
+            for edge in edges
+            if edge.relationship_type is RelationshipType.USES
+            and (edge.target.service, edge.target.resource_type) == ("ecs", "task-definition")
+        )
+        runs = tuple(
+            edge
+            for edge in edges
+            if edge.relationship_type is RelationshipType.RUNS_AS
+            and (edge.target.service, edge.target.resource_type) == ("iam", "role")
+        )
+        # AWS-managed policies show on the task definition, all others only in the IAM scan.
+        broad = tuple(
+            finding
+            for edge in uses
+            for finding in tasks.get(
+                (
+                    edge.target.account_id,
+                    edge.target.region or "",
+                    edge.target.service,
+                    edge.target.resource_id,
+                ),
+                (),
+            )
+        ) + tuple(finding for edge in runs for finding in _broad_findings(context, edge.target))
+        if not runs or not broad:
+            continue
+        linked = uses + runs
+        candidates.append(
+            Lead(
+                pattern_id="PUBLIC-ECS-SERVICE-BROAD-ROLE",
+                subjects=(subject,),
+                title="ECS service with public addresses runs with a broad role",
+                priority=LeadPriority.HIGH,
+                related_resources=tuple(edge.target for edge in linked),
+                finding_refs=tuple(finding_ref(item) for item in public[key] + broad),
+                relationship_refs=tuple(relationship_ref(edge) for edge in linked),
+                observed=_statements(
+                    (
+                        (
+                            "ECS_PUBLIC_TASK_ADDRESSES",
+                            "Tasks of the ECS service get public IP addresses.",
+                        ),
+                        (
+                            "ECS_RUNS_AS_IAM_ROLE",
+                            "The containers of the ECS service run as an IAM role.",
+                        ),
+                        (
+                            "ECS_BROAD_TASK_ROLE",
+                            "The role of the containers has a broad policy signal.",
+                        ),
+                    )
+                ),
+                unknown=_statements(
+                    (
+                        (
+                            "EFFECTIVE_IAM_PERMISSIONS_NOT_EVALUATED",
+                            "Effective IAM permissions were not evaluated.",
+                        ),
+                        (
+                            "NETWORK_REACHABILITY_NOT_EVALUATED",
+                            "Security groups and routes in front of the tasks were not evaluated.",
+                        ),
+                    )
+                ),
+                not_proven=_statements(
+                    (
+                        ("ATTACK_PATH_NOT_PROVEN", "A confirmed attack path is not proven."),
+                        ("EXPLOITABILITY_NOT_PROVEN", "Exploitability is not proven."),
+                    )
+                ),
+                why_it_matters="A flaw in a container that the internet may reach would also give away its broad AWS access.",
+                next_step="Reduce the task role to what the containers need, then check which ports the service's security groups open.",
+            )
+        )
+    return tuple(candidates)
+
+
 CORRELATION_RULES = (
     CorrelationRule(
         pattern_id="LAMBDA-URL-BROAD-ROLE",
@@ -523,6 +614,13 @@ CORRELATION_RULES = (
         priority=LeadPriority.HIGH,
         requires_relationships=False,
         correlate=_pull_request_build_broad_role,
+    ),
+    CorrelationRule(
+        pattern_id="PUBLIC-ECS-SERVICE-BROAD-ROLE",
+        title="ECS service with public addresses runs with a broad role",
+        priority=LeadPriority.HIGH,
+        requires_relationships=True,
+        correlate=_public_ecs_service_broad_role,
     ),
 )
 validate_correlation_rules(CORRELATION_RULES)

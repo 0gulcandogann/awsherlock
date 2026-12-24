@@ -220,6 +220,58 @@ def _bucket_policy(finding: Finding) -> Fix:
     )
 
 
+def _tls_only(finding: Finding) -> Fix:
+    bucket = _plain(finding.resource_id)
+    return Fix(
+        careful="A new bucket policy replaces the old one, so keep the statements that are there. "
+        "Clients that still use http:// stop working.",
+        check=(Call("s3", "GetBucketPolicy", {"Bucket": bucket}, finding.region),),
+        steps=(
+            "Open the bucket policy: S3 console, Permissions, Bucket policy.",
+            "Add the statement below to those that are there, or use it alone if there is none.",
+        ),
+        terraform=f"""# Add your other statements to this policy.
+resource "aws_s3_bucket_policy" "{_label(bucket)}" {{
+  bucket = "{bucket}"
+  policy = jsonencode({{
+    Version = "2012-10-17"
+    Statement = [{{
+      Sid       = "OnlyWithTLS"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource = [
+        "{_plain(finding.resource_arn or "")}",
+        "{_plain(finding.resource_arn or "")}/*",
+      ]
+      Condition = {{ Bool = {{ "aws:SecureTransport" = "false" }} }}
+    }}]
+  }})
+}}""",
+    )
+
+
+def _analyzer(finding: Finding) -> Fix:
+    name = {"analyzerName": "external-access"}
+    return Fix(
+        careful="Only this type is free. Those for unused and internal access are not.",
+        check=(Call("accessanalyzer", "ListAnalyzers", {}, finding.region),),
+        change=(
+            Call("accessanalyzer", "CreateAnalyzer", {**name, "type": "ACCOUNT"}, finding.region),
+        ),
+        undo=(Call("accessanalyzer", "DeleteAnalyzer", name, finding.region),),
+        terraform="""resource "aws_accessanalyzer_analyzer" "external_access" {
+  analyzer_name = "external-access"
+  type          = "ACCOUNT"
+}""",
+    )
+
+
+def _user_policies(finding: Finding) -> tuple[Call, ...]:
+    user = {"UserName": _plain(finding.resource_id)}
+    return (Call("iam", "ListAttachedUserPolicies", user), Call("iam", "ListUserPolicies", user))
+
+
 def _open_ports(finding: Finding) -> Fix:
     group = _plain(finding.resource_id)
     permissions, allowed = [], []
@@ -593,6 +645,55 @@ def _flow_log(finding: Finding) -> Fix:
     )
 
 
+def _default_group(finding: Finding) -> Fix:
+    group, facts = _plain(finding.resource_id), finding.evidence["default_rules"]
+    vpc = _plain(facts["vpc"])
+    look = Call(
+        "ec2",
+        "DescribeNetworkInterfaces",
+        {"Filters": [{"Name": "group-id", "Values": [group]}]},
+        finding.region,
+    )
+    parts = {
+        "careful": "Whatever still uses this group loses its connections. Move it to a group of "
+        "its own first.",
+        "terraform": f"""# Without rules in it, Terraform removes all that are there.
+resource "aws_default_security_group" "{_label(vpc)}" {{
+  vpc_id = "{vpc}"
+}}""",
+    }
+    if not facts["untouched"]:
+        rules = {"Filters": [{"Name": "group-id", "Values": [group]}]}
+        return Fix(
+            check=(look, Call("ec2", "DescribeSecurityGroupRules", rules, finding.region)),
+            steps=(
+                "Somebody changed the rules of this group, so find out first who relies on them.",
+                "Move everything that uses it to a group of its own.",
+                "Then remove every inbound and outbound rule.",
+            ),
+            **parts,
+        )
+
+    def call(operation: str, peer: dict) -> Call:
+        params = {"GroupId": group, "IpPermissions": [{"IpProtocol": "-1", **peer}]}
+        return Call("ec2", operation, params, finding.region)
+
+    itself = {"UserIdGroupPairs": [{"GroupId": group}]}
+    anywhere = {"IpRanges": [{"CidrIp": "0.0.0.0/0"}]}
+    return Fix(
+        check=(look,),
+        change=(
+            call("RevokeSecurityGroupIngress", itself),
+            call("RevokeSecurityGroupEgress", anywhere),
+        ),
+        undo=(
+            call("AuthorizeSecurityGroupIngress", itself),
+            call("AuthorizeSecurityGroupEgress", anywhere),
+        ),
+        **parts,
+    )
+
+
 def _fixed_tags(finding: Finding) -> Fix:
     name = _plain(finding.resource_id)
 
@@ -755,6 +856,15 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-S3-003": _bucket_versioning,
     "AWSH-S3-004": _bucket_logging,
     "AWSH-S3-005": _bucket_policy,
+    "AWSH-S3-006": _tls_only,
+    "AWSH-AA-001": _analyzer,
+    "AWSH-IAM-017": _decide(
+        "Create a group for what this user does, or use one that exists.",
+        "Attach the same policies to the group and add the user to it.",
+        "Remove the policies from the user, and check that everything still works.",
+        look=_user_policies,
+        careful="Add the user to the group first. In between it would have no permissions.",
+    ),
     "AWSH-EC2-001": _open_ports,
     "AWSH-EC2-002": _open_ports,
     "AWSH-EC2-003": _open_ports,
@@ -796,6 +906,21 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     ),
     "AWSH-EC2-007": _encrypt_new_volumes,
     "AWSH-EC2-008": _flow_log,
+    "AWSH-EC2-009": _default_group,
+    "AWSH-EC2-010": _decide(
+        "Find out who connects to the ports named in the finding, and from where.",
+        "Allow the port from those networks, then refuse it from everywhere in a rule whose number "
+        "is lower than the one in the finding.",
+        "Session Manager needs no open port at all.",
+        look=_one("ec2", "DescribeNetworkAcls", "NetworkAclIds", many=True),
+        careful="Rules of a network ACL count for the whole subnet, and the lowest number wins.",
+    ),
+    "AWSH-EFS-001": _decide(
+        "Encryption cannot be turned on for a file system that exists.",
+        "Create an encrypted one, copy the files with AWS DataSync or restore a backup into it.",
+        "Mount the new file system, and delete the old one when nothing uses it any more.",
+        look=_one("efs", "DescribeFileSystems", "FileSystemId"),
+    ),
     "AWSH-CT-001": _decide(
         "Create one multi-region trail with log file validation and its own bucket.",
         look=lambda finding: (Call("cloudtrail", "DescribeTrails", {}, finding.region),),

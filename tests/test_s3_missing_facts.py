@@ -38,7 +38,7 @@ def test_denied_bucket_fact_names_check_and_safe_operation(s3_context, fact, ope
     )
     assert "private-marker" not in required[0]["message"]
     assert coverage["status"] == "PARTIAL"
-    assert coverage["evaluated"] == 4 and coverage["not_scanned"] == 1
+    assert coverage["evaluated"] == 5 and coverage["not_scanned"] == 1
     assert report.incomplete and not report.findings
 
 
@@ -69,7 +69,7 @@ def test_confirmed_absence_is_evaluated_not_a_missing_fact(s3_context, fact, _, 
     snapshot.services["s3"].resources[0].data[fact] = None if fact != "policy_public" else False
     report = evaluate_snapshot(snapshot)
     assert report.coverage[0]["status"] == "COMPLETE"
-    assert report.coverage[0]["evaluated"] == 5
+    assert report.coverage[0]["evaluated"] == 6
     assert not any(issue["operation"] == "RequiredFact" for issue in report.coverage[0]["issues"])
     assert any(finding.id == check_id for finding in report.findings) == (fact != "policy_public")
 
@@ -94,7 +94,7 @@ def test_selected_check_and_resource_exclusions_suppress_required_fact(s3_contex
     assert not any(issue["operation"] == "RequiredFact" for issue in selected.coverage[0]["issues"])
     excluded = evaluate_snapshot(snapshot, selected_resources=["other-bucket"])
     assert not any(issue["operation"] == "RequiredFact" for issue in excluded.coverage[0]["issues"])
-    assert excluded.coverage[0]["not_scanned"] == 5
+    assert excluded.coverage[0]["not_scanned"] == 6
 
 
 def test_offline_json_console_and_html_show_safe_explanation(s3_context, monkeypatch, tmp_path):

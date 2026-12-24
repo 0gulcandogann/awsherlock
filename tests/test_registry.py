@@ -38,12 +38,14 @@ EXPECTED_SERVICES = (
     "sqs",
     "sns",
     "apigateway",
+    "efs",
+    "accessanalyzer",
 )
-EXPECTED_COUNTS = (16, 5, 8, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2)
+EXPECTED_COUNTS = (17, 6, 10, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2, 1, 1)
 EXPECTED_IDS = (
-    *(f"AWSH-IAM-{number:03}" for number in range(1, 17)),
-    *(f"AWSH-S3-{number:03}" for number in range(1, 6)),
-    *(f"AWSH-EC2-{number:03}" for number in range(1, 9)),
+    *(f"AWSH-IAM-{number:03}" for number in range(1, 18)),
+    *(f"AWSH-S3-{number:03}" for number in range(1, 7)),
+    *(f"AWSH-EC2-{number:03}" for number in range(1, 11)),
     *(f"AWSH-LAMBDA-{number:03}" for number in range(1, 4)),
     *(f"AWSH-SECRET-{number:03}" for number in range(1, 4)),
     *(f"AWSH-CT-{number:03}" for number in range(1, 5)),
@@ -66,6 +68,8 @@ EXPECTED_IDS = (
     "AWSH-SNS-001",
     "AWSH-APIGW-001",
     "AWSH-APIGW-002",
+    "AWSH-EFS-001",
+    "AWSH-AA-001",
 )
 
 
@@ -102,7 +106,7 @@ def test_every_registered_evaluator_is_immutable() -> None:
 
 def test_s3_evaluators_are_immutable() -> None:
     for check in service_spec("s3").checks:
-        assert {field.name for field in fields(check.evaluator)} == {"required_fact"}
+        assert "required_fact" in {field.name for field in fields(check.evaluator)}
         with pytest.raises(FrozenInstanceError):
             check.evaluator.required_fact = "MUTATED"
 
@@ -402,6 +406,28 @@ def _runtime_parity_resources() -> dict[str, Resource]:
             (1, 2),
             {"open_routes": ["GET /"], "unlogged_stages": ["prod"]},
         ),
+        (
+            "EC2",
+            "ec2",
+            "default-security-group",
+            (9,),
+            {"default_rules": {"vpc": "vpc-1", "inbound": 1, "outbound": 1, "untouched": True}},
+        ),
+        (
+            "EC2",
+            "ec2",
+            "network-acl",
+            (10,),
+            {
+                "remote_admin": {
+                    "default": False,
+                    "open": [{"port": 22, "cidr": "::/0", "rule": 100}],
+                }
+            },
+        ),
+        ("EFS", "efs", "file-system", (1,), {"encrypted": False}),
+        ("AA", "accessanalyzer", "regional-summary", (1,), {"external_analyzer": False}),
+        ("IAM", "iam", "user", (17,), {"attached": broad, "statements": []}),
     ):
         found = _resource(kind, data, service=service)
         cases.update({f"AWSH-{prefix}-{number:03}": found for number in numbers})
@@ -413,10 +439,11 @@ def _runtime_parity_resources() -> dict[str, Resource]:
             "versioning": None,
             "logging": None,
             "policy_public": True,
+            "tls_only": {"policy": False, "enforced": False},
         },
         service="s3",
     )
-    cases.update({f"AWSH-S3-{number:03}": s3 for number in range(1, 6)})
+    cases.update({f"AWSH-S3-{number:03}": s3 for number in range(1, 7)})
     group = _resource(
         "security-group",
         {

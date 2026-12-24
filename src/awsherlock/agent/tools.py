@@ -71,7 +71,8 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         Args:
             services: Any of iam, s3, ec2, lambda, secretsmanager, cloudtrail, kms, rds,
                 guardduty, dynamodb, bedrock, codebuild, codepipeline, config, ecr, ecs,
-                eks, sqs, sns, apigateway.
+                eks, sqs, sns, apigateway, efs,
+                accessanalyzer.
             regions: Allowed regions to scan. Omit to scan every allowed region.
             refresh: Scan again even if this scope was scanned before. Use it when the
                 configuration may have changed, for example after a fix.

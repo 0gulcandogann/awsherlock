@@ -34,7 +34,7 @@ def status(number, *reports):
 
 
 def test_requirements_use_real_checks_of_their_service():
-    assert len({item.number for item in REQUIREMENTS}) == len(REQUIREMENTS) == 19
+    assert len({item.number for item in REQUIREMENTS}) == len(REQUIREMENTS) == 25
     for item in REQUIREMENTS:
         assert {CHECKS[check] for check in item.checks} == {item.service}
     assert {item.service for item in REQUIREMENTS} == set(SERVICES)
@@ -45,6 +45,7 @@ def test_complete_and_clean_passes_except_where_our_check_is_narrower():
     assert {number for number, state in states.items() if state is Status.UNKNOWN} == {
         "1.11",
         "3.3",
+        "5.2",
     }
     assert Status.FAIL not in states.values()
 
@@ -86,7 +87,7 @@ def test_command():
     data = json.loads(CliRunner().invoke(app, ["cis", str(DEMO), "--output", "json"]).output)
     imds = next(row for row in data["requirements"] if row["number"] == "5.7")
     assert imds["status"] == "FAIL" and imds["resources"] == ["i-00000000000000001"]
-    assert sum(data["summary"].values()) == 19 and data == json.loads(json.dumps(data))
+    assert sum(data["summary"].values()) == 25 and data == json.loads(json.dumps(data))
     assert to_dict([])["requirements"] == []
     assert CliRunner().invoke(app, ["cis", "missing.json"]).exit_code == 1
 

@@ -10,7 +10,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 from awsherlock.aws.context import ScanContext
 from awsherlock.models import JSONValue, Resource
 from awsherlock.s3_facts import PUBLIC_ACCESS_FLAGS, validate_fact
-from awsherlock.collectors.common import error_message
+from awsherlock.collectors.common import InvalidResponse, error_message
+from awsherlock.resource_policy import requires_tls
 
 _WORKERS = 8  # Below the ten connections a client keeps open.
 
@@ -26,10 +27,6 @@ class CollectionIssue:
 class S3Collection:
     resources: list[Resource] = field(default_factory=list)
     issues: list[CollectionIssue] = field(default_factory=list)
-
-
-class InvalidResponse(ValueError):
-    """An AWS response cannot be safely normalized."""
 
 
 def _message(error: Exception) -> str:
@@ -85,8 +82,21 @@ def _normalize(name: str, response: object) -> JSONValue:
     return value
 
 
+def _tls_fact(client: Any, name: str, arn: str, account_id: str) -> dict[str, JSONValue]:
+    """Two answers about the bucket policy. Nothing else of it leaves this function."""
+    try:
+        response = client.get_bucket_policy(Bucket=name, ExpectedBucketOwner=account_id)
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") != "NoSuchBucketPolicy":
+            raise
+        return {"policy": False, "enforced": False}
+    if not isinstance(response, dict):
+        raise InvalidResponse()
+    return {"policy": True, "enforced": requires_tls(response.get("Policy"), arn)}
+
+
 def _bucket_facts(
-    client: Any, name: str, account_id: str, result: S3Collection
+    client: Any, name: str, arn: str, account_id: str, result: S3Collection
 ) -> dict[str, JSONValue]:
     # Missing facts are omitted; confirmed absence is None. Each API is read once.
     requests = (
@@ -124,6 +134,13 @@ def _bucket_facts(
                 result.issues.append(CollectionIssue(name, operation, _message(error)))
         except (BotoCoreError, InvalidResponse) as error:
             result.issues.append(CollectionIssue(name, operation, _message(error)))
+    if facts.get("policy_public", True) is None:  # There is no policy, so there is no request.
+        facts["tls_only"] = {"policy": False, "enforced": False}
+        return facts
+    try:
+        facts["tls_only"] = _tls_fact(client, name, arn, account_id)
+    except (ClientError, BotoCoreError, InvalidResponse) as error:
+        result.issues.append(CollectionIssue(name, "GetBucketPolicy", _message(error)))
     return facts
 
 
@@ -157,6 +174,7 @@ def _collect_bucket(
             raise InvalidResponse()
         operation = "CreateRegionalClient"
         regional = context.client("s3", region_name=region)  # One per region; the context keeps it.
+        arn = f"arn:{context.partition}:s3:::{name}"
         result.resources.append(
             Resource(
                 service="s3",
@@ -164,8 +182,11 @@ def _collect_bucket(
                 account_id=context.account_id,
                 region=region,
                 resource_id=name,
-                resource_arn=f"arn:{context.partition}:s3:::{name}",
-                data={**_bucket_facts(regional, name, context.account_id, result), **account_facts},
+                resource_arn=arn,
+                data={
+                    **_bucket_facts(regional, name, arn, context.account_id, result),
+                    **account_facts,
+                },
             )
         )
     except (ClientError, BotoCoreError, InvalidResponse) as error:
@@ -195,7 +216,7 @@ def collect_s3(context: ScanContext) -> S3Collection:
     if not names:
         return result
     account_facts = _account_facts(context, result)
-    # Each bucket needs seven requests, so one after another takes minutes in a large account.
+    # Each bucket needs up to eight requests, so one after another takes minutes in a large account.
     with ThreadPoolExecutor(min(_WORKERS, len(names)), "awsherlock-s3") as pool:
         for found in pool.map(
             lambda name: _collect_bucket(context, client, name, account_facts), names
