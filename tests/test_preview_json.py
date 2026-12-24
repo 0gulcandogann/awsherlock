@@ -100,7 +100,7 @@ def test_live_json_preview_is_local_and_has_separate_report_destination(monkeypa
     assert plan["options"] == {
         "external_id_supplied": True,
         "identity_governance_requested": True,
-        "max_workers": 1,
+        "max_workers": 4,
         "request_timeouts_configured": True,
     }
     assert "private-external" not in result.output and "secret-marker" not in result.output
