@@ -256,7 +256,7 @@ def test_anthropic_api_answers_with_the_same_tools(make_anthropic):
     assert loop.ask("Leads?").text == "Done."
     assert server.urls[0].startswith("https://api.anthropic.com/v1/messages")
     assert server.requests[0]["model"] == "claude-opus-5-6"
-    assert len(server.requests[0]["tools"]) == 7
+    assert len(server.requests[0]["tools"]) == 8
 
 
 def test_anthropic_refusal_falls_back(make_anthropic):

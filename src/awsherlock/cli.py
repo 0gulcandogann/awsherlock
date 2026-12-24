@@ -200,6 +200,38 @@ def diff_command(
             raise typer.Exit(code=3)
 
 
+@app.command("paths")
+def paths_command(
+    snapshot: Annotated[Path, typer.Argument(help="Saved snapshot JSON with iam.")],
+    output: Annotated[str, typer.Option("--output", help="Format: console or json.")] = "console",
+) -> None:
+    """Show how an IAM identity could make itself an administrator, without AWS calls."""
+    from awsherlock.escalation import LIMITS, escalation_paths, sentence, to_dict
+
+    if output not in {"console", "json"}:
+        raise typer.BadParameter("Use console or json.", param_hint="--output")
+    try:
+        paths = escalation_paths(read_snapshot(snapshot))
+    except SnapshotError as error:
+        message(f"Error: {error}", style=RED, err=True)
+        raise typer.Exit(code=1) from None
+    except OSError:
+        message("Error: Could not read the snapshot file. Check the path.", style=RED, err=True)
+        raise typer.Exit(code=1) from None
+    if output == "json":
+        typer.echo(json.dumps(to_dict(paths), indent=2, sort_keys=True))
+        return
+    for path in paths.found:
+        message(terminal_text(sentence(path)), style=RED)
+        message(f"  Allowed: {', '.join(path.method.actions)}")
+        message(f"  {path.method.how}")
+        message(f"  Correct: {path.method.instead}")
+    message(f"{len(paths.found)} paths. {len(paths.administrators)} identities are administrators.")
+    if paths.unread:
+        message(f"{len(paths.unread)} attached policies are not in this scan.", style=YELLOW)
+    message(LIMITS, style=YELLOW)
+
+
 @app.command("fix")
 def fix_command(
     snapshot: Annotated[Path, typer.Argument(help="Saved snapshot JSON.")],

@@ -470,6 +470,23 @@ supporting finding, relationship or coverage evidence is `UNKNOWN`, not a new
 attack path or confirmed remediation. This option does not change the five Lead
 rules or add a Lead-based exit threshold.
 
+### Find ways to become administrator
+
+`awsherlock paths facts.json` reads the IAM policies of a saved scan and names every user, role and group
+that could make itself an administrator, with the actions that allow it and how to close the way:
+
+- attaching or writing a policy for itself, or rewriting a policy that is attached to it
+- a new key, password or group membership of an administrator, or the trust policy of an
+  administrator role
+- starting a function, instance, container, stack, build or Glue job with an administrator role
+- replacing the code of a function, or running commands on an instance, that has such a role
+
+Scan `iam`, `lambda` and `ec2` for all of them. `--output json` gives a `paths` list.
+
+**It reads, it does not try.** Allows with a condition do not count, and any matching deny closes a way.
+Permission boundaries, organization policies and trust policies are not read, so a way can still be
+closed. Members of a group and ways over several identities are not followed.
+
 ### Correct findings
 
 `awsherlock fix facts.json` writes, for every finding, what to check first, the AWS CLI commands, a way
@@ -813,6 +830,7 @@ it shows the account, the model and what is known so far.
 | `/scan`, or `/scan iam,lambda` | Scan now, read-only |
 | `/findings`, `/findings high`, `/findings s3` | List findings, most severe first |
 | `/leads` | List related findings worth reviewing together |
+| `/paths` | How an IAM identity could make itself an administrator |
 | `/fix 3`, or `/fix` for the open finding | Commands and Terraform that correct it. AWSherlock runs none of them |
 | `/copy` | Put the commands of the open fix on the clipboard, each on one line |
 | `/fix all` | Save the fixes for every finding as Markdown |

@@ -5,6 +5,9 @@
 - `/fix 3` shows how to correct a finding: what to check first, AWS CLI commands, a way back and
   Terraform, with the names of your account. `/fix all` and `awsherlock fix` write all of them as
   Markdown. AWSherlock runs none of them. The agent uses the same commands instead of writing its own.
+- `/paths` and `awsherlock paths` find users, roles and groups that could make themselves an
+  administrator, for example by attaching a policy or by starting a function with an administrator
+  role. They work with saved scans too. The agent can use them.
 - `/diff` shows what is new and what is gone since the scan before, or since a file from `/save`.
 - The prompt, the command menu and the cards beside a conversation have a look of their own: boxes
   drawn from the same dots as the particles, orange on the left and purple on the right.
