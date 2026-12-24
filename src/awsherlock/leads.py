@@ -531,7 +531,7 @@ validate_correlation_rules(CORRELATION_RULES)
 def investigation_leads(snapshot: Snapshot, *, report: Report | None = None) -> dict:
     """Correlate one snapshot using its exact, optionally pre-evaluated report."""
     report = evaluate_snapshot(snapshot) if report is None else report
-    context = build_correlation_context(snapshot, report.findings, report.coverage)
+    context = build_correlation_context(snapshot, report.findings)
     candidates = []
     for rule in CORRELATION_RULES:
         if rule.requires_relationships and not snapshot.supports_relationships:

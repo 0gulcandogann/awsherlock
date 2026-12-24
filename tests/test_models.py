@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from awsherlock.models import CoverageStatus, Finding, Resource, ScanMetadata, Severity
+from awsherlock.models import Finding, Resource, ScanMetadata, Severity
 
 
 @pytest.fixture
@@ -111,19 +111,6 @@ def test_severity_values(finding: Finding) -> None:
         assert replace(finding, severity=severity).to_dict()["severity"] == severity.value
     with pytest.raises(ValueError):
         Severity("unknown")
-
-
-def test_coverage_values() -> None:
-    assert {value.value for value in CoverageStatus} == {
-        "PASS",
-        "FAIL",
-        "ERROR",
-        "NOT_SCANNED",
-        "PARTIAL",
-    }
-    assert CoverageStatus.ERROR != CoverageStatus.PASS
-    with pytest.raises(ValueError):
-        CoverageStatus("unknown")
 
 
 def test_metadata() -> None:

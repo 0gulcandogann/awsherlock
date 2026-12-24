@@ -31,17 +31,6 @@ browser discovery selects the wrong installation. Set
 Scanner CI sets this for its Chrome job. Launch failures include the exit code
 and a bounded stderr excerpt; startup errors and timeouts fail explicitly.
 
-The local release environment has `Seccomp: 2` / `NoNewPrivs: 1`. Direct Python
-probes allow AF_UNIX socket pairs, including SOCK_SEQPACKET, but reject
-`setsockopt(SOL_SOCKET, SO_PASSCRED, 1)` with EPERM. AF_INET socket creation is
-separately denied. Chromium's version command succeeds, but headless startup
-fails on crashpad socket configuration. See the precise probes and normal-terminal
-commands in the [final readiness report](releases/v0.5.1-readiness.md).
-This is an external IPC permission blocker, not a report rendering result.
-It cannot be fixed here without unavailable execution permissions. Do not
-disable or bypass the host security policy; rerun the browser suite in the
-existing permitted CI/browser environment. No browser success is claimed.
-
 Synthetic scenarios reuse all five Lead fixtures and include EC2/IMDS/public IP,
 Lambda URL/role, governance/stale roles, Bedrock DRAFT and exact AgentCore runtime
 versions. Additional tests cover denied/partial reads, policy restrictions,

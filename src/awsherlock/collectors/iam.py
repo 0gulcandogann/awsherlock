@@ -1,5 +1,6 @@
 """Collect IAM policy and credential metadata; never export access key IDs."""
 
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from typing import Any
 
@@ -171,45 +172,52 @@ def _read_root(context: ScanContext, client: Any) -> CollectionResult:
     return result
 
 
+_LISTS = (
+    ("user", "UserDetailList", "UserName", "UserPolicyList"),
+    ("group", "GroupDetailList", "GroupName", "GroupPolicyList"),
+    ("role", "RoleDetailList", "RoleName", "RolePolicyList"),
+    ("policy", "Policies", "PolicyName", "PolicyVersionList"),
+)
+
+
 def collect_iam(context: ScanContext, *, now: datetime | None = None) -> CollectionResult:
     now = now or datetime.now(timezone.utc)
-    failed, entries = [], []
+    failed, root, raw_entries = [], CollectionResult(), {}
     client = None
-    try:
-        client = context.client("iam")
-        pages = client.get_paginator("get_account_authorization_details").paginate()
-        for page in pages:
-            if not isinstance(page, dict):
-                raise InvalidResponse()
-            for kind, key, name_key, inline_key in (
-                ("user", "UserDetailList", "UserName", "UserPolicyList"),
-                ("group", "GroupDetailList", "GroupName", "GroupPolicyList"),
-                ("role", "RoleDetailList", "RoleName", "RolePolicyList"),
-                ("policy", "Policies", "PolicyName", "PolicyVersionList"),
-            ):
-                # AWS can omit empty lists; at least one recognized list must be present.
-                if not any(
-                    key in page
-                    for key in ("UserDetailList", "GroupDetailList", "RoleDetailList", "Policies")
-                ):
-                    raise InvalidResponse()
-                for entry in items({key: page.get(key, [])}, key):
-                    entries.append((kind, name_key, inline_key, entry))
-    except AWS_ERRORS as error:
-        failed.append(CollectionIssue(None, "GetAccountAuthorizationDetails", error_message(error)))
-    raw_entries = {}
 
-    def read(listed: tuple) -> CollectionResult:
-        kind, *_, entry = listed
-        part = _read_entry(context, client, now, *listed)
+    def listed() -> Iterator[tuple]:
+        """The root user first, then every entry as soon as its page is there."""
+        nonlocal client
+        try:
+            client = context.client("iam")
+            yield ("root",)
+            pages = client.get_paginator("get_account_authorization_details").paginate()
+            for page in pages:
+                # AWS can omit empty lists; at least one recognized list must be present.
+                if not isinstance(page, dict) or not any(key in page for _, key, *_ in _LISTS):
+                    raise InvalidResponse()
+                for kind, key, name_key, inline_key in _LISTS:
+                    for entry in items({key: page.get(key, [])}, key):
+                        yield kind, name_key, inline_key, entry
+        except AWS_ERRORS as error:
+            failed.append(
+                CollectionIssue(None, "GetAccountAuthorizationDetails", error_message(error))
+            )
+
+    def read(thing: tuple) -> CollectionResult:
+        if thing == ("root",):
+            root.add(_read_root(context, client))
+            return CollectionResult()  # It goes to the end of the result.
+        kind, *_, entry = thing
+        part = _read_entry(context, client, now, *thing)
         if part.resources and kind in {"role", "user"}:
             raw_entries[(kind, part.resources[0].resource_id)] = entry
         return part
 
     # IAM allows fewer requests a second than other services, and every user needs several.
-    result = side_by_side(read, entries, at_once=4)
-    if client is not None:
-        result.add(_read_root(context, client))
+    # With the list itself these are four at once.
+    result = side_by_side(read, listed(), at_once=3)
+    result.add(root)
     result.issues += failed
     if context.identity_options is not None:
         from awsherlock.collectors.identity import enrich_identities

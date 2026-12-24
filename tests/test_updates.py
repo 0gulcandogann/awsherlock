@@ -250,3 +250,42 @@ def test_leaving_the_screen_to_update_runs_the_update(monkeypatch):
         monkeypatch.setattr("awsherlock.screen.app.run_screen", lambda value=value: value)
         assert CliRunner().invoke(app, []).exit_code == 0
         assert done == expected
+
+
+def remember(version, seconds_ago=0):
+    updates.STATE.parent.mkdir(exist_ok=True)
+    text = json.dumps({"checked": updates.time() - seconds_ago, "latest": version})
+    updates.STATE.write_text(text, encoding="utf-8")
+
+
+def test_update_never_knows_less_than_the_notice(monkeypatch):
+    """After a release some servers of PyPI still answer with the version before."""
+    remember("99.0.0")
+    assert updates.available() == "99.0.0"
+    answer(monkeypatch, release(__version__))
+    assert updates.newest() == "99.0.0"
+    answer(monkeypatch, release("99.1.0"))
+    assert updates.newest() == "99.1.0"
+    monkeypatch.setattr(updates, "fetch_latest", lambda: None)  # No connection now.
+    assert updates.newest() == "99.1.0"
+
+
+def test_a_release_that_was_taken_back_is_forgotten(monkeypatch):
+    remember("99.0.0", seconds_ago=2 * 3600)
+    answer(monkeypatch, release(__version__))
+    assert updates.newest() == __version__
+    assert updates.available() is None  # The notice is gone too.
+
+
+def test_a_release_that_is_still_on_its_way_is_no_failure(monkeypatch):
+    monkeypatch.setattr(updates, "update_commands", lambda main: [["installer"]])
+    monkeypatch.setattr(updates, "_check_launcher", lambda main: None)
+    monkeypatch.setattr(updates.subprocess, "run", lambda command, **options: None)
+    monkeypatch.setattr(updates, "installed_version", lambda: __version__)
+    remember("99.0.0")
+    answer(monkeypatch, release(__version__))
+    with pytest.raises(updates.NotThereYet, match="PyPI is still handing out 99.0.0"):
+        updates.update()
+    result = CliRunner().invoke(app, ["--update"])
+    assert result.exit_code == 1
+    assert "failed" not in result.output.lower() and "few minutes" in result.output

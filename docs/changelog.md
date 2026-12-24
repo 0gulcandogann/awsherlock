@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `/update` no longer contradicts the notice about a new version. In the first minutes after a release
+  some servers of PyPI do not know it yet; AWSherlock now says so instead of "is the newest version" or
+  "Update failed".
+- Users and the root user are read while AWS still sends the IAM list, not after it.
+- Code, pictures and release records of v0.5.1 that nothing used any more are gone.
+
+## v0.16.0 — 2026-12-24
+
 - The root user is checked: access keys (`AWSH-IAM-013`) and a missing second factor (`AWSH-IAM-014`),
   both critical, also as requirements 1.3 and 1.4 in `/cis`. This needs one more read permission,
   `iam:GetAccountSummary`, which `SecurityAudit` includes.
@@ -252,21 +260,16 @@ Snapshot v1/v2, Lead Delta, Evidence Packs, existing scan JSON, CLI thresholds
 and v0.5.0 workflows remain compatible. Tests, read-only validation infrastructure,
 release checks and documentation are expanded. Browser execution remains subject
 to local IPC permissions; live AWS results are not claimed. See
-[release notes](releases/v0.5.1.md) and the
-[validation record](releases/v0.5.1-validation.md).
+[release notes](releases/v0.5.1.md).
 
 Final readiness work adds optional pinned Ruff/Black development tools and
-shared configuration without changing runtime dependencies. The exact
-`SO_PASSCRED` browser startup denial and normal-terminal follow-up commands are
-recorded in the [readiness report](releases/v0.5.1-readiness.md). All Ruff findings
+shared configuration without changing runtime dependencies. All Ruff findings
 are resolved and Black formatting passes across 162 Python files. Shared pytest
 fixture registration preserves the same providers and scopes for all 1773 tests.
 After access was enabled, an independent full suite passed **1779 tests**,
 including eight Chrome browser cases. Visual review found and fixed standalone
 graph-control overflow; 375px/1440px regressions cover long investigation titles.
-Strict Twine verification passed. The
-[final publication gate](releases/v0.5.1-final-release-gate.md) records the local
-checks, clean-commit publishing process and historical candidate provenance.
+Strict Twine verification passed.
 
 ## v0.5.0
 

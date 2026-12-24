@@ -1,0 +1,27 @@
+# Try a change on a real account
+
+An [emulator](emulator.md) answers most requests, but a real account answers differently: it leaves
+out empty fields, has roles that were deleted long ago and policies with thousands of actions. Try
+changes that read AWS on both.
+
+AWSherlock only reads. `scripts/read_only.py` makes sure of it from outside, even with credentials
+that may do anything: a request that is not a reading one is stopped before it leaves your computer.
+So are the requests that read the inside of a secret or of an object.
+
+```bash
+python scripts/read_only.py requests.log scan --profile YOUR-PROFILE --output json --save-snapshot live.json
+python scripts/read_only.py requests.log load --profile YOUR-PROFILE
+```
+
+Without further arguments it opens nothing; give it the same arguments as `awsherlock`. The log has
+one line for each request with service, operation, region and result, and nothing about the account.
+`NotReading` in it means that a request was stopped, which is a mistake in AWSherlock. Roles are not
+assumed either, so `--role` and organization scans do not work with it.
+
+- Use an identity that can only read, with `SecurityAudit` and `CloudWatchReadOnlyAccess`.
+- Compare what matters with the AWS CLI, for example `aws iam get-account-summary`.
+- Most reading requests are free. `/load` uses `GetMetricStatistics`, which is free up to a monthly
+  number of requests.
+- Do not run commands from `/fix` in an account you need.
+- The snapshot has account IDs, ARNs and resource names. Keep it out of the repository and out of
+  issues, and delete it afterwards.

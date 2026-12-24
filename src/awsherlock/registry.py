@@ -65,7 +65,6 @@ class ServiceSpec:
     """One supported service, its normalized facts and ordered checks."""
 
     identifier: str
-    check_prefix: str
     scope: str
     default_enabled: bool
     collector: Collector
@@ -350,7 +349,6 @@ _CODEPIPELINE_CHECKS = _pipeline_checks(CODEPIPELINE_RULES)
 SERVICE_SPECS = (
     ServiceSpec(
         identifier="iam",
-        check_prefix="IAM",
         scope=_SCOPES["iam"],
         default_enabled=True,
         collector=collect_iam,
@@ -370,7 +368,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="s3",
-        check_prefix="S3",
         scope=_SCOPES["s3"],
         default_enabled=True,
         collector=collect_s3,
@@ -391,7 +388,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="ec2",
-        check_prefix="EC2",
         scope=_SCOPES["ec2"],
         default_enabled=True,
         collector=collect_ec2,
@@ -407,7 +403,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="lambda",
-        check_prefix="LAMBDA",
         scope=_SCOPES["lambda"],
         default_enabled=True,
         collector=collect_lambda,
@@ -417,7 +412,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="secretsmanager",
-        check_prefix="SECRET",
         scope=_SCOPES["secretsmanager"],
         default_enabled=True,
         collector=collect_secrets,
@@ -427,7 +421,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="cloudtrail",
-        check_prefix="CT",
         scope=_SCOPES["cloudtrail"],
         default_enabled=True,
         collector=collect_cloudtrail,
@@ -448,7 +441,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="kms",
-        check_prefix="KMS",
         scope=_SCOPES["kms"],
         default_enabled=True,
         collector=collect_kms,
@@ -458,7 +450,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="rds",
-        check_prefix="RDS",
         scope=_SCOPES["rds"],
         default_enabled=False,
         collector=collect_rds,
@@ -475,7 +466,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="guardduty",
-        check_prefix="GD",
         scope=_SCOPES["guardduty"],
         default_enabled=False,
         collector=collect_guardduty,
@@ -485,7 +475,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="dynamodb",
-        check_prefix="DDB",
         scope=_SCOPES["dynamodb"],
         default_enabled=False,
         collector=collect_dynamodb,
@@ -495,7 +484,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="bedrock",
-        check_prefix="BEDROCK",
         scope=_SCOPES["bedrock"],
         default_enabled=False,
         collector=collect_bedrock,
@@ -516,7 +504,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="codebuild",
-        check_prefix="CB",
         scope=_SCOPES["codebuild"],
         default_enabled=False,
         collector=collect_codebuild,
@@ -536,7 +523,6 @@ SERVICE_SPECS = (
     ),
     ServiceSpec(
         identifier="codepipeline",
-        check_prefix="CP",
         scope=_SCOPES["codepipeline"],
         default_enabled=False,
         collector=collect_codepipeline,
