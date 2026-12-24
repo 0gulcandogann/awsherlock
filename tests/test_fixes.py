@@ -37,6 +37,11 @@ SPECIAL = {  # Check: (resource ID, ARN, evidence) where the ordinary ones do no
     "AWSH-EC2-002": ("sg-0a1b", None, {"ingress": [{**SSH, "from": 3389, "to": 3389}]}),
     "AWSH-EC2-003": ("sg-0a1b", None, {"ingress": [{**SSH, "protocol": "-1"}]}),
     "AWSH-EC2-004": ("i-0a1b", None, {}),
+    "AWSH-EC2-009": (
+        "sg-0a1b",
+        None,
+        {"default_rules": {"vpc": "vpc-0a1b", "inbound": 1, "outbound": 1, "untouched": True}},
+    ),
     "AWSH-LAMBDA-001": ("hook", FUNCTION, {"urls": [{"arn": FUNCTION, "auth": "NONE"}]}),
     "AWSH-RDS-001": ("db-cluster-snapshot:shop-1", None, {}),
     "AWSH-RDS-002": ("db-instance:shop", None, {}),

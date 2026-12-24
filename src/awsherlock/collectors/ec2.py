@@ -1,5 +1,6 @@
 """Regional EC2 inventory normalized without user data or instance secrets."""
 
+from dataclasses import replace
 from ipaddress import ip_address, ip_network
 from typing import Any
 
@@ -89,6 +90,71 @@ def volume_facts(entry: dict) -> dict:
     return {"encrypted": entry["Encrypted"]}
 
 
+_PEERS = ("UserIdGroupPairs", "IpRanges", "Ipv6Ranges", "PrefixListIds")
+
+
+def _all_traffic_with(rules: list, kind: str, key: str, value: Any) -> bool:
+    """Whether there is one single rule, about all traffic, with this one peer."""
+    if len(rules) != 1 or not isinstance(rules[0], dict) or rules[0].get("IpProtocol") != "-1":
+        return False
+    peers = [(name, peer) for name in _PEERS for peer in rules[0].get(name) or []]
+    return len(peers) == 1 and peers[0][0] == kind and peers[0][1].get(key) == value
+
+
+def default_group_fact(entry: dict) -> dict:
+    """What the default security group of a VPC still allows."""
+    inbound, outbound = items(entry, "IpPermissions"), items(entry, "IpPermissionsEgress")
+    return {
+        "vpc": text_field(entry.get("VpcId")),
+        "inbound": len(inbound),
+        "outbound": len(outbound),
+        # As AWS creates it: its members reach each other, and they may connect to everything.
+        "untouched": _all_traffic_with(inbound, "UserIdGroupPairs", "GroupId", entry.get("GroupId"))
+        and _all_traffic_with(outbound, "IpRanges", "CidrIp", "0.0.0.0/0"),
+    }
+
+
+_ANYBODY = ("0.0.0.0/0", "::/0")
+_REMOTE_ADMIN = (22, 3389)
+
+
+def remote_admin_fact(entry: dict) -> dict:
+    """Where a network ACL lets everybody reach SSH or RDP. The lowest rule that fits decides."""
+    if type(entry.get("IsDefault")) is not bool:
+        raise InvalidResponse()
+    rules = []
+    for rule in items(entry, "Entries"):
+        if not isinstance(rule, dict) or type(rule.get("Egress")) is not bool:
+            raise InvalidResponse()
+        if rule["Egress"]:
+            continue
+        number, action = rule.get("RuleNumber"), rule.get("RuleAction")
+        protocol, first, last = text_field(rule.get("Protocol")), 0, 65535
+        if type(number) is not int or action not in {"allow", "deny"}:
+            raise InvalidResponse()
+        if protocol == "6":
+            ports = rule.get("PortRange")
+            first, last = (ports.get("From"), ports.get("To")) if ports else (None, None)
+            if type(first) is not int or type(last) is not int:
+                raise InvalidResponse()
+        elif protocol != "-1":
+            continue  # SSH and RDP are about TCP here.
+        cidr = rule.get("CidrBlock") or rule.get("Ipv6CidrBlock")
+        if cidr in _ANYBODY:
+            rules.append((number, action, cidr, first, last))
+    found = []
+    for port in _REMOTE_ADMIN:
+        for network in _ANYBODY:
+            fitting = [
+                (number, action)
+                for number, action, cidr, first, last in rules
+                if cidr == network and first <= port <= last
+            ]
+            if fitting and min(fitting)[1] == "allow":
+                found.append({"port": port, "cidr": network, "rule": min(fitting)[0]})
+    return {"default": entry["IsDefault"], "open": found}
+
+
 def _covered_vpcs(client: Any) -> set[str]:
     """VPCs with an active flow log of their own."""
     return {
@@ -140,6 +206,22 @@ def _read_settings(context: ScanContext, client: Any) -> CollectionResult:
                 )
     except AWS_ERRORS as error:
         result.issues.append(CollectionIssue(None, "describe_vpcs", error_message(error)))
+    try:
+        for page in client.get_paginator("describe_network_acls").paginate():
+            for entry in items(page, "NetworkAcls"):
+                name = text_field(entry.get("NetworkAclId") if isinstance(entry, dict) else None)
+                place = f"arn:{context.partition}:ec2:{context.region}:{context.account_id}"
+                acl = resource("network-acl", name, f"{place}:network-acl/{name}")
+                result.resources.append(acl)
+                collect_fact(
+                    result,
+                    acl,
+                    "remote_admin",
+                    "describe_network_acls",
+                    lambda: remote_admin_fact(entry),
+                )
+    except AWS_ERRORS as error:
+        result.issues.append(CollectionIssue(None, "describe_network_acls", error_message(error)))
     return result
 
 
@@ -224,6 +306,19 @@ def collect_ec2(context: ScanContext) -> CollectionResult:
                             fact = "ingress" if kind == "security-group" else "encrypted"
                             collect_fact(
                                 result, resource, fact, method, lambda: normalize(entry)[fact]
+                            )
+                        if kind == "security-group" and entry.get("GroupName") == "default":
+                            # Of its own kind, so that scans from before stay complete.
+                            default = replace(
+                                resource, resource_type="default-security-group", data={}
+                            )
+                            result.resources.append(default)
+                            collect_fact(
+                                result,
+                                default,
+                                "default_rules",
+                                method,
+                                lambda: default_group_fact(entry),
                             )
                     except AWS_ERRORS as error:
                         result.issues.append(

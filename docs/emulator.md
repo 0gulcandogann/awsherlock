@@ -30,6 +30,8 @@ refuses an endpoint that is not on your computer. Then try `/scan`, `/leads` and
 - `report-role` reads one bucket and must have no finding.
 - Containers, queues, topics and APIs come once as they should be and once not. `team/app`, `orders`,
   `alerts` and `GET /mine` must have no finding.
+- One of two EFS file systems is not encrypted. Of two network ACLs, only the one that allows SSH before it
+  refuses it is a finding.
 - `/paths` shows that `release-user` can start a function with an administrator role and replace the
   code of one that has such a role. `report-role` must not be there.
 - The planted values `PLANTED-SECRET-1` to `4` must not appear in any output.

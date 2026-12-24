@@ -16,6 +16,7 @@ from awsherlock.collectors.config import collect_config
 from awsherlock.collectors.containers import collect_ecr, collect_ecs, collect_eks
 from awsherlock.collectors.dynamodb import collect_dynamodb
 from awsherlock.collectors.ec2 import collect_ec2
+from awsherlock.collectors.efs import collect_efs
 from awsherlock.collectors.guardduty import collect_guardduty
 from awsherlock.collectors.iam import collect_iam
 from awsherlock.collectors.kms import collect_kms
@@ -38,7 +39,7 @@ from awsherlock.rules.pipelines import CODEBUILD_RULES, CODEPIPELINE_RULES
 from awsherlock.rules.rds import RDS_RULES
 from awsherlock.rules.s3 import S3_RULES
 from awsherlock.rules.serverless import LAMBDA_RULES, SECRET_RULES
-from awsherlock.rules.settings import CONFIG_RULES, EC2_SETTING_RULES, PASSWORD_RULES
+from awsherlock.rules.settings import CONFIG_RULES, EC2_SETTING_RULES, EFS_RULES, PASSWORD_RULES
 
 Collector = Callable[[ScanContext], CollectionResult]
 
@@ -85,7 +86,7 @@ class ServiceSpec:
 _SCOPES = {
     "iam": "Global IAM policy indicators and opt-in role/user governance; missing facts and incomplete policy joins appear in coverage issues. Declarations and observed callers are separate evidence; effective permissions are not simulated.",
     "s3": "Bucket configuration with known account Block Public Access context; missing bucket facts appear in coverage issues. Effective anonymous access is not evaluated.",
-    "ec2": "Regional configuration; identified resources retain valid facts when another fact is invalid, with missing facts in coverage issues. Routes, NACLs and application controls are not evaluated.",
+    "ec2": "Regional configuration; identified resources retain valid facts when another fact is invalid, with missing facts in coverage issues. Routes and application controls are not evaluated. Default network ACLs are not judged.",
     "lambda": "Regional function metadata indicators; missing URL, role-policy or runtime facts appear in coverage issues. Function code and environment values are not read.",
     "secretsmanager": "Regional secret metadata indicators; missing rotation, policy or encryption facts appear in coverage issues. Secret values are never read.",
     "cloudtrail": "Regional trail indicators; missing facts appear in coverage issues. CT-004 needs source and read/write context. Full API logging, delivery and retention are unverified.",
@@ -103,6 +104,7 @@ _SCOPES = {
     "sqs": "Opt-in regional SQS queue policies without conditions and encryption at rest. Messages are never read.",
     "sns": "Opt-in regional SNS topic policies without conditions. Messages and subscribers are not read.",
     "apigateway": "Opt-in regional API Gateway routes without an authorizer or API key, and stages without an access log. Private APIs, APIs with a resource policy and APIs without a stage have no route findings. What an integration checks itself is not known.",
+    "efs": "Opt-in regional EFS file systems: encryption at rest. Files, mount targets and file system policies are not read.",
 }
 
 _S3_TITLES = (
@@ -416,6 +418,8 @@ SERVICE_SPECS = (
                 "volume": {"encrypted"},
                 "regional-settings": {"ebs_default_encryption"},
                 "vpc": {"flow_logs"},
+                "default-security-group": {"default_rules"},
+                "network-acl": {"remote_admin"},
             }
         ),
         evaluators=EC2_RULES,
@@ -626,6 +630,15 @@ SERVICE_SPECS = (
         resource_facts=_resource_facts({"api": {"open_routes", "unlogged_stages"}}),
         evaluators=APIGATEWAY_RULES,
         checks=_written(APIGATEWAY_RULES),
+    ),
+    ServiceSpec(
+        identifier="efs",
+        scope=_SCOPES["efs"],
+        default_enabled=False,
+        collector=collect_efs,
+        resource_facts=_resource_facts({"file-system": {"encrypted"}}),
+        evaluators=EFS_RULES,
+        checks=_written(EFS_RULES),
     ),
 )
 

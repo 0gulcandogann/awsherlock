@@ -112,7 +112,7 @@ def test_scan_help_discovers_bedrock_html_and_offline_worker_constraints():
     )
     assert services_help.endswith(
         "Opt-in: rds, guardduty, dynamodb, bedrock, codebuild, codepipeline, config, ecr, ecs, "
-        "eks, sqs, sns, apigateway."
+        "eks, sqs, sns, apigateway, efs."
     )
 
     result = CliRunner().invoke(

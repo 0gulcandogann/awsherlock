@@ -389,7 +389,7 @@ awsherlock snapshot --help
 | `--update` | Off | Install the newest release; requires network access. See [updates](#update-or-remove). |
 | `--update-main` | Off | Install unreleased changes from GitHub main; requires Git and network access. |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
-| `--list-checks` | Off | List all 69 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 15 checks of AWS Config, ECR, ECS, EKS, SQS, SNS and API Gateway are opt-in. |
+| `--list-checks` | Off | List all 72 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 16 checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway and EFS are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
 | `--describe-check ID` | Not selected | Explain a supported check, required fact, remediation and scope; IDs are case-insensitive. Example: `AWSH-CT-001`. No AWS calls. |
 | `--color MODE` | `auto` | `auto`, `always` or `never`; honors `NO_COLOR`. Place before eager `--help`/`--version` to style them. |
@@ -475,7 +475,7 @@ rules or add a Lead-based exit threshold.
 
 ### Compare with the CIS benchmark
 
-`awsherlock cis facts.json` arranges findings by 19 requirements of the CIS AWS Foundations Benchmark 5.0.0.
+`awsherlock cis facts.json` arranges findings by 22 requirements of the CIS AWS Foundations Benchmark 5.0.0.
 Give several snapshots of one account for several regions. The numbers follow
 [AWS's table](https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
 
@@ -485,7 +485,7 @@ Give several snapshots of one account for several regions. The numbers follow
 | PASS | The service was read completely and nothing was found |
 | UNKNOWN | Not scanned, only partly read, or our check answers only a part of the requirement |
 
-For all of them, scan `iam,s3,ec2,cloudtrail,config,kms,rds`. The benchmark has more requirements, and this is
+For all of them, scan `iam,s3,ec2,cloudtrail,config,kms,rds,efs`. The benchmark has more requirements, and this is
 not a certification.
 
 ### Find ways to become administrator
@@ -1660,9 +1660,9 @@ anchored, as in `^(123|456)$`; an unanchored ID also matches longer IDs. The Lea
 `PIPELINE-ENTRY-BROAD-ROLE` joins AWSH-CB-001 and AWSH-CB-004 on the same project. Only
 attached AWS-managed policies are read; inline and custom policies need the IAM scan.
 
-### AWS Config, containers, queues, topics and APIs (opt-in)
+### AWS Config, containers, queues, topics, APIs and EFS (opt-in)
 
-Run `awsherlock scan --services config,ecr,ecs,eks,sqs,sns,apigateway --region eu-west-1`, or only the ones you use.
+Run `awsherlock scan --services config,ecr,ecs,eks,sqs,sns,apigateway,efs --region eu-west-1`, or only the ones you use.
 
 | Check | Finding | Severity |
 | --- | --- | --- |
@@ -1681,6 +1681,7 @@ Run `awsherlock scan --services config,ecr,ecs,eks,sqs,sns,apigateway --region e
 | AWSH-SNS-001 | Topic policy allows everybody | HIGH |
 | AWSH-APIGW-001 | API routes answer without authorization | MEDIUM |
 | AWSH-APIGW-002 | API stage keeps no access log | LOW |
+| AWSH-EFS-001 | EFS file system is not encrypted | MEDIUM |
 
 The Lead `PUBLIC-ECS-SERVICE-BROAD-ROLE` joins AWSH-ECS-003 with the broad role of the same
 service's containers. Security groups are not evaluated.
@@ -1694,6 +1695,7 @@ service's containers. Security groups are not evaluated.
 | SQS | `sqs:ListQueues`, `sqs:GetQueueAttributes` |
 | SNS | `sns:ListTopics`, `sns:GetTopicAttributes` |
 | API Gateway | `apigateway:GET` |
+| EFS | `elasticfilesystem:DescribeFileSystems` |
 
 - A policy counts as public only if a statement allows everybody and has no condition. The policy every
   SNS topic starts with has one.
@@ -1728,6 +1730,8 @@ service's containers. Security groups are not evaluated.
 | AWSH-EC2-006 | EBS volume is unencrypted | HIGH |
 | AWSH-EC2-007 | EBS encryption by default is off in the region | MEDIUM |
 | AWSH-EC2-008 | VPC has no active flow log of its own. Logs of single subnets or interfaces do not count | MEDIUM |
+| AWSH-EC2-009 | Default security group of a VPC has inbound or outbound rules, as AWS creates it | LOW |
+| AWSH-EC2-010 | Network ACL lets any address reach TCP port 22 or 3389. The lowest rule that fits decides. Default ACLs are left out, because AWS creates them open | LOW |
 | AWSH-LAMBDA-001 | Function URL authentication is NONE | HIGH |
 | AWSH-LAMBDA-002 | Execution role directly has AWS AdministratorAccess or PowerUserAccess | HIGH |
 | AWSH-LAMBDA-003 | Managed runtime is deprecated in the bundled catalogue | MEDIUM |
