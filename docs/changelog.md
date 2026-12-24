@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.14.0 — 2026-12-24
 
 - `/fix 3` shows how to correct a finding: what to check first, AWS CLI commands, a way back and
   Terraform, with the names of your account. `/fix all` and `awsherlock fix` write all of them as
