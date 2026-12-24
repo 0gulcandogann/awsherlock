@@ -37,6 +37,7 @@ from awsherlock.aws.sdk import boto3
 from awsherlock.aws.session import SessionError
 from awsherlock.branding import terminal_text
 from awsherlock.diff import compare_snapshots
+from awsherlock.escalation import escalation_paths
 from awsherlock.fixes import document, fix_for
 from awsherlock.html_report import HtmlScope
 from awsherlock.investigation_engine import build_investigations
@@ -137,6 +138,7 @@ class HarnessApp(App[str]):
             | views.LeadItem
             | views.WorkflowItem
             | views.LoadItem
+            | views.PathItem
             | views.PlanItem
         ] = []
         self.previous: list[Scan] = []  # The scans before the ones on the page.
@@ -171,6 +173,7 @@ class HarnessApp(App[str]):
             "/more": self.command_more,
             "/leads": self.command_leads,
             "/coverage": self.command_coverage,
+            "/paths": self.command_paths,
             "/fix": self.command_fix,
             "/copy": self.command_copy,
             "/diff": self.command_diff,
@@ -732,7 +735,8 @@ class HarnessApp(App[str]):
             self.show_findings(value.lower() or None)
 
     def command_more(self, value: str) -> None:
-        if not self.items or isinstance(self.items[0], views.LeadItem):
+        whole = views.LeadItem | views.PathItem | views.PlanItem  # These lists have no next page.
+        if not self.items or isinstance(self.items[0], whole):
             self.problem("There is no longer list to continue. Type /findings.")
         elif self.shown >= len(self.items):
             self.problem("That was the end of the list.")
@@ -768,6 +772,9 @@ class HarnessApp(App[str]):
         if isinstance(item, views.LoadItem):
             self.show(views.load_finding_view(item))
             return
+        if isinstance(item, views.PathItem):
+            self.show(views.path_view(item))
+            return
         if isinstance(item, views.PlanItem):
             self.choose_model(item.plan.provider, item.model.model_id if item.model else None)
             return
@@ -775,6 +782,25 @@ class HarnessApp(App[str]):
         lead_id = item.lead["lead_id"]
         match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
         self.show(views.lead_view(item, match.to_dict()))
+
+    def command_paths(self, value: str) -> None:
+        if not self.need_scans():
+            return
+        if not any("iam" in scan.snapshot.services for scan in self.scans):
+            self.problem("This needs IAM. Type /scan iam,lambda,ec2")
+            return
+        seen, items, administrators, unread = set(), [], set(), set()
+        for scan in self.scans:
+            paths = escalation_paths(scan.snapshot)
+            administrators.update(paths.administrators)
+            unread.update(paths.unread)
+            for path in paths.found:
+                key = path.identity.resource_arn, path.method.method_id, path.targets
+                if key not in seen:  # IAM is the same in every region.
+                    seen.add(key)
+                    items.append(views.PathItem(path))
+        self.items = items
+        self.show(views.paths_view(items, len(administrators), len(unread)))
 
     def command_fix(self, value: str) -> None:
         """Show how to correct one finding, or save the fixes for all of them."""

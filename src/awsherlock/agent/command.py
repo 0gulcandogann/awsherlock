@@ -31,6 +31,7 @@ _ACTIVITY = {
     "list_findings": "Reading findings",
     "get_finding": "Reading a finding",
     "get_fix": "Looking up the fix",
+    "list_paths": "Looking for ways to become administrator",
     "list_leads": "Reading leads",
     "get_investigation": "Reading a lead's evidence",
     "get_coverage": "Checking coverage",

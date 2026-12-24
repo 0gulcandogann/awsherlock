@@ -27,6 +27,7 @@ from awsherlock.agent.subscription import AGENTS
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
+from awsherlock import escalation
 from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.screen import cards, night, theme, views
@@ -181,6 +182,40 @@ async def test_scan_finds_sorts_and_opens_by_number(screen, aws):
     assert screen.page().count(title) == listed + 1 and "What to do" in screen.page()
     await screen.enter("99")
     assert "No item has that number" in screen.page()
+
+
+@screen()
+async def test_paths_lists_ways_to_become_administrator(screen, monkeypatch):
+    await screen.enter("/paths")
+    assert "Nothing scanned yet" in screen.page()
+    await screen.enter("/scan")
+    await screen.enter("/paths")
+    assert "No way found in the policies of this scan" in screen.page()
+    role = next(
+        item
+        for item in screen.app.scans[0].snapshot.services["iam"].resources
+        if item.resource_type == "role"
+    )
+    method = escalation._ATTACH["role"]
+    path = escalation.Path(role, method, (role.resource_id,))
+    found = escalation.Paths((path,), ("root",), ("arn:aws:iam::aws:policy/Unknown",))
+    monkeypatch.setattr("awsherlock.screen.app.escalation_paths", lambda snapshot: found)
+    await screen.enter("/paths")
+    page = " ".join(screen.page().split())
+    assert f"1 role {role.resource_id} can attach AdministratorAccess to itself" in page
+    assert "1 attached policy could not be read" in page and "not tried" in page
+    await screen.enter("1")
+    page = " ".join(screen.page().split())
+    assert "How to close it" in page and "iam:AttachRolePolicy" in page
+    await screen.enter("/more")
+    assert "no longer list to continue" in screen.page()
+
+
+@screen()
+async def test_paths_need_iam(screen):
+    await screen.enter("/scan s3")
+    await screen.enter("/paths")
+    assert "This needs IAM" in screen.page()
 
 
 @screen()

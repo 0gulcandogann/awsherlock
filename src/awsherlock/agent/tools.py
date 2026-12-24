@@ -7,6 +7,7 @@ from typing import Literal
 
 from awsherlock.agent.session import AgentError, AgentSession, Scan, coverage_rows
 from awsherlock.catalog import describe_check as check_details
+from awsherlock.escalation import escalation_paths, to_dict
 from awsherlock.fixes import fix_for
 from awsherlock.investigation_engine import build_investigations
 from awsherlock.leads import investigation_leads
@@ -161,6 +162,19 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         ]
         return _json(_page(rows, offset, "leads"))
 
+    def list_paths(scan_id: str) -> str:
+        """List ways in which an IAM identity could make itself an administrator.
+
+        Read from policies, not tried. Needs a scan of iam; add lambda and ec2 for their roles.
+
+        Args:
+            scan_id: Scan ID, for example scan-1.
+        """
+        document = to_dict(escalation_paths(session.get(scan_id).snapshot))
+        document["total"] = len(document["paths"])
+        document["paths"] = document["paths"][:PAGE_SIZE]
+        return _json(document)
+
     def get_investigation(scan_id: str, lead_id: str) -> str:
         """Get what is observed, inferred and unknown for one lead, and what to do next.
 
@@ -258,6 +272,7 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         get_finding,
         get_fix,
         list_leads,
+        list_paths,
         get_investigation,
         get_coverage,
         describe_check,

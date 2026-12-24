@@ -14,6 +14,7 @@ from awsherlock.agent.citations import Citations
 from awsherlock.agent.plans import Model, Plan
 from awsherlock.agent.session import Scan, coverage_rows
 from awsherlock.branding import terminal_text
+from awsherlock.escalation import LIMITS, Path, sentence
 from awsherlock.fixes import Call, Fix
 from awsherlock.load.models import LoadFinding, Measurement
 from awsherlock.load.rules import number as number_text, shown_trend, sparkline, trends
@@ -27,6 +28,7 @@ COMMANDS = (
     ("/scan", "Scan the account, read-only"),
     ("/findings", "Findings by severity; add high, medium or a service"),
     ("/leads", "Related findings worth reviewing together"),
+    ("/paths", "How an identity could make itself administrator"),
     ("/fix", "Commands and Terraform for a finding, for example /fix 3"),
     ("/copy", "Copy the commands of the fix you opened"),
     ("/diff", "What changed since the scan before, or since a saved file"),
@@ -74,6 +76,11 @@ class LeadItem:
 class WorkflowItem:
     finding: WorkflowFinding
     links: tuple[RoleLink, ...]
+
+
+@dataclass(frozen=True)
+class PathItem:
+    path: Path
 
 
 @dataclass(frozen=True)
@@ -264,8 +271,8 @@ def facts(rows: list[tuple[str, str]]) -> Table:
     return table
 
 
-def count(number: int, name: str) -> str:
-    return f"{number} {name}" if number == 1 else f"{number} {name}s"
+def count(number: int, name: str, many: str | None = None) -> str:
+    return f"{number} {name if number == 1 else many or f'{name}s'}"
 
 
 def ordered_findings(scans: list[Scan], word: str | None = None) -> list[FindingItem]:
@@ -400,6 +407,56 @@ def fix_view(finding: Finding, fix: Fix) -> RenderableType:
             )
         )
     return detail("Fix", safe(finding.title), Group(*parts))
+
+
+def paths_view(items: list[PathItem], administrators: int, unread: int) -> RenderableType:
+    """Ways to become an administrator, one line each."""
+    lines: list[RenderableType] = []
+    if items:
+        table = Table.grid(padding=(0, 2, 0, 0))
+        table.add_column(justify="right", style=MUTED, min_width=3)
+        table.add_column(style=INK, overflow="fold")
+        for number, item in enumerate(items[:PAGE], start=1):
+            identity = item.path.identity
+            text = Text.assemble(
+                (f"{identity.resource_type} ", MUTED),
+                (safe(identity.resource_id), f"bold {INK}"),
+                f" {item.path.method.title}",
+            )
+            table.add_row(str(number), text)
+        lines.append(table)
+        if len(items) > PAGE:
+            rest = f"and {len(items) - PAGE} more, all in awsherlock paths"
+            lines.append(Text(rest, style=MUTED))
+    else:
+        lines.append(Text("No way found in the policies of this scan.", style=INK))
+    known = f"\n{administrators} identities are administrators already."
+    if unread:
+        known += f" {count(unread, 'attached policy', 'attached policies')} could not be read."
+    lines.append(Text(known, style=MUTED))
+    ending = f"{LIMITS} Type a number to open one." if items else LIMITS
+    lines.append(Text(ending, style=MUTED))
+    return section("Ways to become administrator", *lines)
+
+
+def path_view(item: PathItem) -> RenderableType:
+    path = item.path
+    through = [*path.targets, *([f"and {path.more} more"] if path.more else [])]
+    return detail(
+        "Way to become administrator",
+        safe(sentence(path).partition(":")[0]),
+        split(
+            [
+                *_paragraph("How it works", path.method.how),
+                *_paragraph("How to close it", path.method.instead),
+            ],
+            [
+                *_list("Its policies allow", list(path.method.actions)),
+                *_list("On", through),
+                Text(f"\n{LIMITS}", style=MUTED),
+            ],
+        ),
+    )
 
 
 def changes_view(changes: list[dict], since: str) -> RenderableType:

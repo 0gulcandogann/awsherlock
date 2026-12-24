@@ -56,6 +56,7 @@ def test_snapshot_session_has_no_scan_tool(demo, live):
         "get_finding",
         "get_fix",
         "list_leads",
+        "list_paths",
         "get_investigation",
         "get_coverage",
         "describe_check",

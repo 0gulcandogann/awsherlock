@@ -35,6 +35,7 @@ No AWS account at hand? Clone this repository and type these in the screen, or
 | --- | --- | --- |
 | `/scan` | `awsherlock scan` | What is misconfigured? |
 | `/leads` | `awsherlock leads` | Which findings belong together and come first? |
+| `/paths` | `awsherlock paths` | Which identity could make itself an administrator, and how? |
 | `/fix 3` | `awsherlock fix` | How do I correct it? AWS commands and Terraform, which it never runs |
 | `/diff` | `awsherlock diff` | What changed since the scan before? |
 | `/cicd` | `awsherlock cicd .` | Who can start a pipeline, and which AWS role does it enter? |

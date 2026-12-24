@@ -69,6 +69,15 @@ def identities(account: str) -> dict[str, str]:
         lambda: iam.create_login_profile(UserName="console-user", Password="Invented-only-1!"),
     )
     iam.put_user_policy(UserName="console-user", PolicyName="all", PolicyDocument=policy("*", "*"))
+    iam.create_user(UserName="release-user")  # Looks harmless, but can become administrator.
+    release = [
+        policy("iam:PassRole", "*"),
+        policy("lambda:*", f"arn:aws:lambda:*:{account}:function:*"),
+    ]
+    for number, document in enumerate(release):
+        iam.put_user_policy(
+            UserName="release-user", PolicyName=f"release-{number}", PolicyDocument=document
+        )
     iam.create_instance_profile(InstanceProfileName="web")
     iam.add_role_to_instance_profile(InstanceProfileName="web", RoleName="web-role")
     return roles

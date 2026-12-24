@@ -28,6 +28,8 @@ refuses an endpoint that is not on your computer. Then try `/scan`, `/leads` and
 
 - `/leads` shows a public instance that allows IMDSv1 and runs with `AdministratorAccess`.
 - `report-role` reads one bucket and must have no finding.
+- `/paths` shows that `release-user` can start a function with an administrator role and replace the
+  code of one that has such a role. `report-role` must not be there.
 - The planted values `PLANTED-SECRET-1` to `3` must not appear in any output.
 
 ## What the emulator cannot show
