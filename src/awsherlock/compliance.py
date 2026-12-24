@@ -31,6 +31,7 @@ class Requirement:
     checks: tuple[str, ...]
     limit: str = ""  # What our checks leave open. Such a requirement never passes.
     network: str = ""  # Only findings that are about this network.
+    nothing: str = ""  # The check that reports that there is nothing to judge.
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,13 @@ REQUIREMENTS = (
         "cloudtrail",
         ("AWSH-CT-001", "AWSH-CT-002", "AWSH-CT-004"),
     ),
-    Requirement("3.2", "Trail log files are validated", "cloudtrail", ("AWSH-CT-003",)),
+    Requirement(
+        "3.2",
+        "Trail log files are validated",
+        "cloudtrail",
+        ("AWSH-CT-003",),
+        nothing="AWSH-CT-001",
+    ),
     Requirement("3.6", "KMS keys rotate", "kms", ("AWSH-KMS-001",)),
     Requirement(
         "5.1.1",
@@ -119,6 +126,11 @@ def benchmark(reports: list[Report]) -> list[Result]:
             status, why = Status.UNKNOWN, f"{requirement.service} was only partly read."
         elif requirement.limit:
             status, why = Status.UNKNOWN, requirement.limit
+        elif requirement.nothing and all(
+            any(finding.id == requirement.nothing for finding in report.findings)
+            for report in reports
+        ):
+            status, why = Status.UNKNOWN, "There is no usable trail to check."
         else:
             status, why = Status.PASS, ""
         results.append(Result(requirement, status, tuple(found.values()), why))

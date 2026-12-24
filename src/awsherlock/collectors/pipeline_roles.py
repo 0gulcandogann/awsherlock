@@ -2,8 +2,10 @@
 
 import re
 
+from botocore.exceptions import ClientError
+
 from awsherlock.aws.context import ScanContext
-from awsherlock.collectors.common import InvalidResponse, items, text_field
+from awsherlock.collectors.common import InvalidResponse, is_gone, items, text_field
 from awsherlock.models import (
     Relationship,
     RelationshipEvidence,
@@ -31,11 +33,16 @@ class RolePolicies:
             raise InvalidResponse()  # A role in another account cannot be read from here.
         if role_arn not in self._known:
             pages = self._context.client("iam").get_paginator("list_attached_role_policies")
-            self._known[role_arn] = [
-                text_field(policy.get("PolicyArn") if isinstance(policy, dict) else None)
-                for page in pages.paginate(RoleName=match["name"])
-                for policy in items(page, "AttachedPolicies")
-            ]
+            try:
+                self._known[role_arn] = [
+                    text_field(policy.get("PolicyArn") if isinstance(policy, dict) else None)
+                    for page in pages.paginate(RoleName=match["name"])
+                    for policy in items(page, "AttachedPolicies")
+                ]
+            except ClientError as error:
+                if not is_gone(error):
+                    raise
+                self._known[role_arn] = []
         return list(self._known[role_arn])
 
 

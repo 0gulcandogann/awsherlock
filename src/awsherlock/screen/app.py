@@ -791,18 +791,19 @@ class HarnessApp(App[str]):
         if not any("iam" in scan.snapshot.services for scan in self.scans):
             self.problem("This needs IAM. Type /scan iam,lambda,ec2")
             return
-        seen, items, administrators, unread = set(), [], set(), set()
+        seen, items, administrators, unread, missing = set(), [], set(), set(), set()
         for scan in self.scans:
             paths = escalation_paths(scan.snapshot)
             administrators.update(paths.administrators)
             unread.update(paths.unread)
+            missing.update(paths.unread_identities)
             for path in paths.found:
                 key = path.identity.resource_arn, path.method.method_id, path.targets
                 if key not in seen:  # IAM is the same in every region.
                     seen.add(key)
                     items.append(views.PathItem(path))
         self.items = items
-        self.show(views.paths_view(items, len(administrators), len(unread)))
+        self.show(views.paths_view(items, len(administrators), len(unread), len(missing)))
 
     def command_cis(self, value: str) -> None:
         if not self.need_scans():

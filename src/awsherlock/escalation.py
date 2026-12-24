@@ -7,7 +7,6 @@ policies are not part of the scan. Only what is allowed without a condition coun
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from functools import lru_cache
 import re
 
 from awsherlock.models import Resource
@@ -39,6 +38,7 @@ class Paths:
     found: tuple[Path, ...]
     administrators: tuple[str, ...]
     unread: tuple[str, ...]  # Attached policies whose content is not in the scan.
+    unread_identities: tuple[str, ...] = ()  # Their own policies could not be read.
 
 
 _NARROW = "Limit the action to named resources that are not administrators, or remove it."
@@ -166,43 +166,64 @@ _COMMAND = tuple(
 )
 
 
-@lru_cache(maxsize=4096)
-def _pattern(text: str, ignore_case: bool) -> re.Pattern[str]:
-    body = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in text)
-    return re.compile(body, re.DOTALL | (re.IGNORECASE if ignore_case else 0))
+class _Names:
+    """The names in a statement. Only those with a wildcard need a pattern."""
+
+    def __init__(self, names: list[str], ignore_case: bool) -> None:
+        self._ignore_case = ignore_case
+        self._exact = {self._same(n) for n in names if "*" not in n and "?" not in n}
+        self._patterns = [self._pattern(self._same(n)) for n in names if "*" in n or "?" in n]
+
+    def _same(self, name: str) -> str:
+        return name.lower() if self._ignore_case else name
+
+    @staticmethod
+    def _pattern(name: str) -> re.Pattern[str]:
+        body = "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in name)
+        return re.compile(body, re.DOTALL)
+
+    def __contains__(self, name: str) -> bool:
+        name = self._same(name)
+        return name in self._exact or any(p.fullmatch(name) for p in self._patterns)
 
 
-def _covers(statement: dict, action: str, resource: str) -> bool:
-    """Whether a statement is about this action on this resource."""
-    for key, value, ignore_case in (("actions", action, True), ("resources", resource, False)):
-        named = any(_pattern(item, ignore_case).fullmatch(value) for item in statement[key])
-        if named == statement[f"not_{key}"]:
-            return False
-    return True
+class _Statement:
+    def __init__(self, data: dict) -> None:
+        self.denies = data["effect"] == "Deny"
+        self.conditional = data["conditional"]
+        self._actions = _Names(data["actions"], ignore_case=True)
+        self._resources = _Names(data["resources"], ignore_case=False)
+        self._not_actions, self._not_resources = data["not_actions"], data["not_resources"]
+
+    def covers(self, action: str, resource: str) -> bool:
+        """Whether it is about this action on this resource."""
+        return (action in self._actions) != self._not_actions and (
+            resource in self._resources
+        ) != self._not_resources
 
 
 class _Policies:
     """Everything one identity's own and attached policies say."""
 
-    def __init__(self, identity: Resource, documents: dict[str, list[dict]]) -> None:
+    def __init__(self, identity: Resource, documents: dict[str, list[_Statement]]) -> None:
         self.attached = identity.data.get("attached", [])
         self.unread = [
             arn
             for arn in self.attached
             if arn not in documents and arn.rpartition("/")[2] != _ADMINISTRATOR  # Known anyway.
         ]
-        self.statements = list(identity.data.get("statements", []))
+        self.statements = [_Statement(data) for data in identity.data.get("statements", [])]
         for arn in self.attached:
             self.statements += documents.get(arn, [])
 
     def allows(self, action: str, resource: str) -> bool:
         allowed = False
         for statement in self.statements:
-            if not _covers(statement, action, resource):
+            if not statement.covers(action, resource):
                 continue
-            if statement["effect"] == "Deny":
+            if statement.denies:
                 return False  # A conditional deny counts too, so a path is never overstated.
-            allowed = allowed or not statement["conditional"]
+            allowed = allowed or not statement.conditional
         return allowed
 
     def allows_some(self, action: str, place: str) -> bool:
@@ -238,7 +259,7 @@ def escalation_paths(snapshot: Snapshot) -> Paths:
         return Paths((), (), ())
     resources = collection.resources
     documents = {
-        item.resource_arn: item.data["statements"]
+        item.resource_arn: [_Statement(data) for data in item.data["statements"]]
         for item in resources
         if item.resource_type == "policy" and "statements" in item.data
     }
@@ -293,7 +314,12 @@ def escalation_paths(snapshot: Snapshot) -> Paths:
     unread = sorted({arn for item in identities for arn in policies[id(item)].unread})
     order = {"role": 0, "user": 1, "group": 2}
     found.sort(key=lambda path: (order[path.identity.resource_type], path.identity.resource_id))
-    return Paths(tuple(found), tuple(sorted(item.resource_id for item in admins)), tuple(unread))
+    return Paths(
+        tuple(found),
+        tuple(sorted(item.resource_id for item in admins)),
+        tuple(unread),
+        tuple(sorted(item.resource_id for item in identities if "statements" not in item.data)),
+    )
 
 
 def sentence(path: Path) -> str:
@@ -315,7 +341,11 @@ def conclusion(paths: Paths) -> str:
         else "No identity was found that could make itself an administrator."
     )
     has = len(paths.administrators)
-    return f"{could} Already administrators, who need no such way: {has}."
+    said = f"{could} Already administrators, who need no such way: {has}."
+    if paths.unread_identities:
+        missing = len(paths.unread_identities)
+        said += f" Identities whose policies could not be read: {missing}."
+    return said
 
 
 def to_dict(paths: Paths) -> dict:
@@ -340,6 +370,7 @@ def to_dict(paths: Paths) -> dict:
         ],
         "already_administrators": list(paths.administrators),
         "policies_not_in_scan": list(paths.unread),
+        "identities_not_read": list(paths.unread_identities),
         "limits": LIMITS,
     }
 

@@ -96,3 +96,11 @@ def test_command_refuses_two_accounts(tmp_path):
     other.write_text(text, encoding="utf-8")
     run = CliRunner().invoke(app, ["cis", str(DEMO), str(other)])
     assert run.exit_code != 0 and "different accounts" in run.output
+
+
+def test_without_a_trail_there_are_no_validated_log_files():
+    none = finding("AWSH-CT-001")
+    assert status("3.1", report(none)) is Status.FAIL
+    assert status("3.2", report(none)) is Status.UNKNOWN
+    assert status("3.2", report(none), report()) is Status.PASS  # Another region has one.
+    assert status("3.2", report(none, finding("AWSH-CT-003"))) is Status.FAIL

@@ -133,9 +133,10 @@ Piped output never opens the screen.
 `SecurityAudit` covers most checks. `/load` also needs `cloudwatch:GetMetricStatistics`. The
 [reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#checks-and-permissions) lists every permission.
 
-The tests run on Linux, Windows and macOS. Scans also ran against a local AWS emulator, and one
-real question was answered through Codex. A live AWS account and Kiro have not been tested yet, so
-please [report](https://github.com/0gulcandogann/awsherlock/issues) anything that looks wrong.
+The tests run on Linux, Windows and macOS. Scans also ran against a local AWS emulator and one small
+live AWS account, where IAM, S3, EC2, Lambda and KMS had something to read. Questions were answered
+through Codex. Kiro has not been tested yet, so please
+[report](https://github.com/0gulcandogann/awsherlock/issues) anything that looks wrong.
 
 ---
 

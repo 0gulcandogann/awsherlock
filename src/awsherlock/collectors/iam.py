@@ -142,7 +142,9 @@ def collect_iam(context: ScanContext, *, now: datetime | None = None) -> Collect
                                     )
                                     for p in items(entry, "AttachedManagedPolicies")
                                 ]
-                            docs = items(entry, inline_key)
+                            # AWS leaves the inline list out when, for example, a user has none.
+                            omitted = kind != "policy" and inline_key not in entry
+                            docs = [] if omitted else items(entry, inline_key)
                             if kind == "policy":
                                 docs = [
                                     p

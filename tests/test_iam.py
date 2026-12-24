@@ -1,5 +1,6 @@
 """IAM policy, credential and error fixtures; no real credentials."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 from urllib.parse import quote
@@ -196,3 +197,49 @@ def test_authorization_denied(context):
     result = collect_iam(context, now=NOW)
     assert not result.resources
     assert result.issues[0].message == "AccessDenied"
+
+
+@pytest.mark.parametrize(
+    "key, name",
+    [("UserDetailList", "User"), ("GroupDetailList", "Group"), ("RoleDetailList", "Role")],
+)
+def test_an_omitted_inline_policy_list_means_none(context, key, name):
+    """The live service leaves the list out for a user without inline policies."""
+    entry = {
+        f"{name}Name": "alice",
+        "Arn": f"arn:aws:iam::123456789012:{name.lower()}/alice",
+        "AttachedManagedPolicies": [],
+    }
+    paginate = context.session.client.return_value.get_paginator.side_effect
+    context.session.client.return_value.get_paginator.side_effect = lambda operation: (
+        Mock(paginate=Mock(return_value=[{key: [entry]}]))
+        if operation == "get_account_authorization_details"
+        else paginate(operation)
+    )
+    result = collect_iam(context, now=NOW)
+    assert not result.issues
+    assert result.resources[0].data["statements"] == []
+
+
+def test_an_inline_policy_list_of_another_kind_is_still_refused(context):
+    user = context.session.client.return_value.get_paginator(
+        "get_account_authorization_details"
+    ).paginate()[0]["UserDetailList"][0]
+    user["UserPolicyList"] = None
+    result = collect_iam(context, now=NOW)
+    assert [issue.operation for issue in result.issues] == ["PolicyNormalization"]
+
+
+@pytest.mark.parametrize(
+    "arn, count",
+    [
+        ("arn:aws:iam::aws:policy/aws-service-role/AWSSupportServiceRolePolicy", 0),
+        ("arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole", 2),
+        ("arn:aws:iam::123456789012:policy/aws-service-role/mine", 2),
+    ],
+)
+def test_policies_only_aws_can_change_are_not_reported(arn, count):
+    wide = {"Statement": {"Effect": "Allow", "Action": "*", "Resource": "*"}}
+    item = resource({"statements": policy_statements(wide)})
+    item = replace(item, resource_type="policy", resource_arn=arn)
+    assert sum(len(rule.evaluate(item)) for rule in IAM_RULES[1:3]) == count
