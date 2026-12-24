@@ -100,6 +100,16 @@ clients it cannot.
 When you ask, account IDs, resource names and evidence go to the model you chose. Without a question
 nothing about your account is sent to anyone but AWS. Secret values are never collected.
 
+## What it costs
+
+AWSherlock is free, and so are most of its requests to AWS. A scan of a small account sends about 65 and a
+`/load` about 90. AWS bills only those to S3, KMS and Secrets Manager, and CloudWatch after a million a
+month. With December 2026 prices that is less than a hundredth of a cent, and about one cent for a scan of
+500 buckets, 500 secrets and 200 keys.
+
+What a finding recommends can cost money, for example logs or a NAT gateway. `/fix` then says how much, with
+AWS's price page. Questions to a model count against your plan, or are billed by your provider.
+
 ## When another tool is the better choice
 
 AWSherlock has 69 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance

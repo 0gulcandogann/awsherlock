@@ -12,6 +12,7 @@ from typing import Any
 
 from botocore import xform_name
 
+from awsherlock.costs import COSTS
 from awsherlock.models import Finding
 
 _VALUE = re.compile(r"[A-Za-z0-9_+=,.@:/ -]{1,1024}")
@@ -52,6 +53,7 @@ class Fix:
     """Without a change, the steps say what a person has to decide."""
 
     careful: str = ""
+    cost: str = ""  # What AWS charges from then on, if anything.
     check: tuple[Call, ...] = ()
     change: tuple[Call, ...] = ()
     undo: tuple[Call, ...] = ()
@@ -167,7 +169,7 @@ def _bucket_versioning(finding: Finding) -> Fix:
         return Call("s3", "PutBucketVersioning", params, finding.region)
 
     return Fix(
-        careful="Old versions cost storage. Add a lifecycle rule that removes them after a while.",
+        careful="Old versions stay until something removes them. Add a lifecycle rule for that.",
         check=(Call("s3", "GetBucketLifecycleConfiguration", {"Bucket": bucket}, finding.region),),
         change=(put("Enabled"),),
         undo=(put("Suspended"),),
@@ -507,7 +509,6 @@ def _public_database(finding: Finding) -> Fix:
 
 def _guardduty(finding: Finding) -> Fix:
     return Fix(
-        careful="GuardDuty is billed by the amount of events it reads. New accounts get a free trial.",
         check=(Call("guardduty", "ListDetectors", {}, finding.region),),
         change=(Call("guardduty", "CreateDetector", {"Enable": True}, finding.region),),
         terraform='resource "aws_guardduty_detector" "this" {\n  enable = true\n}',
@@ -523,7 +524,6 @@ def _table_recovery(finding: Finding) -> Fix:
         return Call("dynamodb", "UpdateContinuousBackups", params, finding.region)
 
     return Fix(
-        careful="It is billed by the size of the table.",
         check=(
             Call("dynamodb", "DescribeContinuousBackups", {"TableName": table}, finding.region),
         ),
@@ -560,8 +560,7 @@ def _flow_log(finding: Finding) -> Fix:
     vpc = _plain(finding.resource_id)
     where = "arn:aws:s3:::YOUR-LOG-BUCKET"
     return Fix(
-        careful="Delivery and storage of the logs are billed by volume. A default VPC that nobody "
-        "uses is better deleted.",
+        careful="A default VPC that nobody " "uses is better deleted.",
         check=(
             Call(
                 "ec2",
@@ -636,8 +635,7 @@ def _cluster_audit(finding: Finding) -> Fix:
         return _cluster(finding, {"logging": {"clusterLogging": logs}})
 
     return Fix(
-        careful="CloudWatch Logs bills the log by volume, and a busy cluster writes a lot. Give "
-        "the log group a retention time.",
+        careful="A busy cluster writes a lot. Give " "the log group a retention time.",
         check=_one("eks", "DescribeCluster", "name")(finding),
         change=(call(True),),
         undo=(call(False),),
@@ -800,7 +798,6 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-EC2-008": _flow_log,
     "AWSH-CT-001": _decide(
         "Create one multi-region trail with log file validation and its own bucket.",
-        "The first copy of management events is free; the storage is not.",
         look=lambda finding: (Call("cloudtrail", "DescribeTrails", {}, finding.region),),
     ),
     "AWSH-CT-002": _trail(IsMultiRegionTrail=True, IncludeGlobalServiceEvents=True),
@@ -853,8 +850,7 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     ),
     "AWSH-CP-002": _decide(*_NARROW),
     "AWSH-CONFIG-001": _decide(
-        "Decide which regions you need it in. AWS Config is billed by recorded changes, and by "
-        "evaluations of its rules.",
+        "Decide which regions you need it in.",
         "In the console, open AWS Config in this region and record all resource types with the "
         "service-linked role. Record global types, such as IAM, in one region only.",
         look=lambda finding: (
@@ -866,7 +862,7 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     ),
     "AWSH-ECR-002": _decide(
         "Add a scan on push rule to the registry. The filter * covers every repository.",
-        "Basic scanning costs nothing. Enhanced scanning with Amazon Inspector is billed by image.",
+        "Enhanced scanning with Amazon Inspector also looks at programming language packages.",
         look=lambda finding: (Call("ecr", "GetRegistryScanningConfiguration", {}, finding.region),),
         careful="The setting of the registry is replaced as a whole, so keep its other rules.",
     ),
@@ -926,7 +922,8 @@ def fix_for(finding: Finding) -> Fix:
         fix = writer(finding)
         for call in (*fix.check, *fix.change, *fix.undo):
             call.command()  # Every value is checked before anything is shown.
-        return fix
+        cost = COSTS.get(finding.id)
+        return replace(fix, cost=str(cost)) if cost else fix
     except UnsafeName:
         return Fix(
             steps=(
@@ -946,6 +943,8 @@ def to_markdown(finding: Finding, fix: Fix, *, level: int = 2) -> str:
     ]
     if fix.careful:
         parts.append(f"**Careful:** {fix.careful}")
+    if fix.cost:
+        parts.append(f"**Cost:** {fix.cost}")
     for title, calls in (("Check first", fix.check), ("Change", fix.change), ("Undo", fix.undo)):
         if calls:
             commands = "\n".join(call.command() for call in calls)

@@ -140,6 +140,7 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
                 "check_id": findings[index].id,
                 "resource_id": findings[index].resource_id,
                 "careful": fix.careful,
+                "cost": fix.cost,
                 "check_first": [call.command() for call in fix.check],
                 "change": [call.command() for call in fix.change],
                 "undo": [call.command() for call in fix.undo],
