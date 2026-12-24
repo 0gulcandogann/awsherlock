@@ -122,11 +122,17 @@ somebody could get in.
 
 ## What has been tested
 
-The test suite runs on Linux, Windows and macOS. Scans also ran against a local
-[AWS emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md) and one small live account that had
-IAM, S3, EC2, Lambda and KMS in use. The commands of `/fix` ran on the emulator only. Codex answered
-real questions about the demo data. Kiro is untested. If something looks wrong,
-[open an issue](https://github.com/0gulcandogann/awsherlock/issues).
+The test suite runs on Linux, Windows and macOS. All 20 services were read on a live account, and what was
+in use there agreed with the AWS CLI: IAM, S3, EC2, Lambda, KMS and API Gateway. The others, such as RDS,
+DynamoDB, ECS and SQS, answered with empty lists there. Their checks are tested with an
+[AWS emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md) or scripted answers.
+
+The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data. Kiro is
+untested.
+
+If you use one of those services, a scan of yours is worth more than another test of ours. Is a result
+wrong or missing? [Tell us](https://github.com/0gulcandogann/awsherlock/issues/new?template=wrong-result.yml),
+it takes a minute.
 
 ## More
 
