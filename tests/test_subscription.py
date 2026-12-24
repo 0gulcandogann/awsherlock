@@ -287,7 +287,8 @@ def test_codex_gets_our_instructions_instead_of_its_own(program):
     settings = [b for a, b in zip(call["arguments"], call["arguments"][1:]) if a == "-c"]
     assert "agents.enabled=false" in settings and "skills.include_instructions=false" in settings
     path = next(s for s in settings if s.startswith("model_instructions_file="))
-    assert call["folder"] in path  # Inside the private folder that is deleted afterwards.
+    # Inside the private folder that is deleted afterwards. macOS has two names for it.
+    assert Path(call["folder"]).name in path
     text = (program.folder / "instructions").read_text(encoding="utf-8")
     assert "You are AWSherlock" in text and "Use only the awsherlock tools" in text
     assert "You are AWSherlock" not in call["prompt"]  # Not paid for twice.

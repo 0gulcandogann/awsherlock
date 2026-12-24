@@ -29,8 +29,9 @@ def programs(monkeypatch, tmp_path):
     def find(name):
         if name not in answers:
             raise AgentError(f"{name} was not found. Install it.")
-        code, text = answers[name]
-        script = f"import sys; sys.stdout.write({text!r}); sys.exit({code})"
+        code, text, *wait = answers[name]
+        script = f"import sys, time; time.sleep({sum(wait)}); "
+        script += f"sys.stdout.write({text!r}); sys.exit({code})"
         return [sys.executable, "-c", script]
 
     monkeypatch.setattr(plans, "find_program", find)
@@ -92,7 +93,8 @@ def test_kiro_sign_in(programs, code, ready):
 
 
 def test_a_program_that_hangs_or_breaks_is_only_not_ready(programs, monkeypatch):
-    monkeypatch.setattr(plans, "_TIMEOUT", 0.01)
+    monkeypatch.setattr(plans, "_TIMEOUT", 0.2)
+    programs.update(codex=(0, "", 5), claude=(0, "", 5))
     seen = found()
     assert not seen["claude"].ready and "did not answer" in seen["claude"].note
     assert seen["codex"].ready and seen["codex"].models == ()
