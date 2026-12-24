@@ -33,6 +33,7 @@ _COLLECTION_OPERATIONS = {
             "ConsoleMFA",
             "GetAccessKeyLastUsed",
             "GetAccountAuthorizationDetails",
+            "GetAccountSummary",
             "GetAgent",
             "GetAgentRuntime",
             "GetAgentRuntimeEndpoint",

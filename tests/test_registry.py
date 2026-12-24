@@ -32,9 +32,9 @@ EXPECTED_SERVICES = (
     "codebuild",
     "codepipeline",
 )
-EXPECTED_COUNTS = (12, 5, 6, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2)
+EXPECTED_COUNTS = (14, 5, 6, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2)
 EXPECTED_IDS = (
-    *(f"AWSH-IAM-{number:03}" for number in range(1, 13)),
+    *(f"AWSH-IAM-{number:03}" for number in range(1, 15)),
     *(f"AWSH-S3-{number:03}" for number in range(1, 6)),
     *(f"AWSH-EC2-{number:03}" for number in range(1, 7)),
     *(f"AWSH-LAMBDA-{number:03}" for number in range(1, 4)),
@@ -335,6 +335,10 @@ def _runtime_parity_resources() -> dict[str, Resource]:
             "role",
             {"identity_approval": {**approval, "status": "registered"}, "identity_trust": trust},
             service="iam",
+        ),
+        "AWSH-IAM-013": _resource("root_user", {"root_keys": {"present": True}}, service="iam"),
+        "AWSH-IAM-014": _resource(
+            "root_user", {"root_mfa": {"sign_in": True, "mfa": False}}, service="iam"
         ),
     }
     s3 = _resource(

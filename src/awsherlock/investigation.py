@@ -80,6 +80,7 @@ COVERAGE_OPERATIONS = {
     "iam": frozenset(
         {
             "GetAccountAuthorizationDetails",
+            "GetAccountSummary",
             "AuthorizationDetails",
             "PolicyNormalization",
             "ConsoleMFA",

@@ -26,7 +26,7 @@ from awsherlock.rules.bedrock import BEDROCK_RULES
 from awsherlock.rules.dynamodb import DYNAMODB_RULES
 from awsherlock.rules.ec2 import EC2_RULES
 from awsherlock.rules.guardduty import GUARDDUTY_RULES
-from awsherlock.rules.iam import IAM_RULES
+from awsherlock.rules.iam import IAM_RULES, ROOT_RULES
 from awsherlock.rules.pipelines import CODEBUILD_RULES, CODEPIPELINE_RULES, PipelineRule
 from awsherlock.rules.rds import RDS_RULES
 from awsherlock.rules.s3 import S3_RULES
@@ -172,7 +172,7 @@ def _resource_facts(entries: dict[str, set[str] | frozenset[str]]) -> Mapping[st
 _IAM_CHECKS = _numbered(
     "iam",
     "IAM",
-    IAM_RULES,
+    IAM_RULES[: -len(ROOT_RULES)],
     (
         Severity.HIGH,
         Severity.MEDIUM,
@@ -188,6 +188,15 @@ _IAM_CHECKS = _numbered(
         Severity.HIGH,
     ),
     "https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html",
+) + tuple(
+    _check(
+        f"AWSH-IAM-{rule.number:03}",
+        "iam",
+        rule,
+        Severity.CRITICAL,
+        ("https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html",),
+    )
+    for rule in ROOT_RULES
 )
 _S3_CHECKS = tuple(
     _check(
@@ -353,6 +362,7 @@ SERVICE_SPECS = (
                 "group": {"attached", "statements"},
                 "policy": {"statements"},
                 "access_key": {"key_age", "key_stale"},
+                "root_user": {"root_keys", "root_mfa"},
             }
         ),
         evaluators=IAM_RULES,

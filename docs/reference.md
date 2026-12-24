@@ -389,7 +389,7 @@ awsherlock snapshot --help
 | `--update` | Off | Install the newest release; requires network access. See [updates](#update-or-remove). |
 | `--update-main` | Off | Install unreleased changes from GitHub main; requires Git and network access. |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
-| `--list-checks` | Off | List all 48 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks and two CodePipeline checks are opt-in. |
+| `--list-checks` | Off | List all 50 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks and two CodePipeline checks are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
 | `--describe-check ID` | Not selected | Explain a supported check, required fact, remediation and scope; IDs are case-insensitive. Example: `AWSH-CT-001`. No AWS calls. |
 | `--color MODE` | `auto` | `auto`, `always` or `never`; honors `NO_COLOR`. Place before eager `--help`/`--version` to style them. |
@@ -475,7 +475,7 @@ rules or add a Lead-based exit threshold.
 
 ### Compare with the CIS benchmark
 
-`awsherlock cis facts.json` arranges findings by 13 requirements of the CIS AWS Foundations Benchmark 5.0.0.
+`awsherlock cis facts.json` arranges findings by 15 requirements of the CIS AWS Foundations Benchmark 5.0.0.
 Give several snapshots of one account for several regions. The numbers follow
 [AWS's table](https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
 
@@ -1320,11 +1320,12 @@ Managed policies use the default version; inline policies are included. IAM is
 global and scanned once. Group attachments are reported on the group. Policy
 checks are risk indicators, not effective-permission simulation: conditions,
 explicit denies, boundaries, and SCPs may restrict access. Wildcard resources
-are necessary for some actions. Stale passwords/root credentials are not checked.
+are necessary for some actions. Statements that only allow writing logs are not
+reported for them. Stale passwords are not checked.
 
 Required reads: `iam:GetAccountAuthorizationDetails`, `iam:GetLoginProfile`,
-`iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`.
-For the six core checks, a missing normalized fact names its check ID in
+`iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`,
+`iam:GetAccountSummary`. For the eight core checks, a missing normalized fact names its check ID in
 coverage. A matching per-resource policy, console-MFA or key-last-used failure
 is reported separately; otherwise the fact is absent from the snapshot.
 Inactive keys are excluded from the stale-key check. Key IDs and raw policy
@@ -1648,10 +1649,12 @@ attached AWS-managed policies are read; inline and custom policies need the IAM 
 | --- | --- | --- |
 | AWSH-IAM-001 | AWS AdministratorAccess directly attached | HIGH |
 | AWSH-IAM-002 | Allow statement uses wildcard actions or NotAction | MEDIUM |
-| AWSH-IAM-003 | Allow statement uses wildcard resources or NotResource. A wildcard AWS requires below one named bucket, log group, table or secret does not count | MEDIUM |
+| AWSH-IAM-003 | Allow statement uses wildcard resources or NotResource. A wildcard AWS requires below one named bucket, log group, table or secret does not count, nor does a statement that only writes logs | MEDIUM |
 | AWSH-IAM-004 | Console user has no registered MFA device | HIGH |
 | AWSH-IAM-005 | Active access key is older than 90 days | MEDIUM |
 | AWSH-IAM-006 | Active access key unused for over 90 days, or never used and older than 90 days | MEDIUM |
+| AWSH-IAM-013 | Root user has access keys | CRITICAL |
+| AWSH-IAM-014 | Root user can sign in and has no MFA device. Without a root password, as in many member accounts, there is no finding | CRITICAL |
 | AWSH-EC2-001 | Security group permits internet-wide SSH | HIGH |
 | AWSH-EC2-002 | Security group permits internet-wide RDP | HIGH |
 | AWSH-EC2-003 | Security group permits internet-wide access to a listed database port | HIGH |

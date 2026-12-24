@@ -8,6 +8,8 @@ from awsherlock.coverage import coverage_status
 from awsherlock.registry import service_spec
 from awsherlock.snapshot import FACTS, Snapshot
 
+GOVERNANCE_RULES = range(7, 13)  # IAM checks that somebody has to ask for.
+
 
 @dataclass
 class Report:
@@ -17,6 +19,7 @@ class Report:
     identities: list[dict] = field(default_factory=list)
     suppression_audit: list[dict] | None = None
     suppression_matches: dict[int, dict] = field(default_factory=dict)
+    judged: set[str] = field(default_factory=set)  # Checks that had something to look at.
 
     @property
     def incomplete(self) -> bool:
@@ -322,6 +325,8 @@ def iam_missing_fact_issue(
         "statements": "PolicyNormalization",
         "console_mfa": "ConsoleMFA",
         "key_stale": "GetAccessKeyLastUsed",
+        "root_keys": "GetAccountSummary",
+        "root_mfa": "GetAccountSummary",
     }.get(fact)
     failed = operation is not None and any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -441,7 +446,7 @@ def evaluate_snapshot(
         if not set(selected_checks) <= known:
             raise ValueError("Selected checks are absent from the selected services/snapshot")
         metadata["selected_checks"] = list(selected_checks)
-    findings = []
+    findings, judged = [], set()
     coverage = []
     identities = []
     for service, collection in snapshot.services.items():
@@ -518,7 +523,8 @@ def evaluate_snapshot(
                 or resource.data.get("identity_requested", False)
                 or selected_checks is not None
                 and any(
-                    identifier.startswith("AWSH-IAM-") and int(identifier.rsplit("-", 1)[1]) >= 7
+                    identifier.startswith("AWSH-IAM-")
+                    and int(identifier.rsplit("-", 1)[1]) in GOVERNANCE_RULES
                     for identifier in selected_checks
                 )
             )
@@ -575,7 +581,7 @@ def evaluate_snapshot(
             for check in checks:
                 identifier = check.identifier
                 rule = check.evaluator
-                if service == "iam" and rule.number >= 7:
+                if service == "iam" and rule.number in GOVERNANCE_RULES:
                     if (
                         not governance
                         or resource.resource_type not in {"role", "user"}
@@ -654,7 +660,7 @@ def evaluate_snapshot(
                                 resource, identifier, fact, collection.issues
                             )
                         )
-                    elif service == "iam" and rule.number <= 6:
+                    elif service == "iam" and rule.number not in GOVERNANCE_RULES:
                         issues.append(
                             iam_missing_fact_issue(resource, identifier, fact, collection.issues)
                         )
@@ -711,6 +717,7 @@ def evaluate_snapshot(
                     findings.extend(result)
                     found += len(result)
                     evaluated += 1
+                    judged.add(identifier)
                 except (ValueError, TypeError, KeyError, AttributeError):
                     missing += 1
                     issues.append(
@@ -752,7 +759,7 @@ def evaluate_snapshot(
                 "issues": issues,
             }
         )
-    report = Report(metadata, findings, coverage, identities)
+    report = Report(metadata, findings, coverage, identities, judged=judged)
     if selected_resources is not None:
         metadata["matched_resource_selectors"] = sorted(matched_resources)
         if report_unmatched:
