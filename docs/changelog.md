@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.14.1 — 2026-12-24
+
+Found by the first scans of a live AWS account.
+
+- IAM users without inline policies are read completely. AWS leaves that field out, which made every
+  scan of IAM with such a user incomplete.
+- `/paths` says so if the policies of an identity could not be read, and takes a hundredth of a second
+  instead of several seconds with the long policies that AWS manages.
+- `/cis` no longer passes "Trail log files are validated" if there is no trail.
+- Policies of service-linked roles are not reported any more: only AWS can change them.
+- A Lambda function whose role was deleted no longer makes the scan incomplete.
+- Profiles made with `aws login` work: the library they need is now installed.
+
 ## v0.14.0 — 2026-12-24
 
 - `/fix 3` shows how to correct a finding: what to check first, AWS CLI commands, a way back and

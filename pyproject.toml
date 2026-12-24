@@ -24,7 +24,8 @@ authors = [
   { name = "AWSherlock Contributors" }
 ]
 dependencies = [
-  "boto3>=1.43.94,<2",
+  # crt: profiles made with `aws login` need it.
+  "boto3[crt]>=1.43.94,<2",
   "typer>=0.12,<1.0",
   "rich>=14.2,<15",
   "jinja2>=3.1,<4",

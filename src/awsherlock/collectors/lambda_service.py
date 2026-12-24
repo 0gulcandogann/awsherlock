@@ -1,6 +1,9 @@
 """Regional Lambda metadata, no function code or environment values exported."""
 
 from datetime import date
+
+from botocore.exceptions import ClientError
+
 from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.common import (
     AWS_ERRORS,
@@ -9,6 +12,7 @@ from awsherlock.collectors.common import (
     InvalidResponse,
     collect_fact,
     error_message,
+    is_gone,
     items,
     text_field,
 )
@@ -92,13 +96,17 @@ def collect_lambda(context: ScanContext, *, today: date | None = None) -> Collec
                             if iam is None:
                                 iam = context.client("iam")
                             policies = []
-                            for policy_page in iam.get_paginator(
-                                "list_attached_role_policies"
-                            ).paginate(RoleName=role_name):
-                                for policy in items(policy_page, "AttachedPolicies"):
-                                    if not isinstance(policy, dict):
-                                        raise InvalidResponse()
-                                    policies.append(text_field(policy.get("PolicyArn")))
+                            try:
+                                for policy_page in iam.get_paginator(
+                                    "list_attached_role_policies"
+                                ).paginate(RoleName=role_name):
+                                    for policy in items(policy_page, "AttachedPolicies"):
+                                        if not isinstance(policy, dict):
+                                            raise InvalidResponse()
+                                        policies.append(text_field(policy.get("PolicyArn")))
+                            except ClientError as error:
+                                if not is_gone(error):
+                                    raise
                             roles[role] = policies
                         return roles[role]
 

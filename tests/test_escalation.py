@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 
 import pytest
 from typer.testing import CliRunner
@@ -234,3 +235,36 @@ def test_conclusion_counts_an_identity_with_several_ways_once():
     me = identity("role", "me", allow("iam:AttachRolePolicy iam:PutRolePolicy"))
     paths = escalation_paths(account(me))
     assert len(paths.found) == 2 and "themselves an administrator: 1." in conclusion(paths)
+
+
+def test_identities_whose_policies_were_not_read_are_named():
+    unread = identity("user", "half-read")
+    del unread.data["statements"]
+    paths = escalation_paths(account(unread, identity("role", "read")))
+    assert paths.unread_identities == ("half-read",)
+    assert to_dict(paths)["identities_not_read"] == ["half-read"]
+    assert conclusion(paths).endswith("Identities whose policies could not be read: 1.")
+
+
+def test_command_says_that_an_identity_was_not_read(tmp_path):
+    data = json.loads(DEMO.read_text(encoding="utf-8"))
+    role = next(r for r in data["services"]["iam"]["resources"] if r["resource_type"] == "role")
+    del role["data"]["statements"]
+    path = tmp_path / "facts.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = CliRunner().invoke(app, ["paths", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "1 identities could not be read" in " ".join(result.output.split())
+
+
+def test_long_managed_policies_do_not_make_it_slow(monkeypatch):
+    """Policies of AWS name thousands of actions; a live account once took five seconds."""
+    built = []
+    compiled = re.compile
+    monkeypatch.setattr(
+        "awsherlock.escalation.re.compile", lambda *args: built.append(args) or compiled(*args)
+    )
+    actions = " ".join(f"service{n}:Action{n}" for n in range(6000)) + " slow:Describe*"
+    many = [identity("role", f"role-{n}", attached=(arn("policy", "long"),)) for n in range(20)]
+    assert escalation_paths(account(identity("policy", "long", allow(actions)), *many)).found == ()
+    assert len(built) < 10

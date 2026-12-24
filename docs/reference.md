@@ -120,6 +120,8 @@ aws sso login --profile production
 awsherlock scan --profile production
 ```
 
+Profiles that sign in through the browser with `aws login --profile production` work the same way.
+
 To use the default credential chain:
 
 ```bash

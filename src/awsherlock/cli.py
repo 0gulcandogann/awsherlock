@@ -229,6 +229,8 @@ def paths_command(
     message(f"{len(paths.found)} paths. {len(paths.administrators)} identities are administrators.")
     if paths.unread:
         message(f"{len(paths.unread)} attached policies are not in this scan.", style=YELLOW)
+    if paths.unread_identities:
+        message(f"{len(paths.unread_identities)} identities could not be read.", style=YELLOW)
     message(LIMITS, style=YELLOW)
 
 

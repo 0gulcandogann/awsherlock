@@ -73,6 +73,11 @@ def error_message(error: Exception) -> str:
 AWS_ERRORS = (BotoCoreError, ClientError, InvalidResponse)
 
 
+def is_gone(error: ClientError) -> bool:
+    """Whether AWS says that the IAM entity does not exist, as opposed to refusing to tell."""
+    return error.response.get("Error", {}).get("Code") == "NoSuchEntity"
+
+
 def items(response: object, key: str) -> list:
     if not isinstance(response, dict) or not isinstance(response.get(key), list):
         raise InvalidResponse()

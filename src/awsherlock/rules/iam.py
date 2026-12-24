@@ -22,6 +22,10 @@ _INSIDE_ONE_RESOURCE = re.compile(
 )
 
 
+# Policies of service-linked roles. Only AWS can change them or attach them elsewhere.
+_AWS_ONLY = re.compile(r"arn:[^:]+:iam::aws:policy/aws-service-role/.+")
+
+
 def _too_wide(item: str, key: str) -> bool:
     if "*" not in item and "?" not in item:
         return False
@@ -49,6 +53,8 @@ class IAMRule:
                 and len(arn.split(":")) == 6
                 and arn.split(":")[4] == "aws"
             ]
+        elif self.number in (2, 3) and _AWS_ONLY.fullmatch(resource.resource_arn or ""):
+            matches = []
         elif self.number in (2, 3):
             key = "actions" if self.number == 2 else "resources"
             matches = [

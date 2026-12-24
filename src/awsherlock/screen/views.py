@@ -439,7 +439,9 @@ def benchmark_view(results: list[Result]) -> RenderableType:
     return section(BENCHMARK, line, Text(), table, Text(f"\n{BENCHMARK_LIMITS}", style=MUTED))
 
 
-def paths_view(items: list[PathItem], administrators: int, unread: int) -> RenderableType:
+def paths_view(
+    items: list[PathItem], administrators: int, unread: int, missing: int = 0
+) -> RenderableType:
     """Ways to become an administrator, one line each."""
     lines: list[RenderableType] = []
     if items:
@@ -463,6 +465,8 @@ def paths_view(items: list[PathItem], administrators: int, unread: int) -> Rende
     known = f"\n{administrators} identities are administrators already."
     if unread:
         known += f" {count(unread, 'attached policy', 'attached policies')} could not be read."
+    if missing:
+        known += f" {count(missing, 'identity', 'identities')} could not be read."
     lines.append(Text(known, style=MUTED))
     ending = f"{LIMITS} Type a number to open one." if items else LIMITS
     lines.append(Text(ending, style=MUTED))
