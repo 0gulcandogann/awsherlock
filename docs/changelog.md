@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.17.0 — 2026-12-24
 
 - Answers are shown while they are written: word by word with the Anthropic API, line by line with
   Kiro, and message by message with Codex and Amazon Bedrock, which hand out nothing smaller. Esc also
