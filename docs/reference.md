@@ -559,7 +559,7 @@ command needs no AWS credentials and never creates AWS clients.
 ### Review conservative investigation Leads
 
 `awsherlock leads facts.json` reads one normalized snapshot offline and emits a
-schema-v2 `investigation-leads` document. Five deterministic patterns correlate
+schema-v2 `investigation-leads` document. Seven deterministic patterns correlate
 already-observed security signals:
 
 - `LAMBDA-URL-BROAD-ROLE` links a Lambda Function URL without IAM authentication
@@ -572,6 +572,11 @@ already-observed security signals:
   same IAM role.
 - `AI-WORKLOAD-BROAD-EXECUTION-ROLE` links a Bedrock Agent or AgentCore Runtime
   Version to broad IAM permission findings on its exact execution role.
+- `PIPELINE-ENTRY-BROAD-ROLE` links a build that pull requests can start to the
+  broad AWS-managed policy of its own role.
+- `PUBLIC-ECS-SERVICE-BROAD-ROLE` links an ECS service with public addresses to
+  the broad role of its containers. Scan `iam,ecs` to include inline and custom
+  policies; `ecs` alone sees only attached AWS-managed ones.
 
 The output retains coverage and normalized supporting Finding and Relationship
 references; incomplete coverage exits 1. Relationship-dependent patterns need
@@ -1677,6 +1682,9 @@ Run `awsherlock scan --services config,ecr,ecs,eks,sqs,sns,apigateway --region e
 | AWSH-APIGW-001 | API routes answer without authorization | MEDIUM |
 | AWSH-APIGW-002 | API stage keeps no access log | LOW |
 
+The Lead `PUBLIC-ECS-SERVICE-BROAD-ROLE` joins AWSH-ECS-003 with the broad role of the same
+service's containers. Security groups are not evaluated.
+
 | Service | Required reads |
 | --- | --- |
 | AWS Config | `config:DescribeConfigurationRecorders`, `config:DescribeConfigurationRecorderStatus` |
@@ -1884,7 +1892,7 @@ screens. Scan JSON, snapshots, Leads, Evidence Packs and exit codes are unchange
 Version [0.5.1](releases/v0.5.1.md) derives contextual investigations from all existing Leads,
 separates observations/inferences/unknowns, explains bounded priority and adds an
 offline SVG graph to scoped HTML reports. Existing scan JSON, Evidence Packs,
-Lead Delta, five Lead rules and snapshot v1/v2 compatibility remain intact.
+Lead Delta, Lead rules and snapshot v1/v2 compatibility remain intact.
 Live AWS validation has not been executed for this release preparation.
 
 Version [0.5.0](releases/v0.5.0.md) adds evidence-aware Lead Delta with

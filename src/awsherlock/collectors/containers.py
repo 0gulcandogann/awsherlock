@@ -4,6 +4,7 @@ Task definitions contain environment values. None of them may leave this module:
 of variables that look like secrets are kept.
 """
 
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from fnmatch import fnmatchcase
 from ipaddress import ip_network
@@ -26,8 +27,8 @@ from awsherlock.collectors.common import (
     side_by_side,
     text_field,
 )
-from awsherlock.collectors.pipeline_roles import RolePolicies
-from awsherlock.models import Resource
+from awsherlock.collectors.pipeline_roles import RolePolicies, reference, runs_as
+from awsherlock.models import Relationship, RelationshipEvidence, RelationshipType, Resource
 from awsherlock.resource_policy import statements
 
 _SERVICES = 10  # DescribeServices accepts at most 10 names.
@@ -158,7 +159,7 @@ def _secret_like_names(definition: dict) -> list[str]:
 
 
 def _read_task_definition(
-    context: ScanContext, client: Any, roles: RolePolicies, arn: str
+    context: ScanContext, client: Any, roles: RolePolicies, arn: str, task_roles: dict[str, str]
 ) -> CollectionResult:
     result = CollectionResult()
     name = arn.rsplit("/", 1)[-1]
@@ -173,6 +174,8 @@ def _read_task_definition(
         result.issues.append(CollectionIssue(name, "DescribeTaskDefinition", error_message(error)))
         return result
     role = definition.get("taskRoleArn")
+    if role:
+        task_roles[arn] = role
     for fact, operation, value in (
         ("privileged", "DescribeTaskDefinition", lambda: _privileged(definition)),
         ("secret_like_names", "DescribeTaskDefinition", lambda: _secret_like_names(definition)),
@@ -187,9 +190,26 @@ def _public_ip(entry: dict) -> bool:
     return network.get("assignPublicIp") == "ENABLED"
 
 
+def _links(service: Resource, task: Resource, role: str | None) -> Iterator[Relationship]:
+    """What a service starts, and the role its containers get."""
+    yield Relationship(
+        source=reference(service),
+        relationship_type=RelationshipType.USES,
+        target=reference(task),
+        evidence=(
+            RelationshipEvidence(
+                service="ecs", fact="task_definition", operation="DescribeServices"
+            ),
+        ),
+    )
+    edge = runs_as(service, role, "DescribeTaskDefinition", fact="task_role") if role else None
+    if edge is not None:
+        yield edge
+
+
 def collect_ecs(context: ScanContext) -> CollectionResult:
     """Only what services use. A task that is started by hand or by a schedule is not seen."""
-    definitions: dict[str, None] = {}
+    started: list[tuple[Resource, str]] = []  # A service and the task definition it uses.
     clients: list[Any] = []
 
     def listed(client: Any) -> Iterator[str]:
@@ -219,18 +239,25 @@ def collect_ecs(context: ScanContext) -> CollectionResult:
                 result.resources.append(service)
                 service.data["public_ip"] = _public_ip(entry)
                 if entry.get("taskDefinition"):  # Task sets have their own instead.
-                    definitions[text_field(entry["taskDefinition"])] = None
+                    started.append((service, text_field(entry["taskDefinition"])))
         except AWS_ERRORS as error:
             result.issues.append(CollectionIssue(place, "DescribeServices", error_message(error)))
         return result
 
     result = read_region(context, "ecs", "Amazon ECS", "ListClusters", listed, read)
-    roles = RolePolicies(context)
-    result.add(
-        side_by_side(
-            lambda arn: _read_task_definition(context, clients[0], roles, arn), sorted(definitions)
-        )
+    # ARNs from before 2018 leave the cluster out, so services of two clusters can share one.
+    # It is then unknown which of them a link belongs to.
+    named = Counter(service.resource_arn for service in result.resources)
+    roles, task_roles = RolePolicies(context), {}
+    definitions = side_by_side(
+        lambda arn: _read_task_definition(context, clients[0], roles, arn, task_roles),
+        sorted({arn for _, arn in started}),
     )
+    result.add(definitions)
+    tasks = {task.resource_arn: task for task in definitions.resources}
+    for service, arn in started:
+        if named[service.resource_arn] == 1:
+            result.relationship_observations += _links(service, tasks[arn], task_roles.get(arn))
     return result
 
 

@@ -4,6 +4,12 @@
 
 - `/fix` says what AWS charges after a correction, with a price and the page of the service, for example
   that a NAT gateway costs about $38 a month. The README says what a scan costs.
+- `/leads` connects ECS too: a service that gives its tasks public addresses and whose containers run with
+  a broad role is one lead (`PUBLIC-ECS-SERVICE-BROAD-ROLE`). Scan `iam,ecs` to include inline and custom
+  policies.
+- `awsherlock investigate` can export the lead about builds that pull requests start. It stopped with
+  `UNSUPPORTED_SUPPORTING_CHECK`.
+- A lead about a role without an owner is no longer `BLOCKED` when a CodePipeline pipeline uses the role.
 
 ## v0.17.0 — 2026-12-24
 

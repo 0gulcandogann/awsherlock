@@ -4,7 +4,7 @@
 
 This is an offline observation comparison, not a remediation or attack-path
 assessment. Each snapshot is validated and evaluated independently, then its
-existing five Lead rules run against **only its own** Findings and Relationships.
+existing Lead rules run against **only its own** Findings and Relationships.
 Different scan IDs are expected; evidence is never combined across scans.
 
 Without `--include-leads`, diff JSON remains document v1, console output and
@@ -39,7 +39,7 @@ on the same positive edge does not change the security predicate: it permits
 `STILL_OBSERVED` / security support `EQUAL` / provenance `CHANGED`. The actual
 before/after relationship provenance remains in the export.
 
-## Five existing predicate requirements
+## Predicate requirements
 
 All joins use exact account, region, service, resource type, resource ID and
 compatible non-null ARNs. IAM roles must have global region `null`. A broad IAM
@@ -52,6 +52,8 @@ predicate means any of `AWSH-IAM-001`, `002`, `003` on the exact role.
 | `UNOWNED-BROAD-IAM-WORKLOAD-ROLE` | Exact role: `IAM-007` AND broad Finding AND incoming workload `RUNS_AS`. | Validated owner/profile plus approval declarations falsify `007`, or all three broad evaluators return no Finding with complete policy context. |
 | `STALE-BROAD-IAM-ROLE` | Exact role: `IAM-009` AND broad Finding. | Recorded usage falsifies `009`, or complete policy facts falsify all three broad checks. Unknown/no-record tracking cannot establish a negative usage witness. |
 | `AI-WORKLOAD-BROAD-EXECUTION-ROLE` | Bedrock agent or exact AgentCore runtime-version positive `RUNS_AS` to global IAM role with a broad Finding. | Authoritative, unambiguous exact role binding plus complete role policy facts falsify all three broad checks. Bedrock requires the collected execution-role fact and consistent positive edge; AgentCore requires a validated version-specific identity binding. No latest-version or production-traffic assumptions. |
+| `PIPELINE-ENTRY-BROAD-ROLE` | Exact project: `CB-001` AND `004`. `RUNS_AS` is optional context. | Registered evaluator returns no Finding for validated `pull_request_access` or `role_policies`. |
+| `PUBLIC-ECS-SERVICE-BROAD-ROLE` | Exact service: `ECS-003`, positive `RUNS_AS` to an exact IAM role, and either `ECS-004` on the task definition it `USES` or a broad Finding on that role. | Validated `public_ip` falsifies `003`. A narrower task role alone does not: a policy that was not read may still be broad. |
 
 Negative witnesses require a unique collected resource, a validated locator,
 the check's required facts, and successful registered evaluation. A matching
@@ -85,7 +87,7 @@ witnesses and positive support, never a confirmed evidence change.
 Security support explicitly projects Finding references and normalized evidence,
 relationship endpoint identities/types, related-resource identities and existing
 observed statement codes. It never relies on dataclass equality (`compare=False`
-fields exist). Lists in these five patterns' Finding evidence are treated as
+fields exist). Lists in these patterns' Finding evidence are treated as
 sets; ordering/duplicates, prose, timestamps and scan IDs are not security changes.
 Finding severity and Lead priority remain separate display concepts.
 

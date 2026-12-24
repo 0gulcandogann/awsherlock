@@ -510,6 +510,7 @@ def test_snapshot_is_evaluated_once_and_registry_is_exact(monkeypatch):
         "STALE-BROAD-IAM-ROLE",
         "AI-WORKLOAD-BROAD-EXECUTION-ROLE",
         "PIPELINE-ENTRY-BROAD-ROLE",
+        "PUBLIC-ECS-SERVICE-BROAD-ROLE",
     ]
     assert [rule.priority.value for rule in CORRELATION_RULES] == [
         "HIGH",
@@ -517,6 +518,7 @@ def test_snapshot_is_evaluated_once_and_registry_is_exact(monkeypatch):
         "MEDIUM",
         "MEDIUM",
         "MEDIUM",
+        "HIGH",
         "HIGH",
     ]
 
