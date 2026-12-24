@@ -103,13 +103,13 @@ def test_successful_resources_survive_later_page_failure(failure):
             },
             {},
         )
+        stub.add_client_error(
+            "list_keys", failure, "secret", expected_params={"Marker": "page-two"}
+        )
         stub.add_response(
             "describe_key",
             {"KeyMetadata": {"KeyId": key_id, "Arn": arn, "KeyManager": "AWS"}},
             {"KeyId": key_id},
-        )
-        stub.add_client_error(
-            "list_keys", failure, "secret", expected_params={"Marker": "page-two"}
         )
         snapshot = capture_snapshot(context(client, measurements), ["kms"])
         report = evaluate_snapshot(snapshot)

@@ -25,6 +25,7 @@ from awsherlock.aws.session import (
     verify_account_id,
 )
 from awsherlock.snapshot import (
+    SERVICES_AT_ONCE,
     SnapshotError,
     capture_snapshot,
     read_snapshot,
@@ -1013,7 +1014,7 @@ def scan(
             "--max-workers",
             min=1,
             max=len(SERVICES),
-            help="Maximum concurrent service collectors per live scope (default: 1). Bounds collector tasks, not AWS API request rate.",
+            help="Maximum concurrent service collectors per live scope (default: 4). Bounds collector tasks, not AWS API request rate.",
             rich_help_panel="Execution and display",
         ),
     ] = None,
@@ -1197,7 +1198,7 @@ def scan(
     offline = snapshot_path is not None and not organization
     if offline and max_workers is not None:
         raise typer.BadParameter("--max-workers requires a live scan.", param_hint="--max-workers")
-    worker_count = max_workers if max_workers is not None else 1
+    worker_count = max_workers if max_workers is not None else SERVICES_AT_ONCE
     if measurements_file is not None and (offline or preview):
         raise typer.BadParameter("--measurements-file requires a live scan without --preview.")
     identity_extra = (
@@ -2263,7 +2264,7 @@ def snapshot_command(
             "--max-workers",
             min=1,
             max=len(SERVICES),
-            help="Maximum concurrent service collectors per live scope (default: 1). Bounds collector tasks, not AWS API request rate.",
+            help="Maximum concurrent service collectors per live scope (default: 4). Bounds collector tasks, not AWS API request rate.",
         ),
     ] = None,
     color: Annotated[
