@@ -86,7 +86,9 @@ def reference(resource: Resource) -> ResourceRef:
     )
 
 
-def runs_as(resource: Resource, role_arn: str, operation: str) -> Relationship | None:
+def runs_as(
+    resource: Resource, role_arn: str, operation: str, *, fact: str = "service_role"
+) -> Relationship | None:
     """Link a resource to its exact role in the same account."""
     match = _ROLE.fullmatch(role_arn) if isinstance(role_arn, str) else None
     if match is None or match["account"] != resource.account_id:
@@ -102,9 +104,5 @@ def runs_as(resource: Resource, role_arn: str, operation: str) -> Relationship |
             resource_id=match["name"],
             resource_arn=role_arn,
         ),
-        evidence=(
-            RelationshipEvidence(
-                service=resource.service, fact="service_role", operation=operation
-            ),
-        ),
+        evidence=(RelationshipEvidence(service=resource.service, fact=fact, operation=operation),),
     )

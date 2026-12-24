@@ -51,6 +51,10 @@ EVIDENCE_FIELDS = {
     "AWSH-LAMBDA-002": {"role_policies": [str]},
     "AWSH-EC2-004": {"metadata": {"endpoint": str, "tokens": str}},
     "AWSH-EC2-005": {"addresses": [str]},
+    "AWSH-CB-001": {"pull_request_access": str},
+    "AWSH-CB-004": {"role_policies": [str]},
+    "AWSH-ECS-003": {"public_ip": {"assign_public_ip": bool}},
+    "AWSH-ECS-004": {"role_policies": [str]},
     "AWSH-IAM-001": {"attached": [str]},
     "AWSH-IAM-002": {"statements": [STATEMENT]},
     "AWSH-IAM-003": {"statements": [STATEMENT]},
@@ -143,6 +147,27 @@ COVERAGE_OPERATIONS = {
             "RequiredCollection",
         }
     ),
+    "codebuild": frozenset(
+        {
+            "Region",
+            "ListProjects",
+            "BatchGetProjects",
+            "WebhookFilters",
+            "ListAttachedRolePolicies",
+        }
+    ),
+    "codepipeline": frozenset(
+        {"Region", "ListPipelines", "GetPipeline", "ListAttachedRolePolicies"}
+    ),
+    "ecs": frozenset(
+        {
+            "Region",
+            "ListClusters",
+            "DescribeServices",
+            "DescribeTaskDefinition",
+            "ListAttachedRolePolicies",
+        }
+    ),
 }
 EVALUATION_OPERATIONS = frozenset(
     {"RequiredFact", "RuleEvaluation", "CheckSelection", "ResourceSelection"}
@@ -160,6 +185,8 @@ RELATIONSHIP_OPERATIONS = {
     ("ec2", "service_role", "ec2"): frozenset({"GetInstanceProfile"}),
     ("codebuild", "service_role", "codebuild"): frozenset({"BatchGetProjects"}),
     ("codepipeline", "service_role", "codepipeline"): frozenset({"GetPipeline"}),
+    ("ecs", "task_definition", "ecs"): frozenset({"DescribeServices"}),
+    ("ecs", "task_role", "ecs"): frozenset({"DescribeTaskDefinition"}),
     ("bedrock", "execution_role_arn", "bedrock"): frozenset({"GetAgent"}),
     ("agentcore", "execution_role_arn", "agentcore"): frozenset({"GetAgentRuntime"}),
     ("agentcore", "live_version", "agentcore"): frozenset({"GetAgentRuntimeEndpoint"}),
@@ -254,12 +281,22 @@ def _validate_selection(lead: dict) -> None:
     # EC2's local predicates have an additional broad-role support requirement.
     if rule.pattern_id == "PUBLIC-EC2-IMDSV1-BROAD-ROLE":
         required = (*required, BROAD)
+    # The broad role shows on the task definition, or only in the IAM scan.
+    if rule.pattern_id == "PUBLIC-ECS-SERVICE-BROAD-ROLE":
+        required = (*required, ("AWSH-ECS-004", *BROAD))
     if any(not identifiers.intersection(group) for group in required):
         raise InvestigationError("REQUIRED_FINDING_UNAVAILABLE")
     if rule.requires_relationships and not lead["relationships"]:
         raise InvestigationError("REQUIRED_RELATIONSHIP_UNAVAILABLE")
     for edge in lead["relationships"]:
         source, target = _resource_key(edge["source"]), _resource_key(edge["target"])
+        if (
+            rule.pattern_id == "PUBLIC-ECS-SERVICE-BROAD-ROLE"
+            and edge["type"] == "USES"
+            and source in subjects
+            and target[2:4] == ("ecs", "task-definition")
+        ):
+            continue
         incoming = rule.pattern_id == "UNOWNED-BROAD-IAM-WORKLOAD-ROLE"
         if (
             edge["type"] != "RUNS_AS"
