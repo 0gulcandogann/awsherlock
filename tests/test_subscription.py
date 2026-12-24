@@ -31,6 +31,12 @@ if arguments[:2] == ["login", "status"]:
     print({"key": "Logged in using an API key - sk-1", "out": "Not logged in"}.get(
         mode, "Logged in using ChatGPT"), file=sys.stderr)
     sys.exit(mode == "out")
+if arguments == ["--version"]:
+    print((here / "version").read_text() if (here / "version").exists() else "codex-cli 0.179.0")
+    sys.exit()
+if mode == "refuses" and any("include_permissions" in part for part in arguments):
+    print("unknown setting", file=sys.stderr)
+    sys.exit(1)
 if arguments[:2] == ["features", "list"]:
     print("shell_tool stable true\nunified_exec stable true\nother stable true")
     sys.exit()
@@ -41,6 +47,9 @@ from awsherlock.snapshot import read_snapshot
 
 prompt = sys.stdin.read()
 folder = Path.cwd()
+instructions = folder / "instructions.md"
+if instructions.exists():
+    (here / "instructions").write_text(instructions.read_text(encoding="utf-8"), encoding="utf-8")
 with (here / "calls").open("a", encoding="utf-8") as calls:
     calls.write(json.dumps({"arguments": arguments, "prompt": prompt, "folder": str(folder)}) + "\n")
 
@@ -270,3 +279,39 @@ def test_agent_command_uses_the_plan(program):
 def test_claude_is_not_a_provider():
     result = CliRunner().invoke(app, ["agent", "Hi", "--provider", "claude"])
     assert result.exit_code == 2 and "awsherlock claude" in " ".join(result.output.split())
+
+
+def test_codex_gets_our_instructions_instead_of_its_own(program):
+    CodexAgent(demo()).ask("Which key first?")
+    call = program.calls[0]
+    settings = [b for a, b in zip(call["arguments"], call["arguments"][1:]) if a == "-c"]
+    assert "agents.enabled=false" in settings and "skills.include_instructions=false" in settings
+    path = next(s for s in settings if s.startswith("model_instructions_file="))
+    assert call["folder"] in path  # Inside the private folder that is deleted afterwards.
+    text = (program.folder / "instructions").read_text(encoding="utf-8")
+    assert "You are AWSherlock" in text and "Use only the awsherlock tools" in text
+    assert "You are AWSherlock" not in call["prompt"]  # Not paid for twice.
+    assert "Question: Which key first?" in call["prompt"]
+
+
+@pytest.mark.parametrize("shown", ["codex-cli 0.150.2", "strange"])
+def test_older_codex_keeps_the_instructions_in_the_question(program, shown):
+    (program.folder / "version").write_text(shown)
+    CodexAgent(demo()).ask("Which key first?")
+    call = program.calls[0]
+    assert (
+        "You are AWSherlock" in call["prompt"] and "agents.enabled=false" not in call["arguments"]
+    )
+
+
+def test_a_refused_setting_does_not_cost_the_answer(program):
+    program.mode("refuses")
+    agent = CodexAgent(demo())
+    assert "Fix it" in agent.ask("One?").text and "Fix it" in agent.ask("Two?").text
+    assert [("You are AWSherlock" in call["prompt"]) for call in program.calls] == [True, True]
+
+
+def test_a_real_failure_is_not_tried_twice(program):
+    program.mode("limit")
+    answer = CodexAgent(demo()).ask("One?")
+    assert "limit" in answer.stopped and len(program.calls) == 1
