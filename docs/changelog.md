@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- The root user is checked: access keys (`AWSH-IAM-013`) and a missing second factor (`AWSH-IAM-014`),
+  both critical, also as requirements 1.3 and 1.4 in `/cis`. This needs one more read permission,
+  `iam:GetAccountSummary`, which `SecurityAudit` includes.
+- Policies that only allow writing logs are no longer reported as wildcard resources. Every Lambda
+  function has such a policy.
+- The notice about a new version no longer comes up to a day late. While PyPI knows of no newer
+  version, the screen asks it again after four hours instead of after a day.
+- `/coverage` says in plain words which settings could not be checked, why, and what to do about it,
+  such as the IAM action to allow. `/coverage s3` shows one service.
+
+## v0.15.0 — 2026-12-24
+
 - The cards beside the conversation no longer flicker. After each line the particles painted over
   their text for up to a second.
 - Esc stops a scan, a measurement or a question. Ctrl+C does it too when the line is empty.
@@ -12,6 +24,11 @@
   `AWSHERLOCK_NO_HISTORY=1` turns that off.
 - `/fix 1` works after `/leads`, `/cicd`, `/load` and `/paths` too.
 - Pasted text with several lines is taken completely. Before, only its first line was.
+- Scans are faster. `awsherlock scan` and `snapshot` read four services at the same time, like the
+  screen already did; `--max-workers 1` reads them one after the other as before. IAM users, Lambda
+  functions, KMS keys, secrets and DynamoDB tables are read side by side everywhere.
+- The progress bar moves with each service that is finished. With several services at the same time
+  it stood still until the last one was done.
 
 ## v0.14.1 — 2026-12-24
 

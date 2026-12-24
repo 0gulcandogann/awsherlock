@@ -492,6 +492,9 @@ class HarnessApp(App[str]):
                 for word in (item.finding.severity.value.lower(), item.finding.service)
             )
             found = [(word, views.count(number, "finding")) for word, number in counts.items()]
+        elif command == "/coverage":
+            partial = {row["service"]: "" for row in self._coverage() if row["issues"]}
+            found = list(partial.items())
         elif command == "/fix":
             found = [
                 (str(number), f"{item.finding.title}, {item.finding.resource_id}")
@@ -1034,8 +1037,17 @@ class HarnessApp(App[str]):
         return Path(f"{name}-{datetime.now():%Y%m%d-%H%M%S}{ending}").resolve()
 
     def command_coverage(self, value: str) -> None:
-        if self.need_scans():
-            self.show(views.coverage_view(self.scans))
+        if not self.need_scans():
+            return
+        only = value.lower() or None
+        if only and not any(only == row["service"] for row in self._coverage()):
+            self.problem("That service was not scanned. Example: /coverage s3")
+            return
+        saved = self.session is not None and not self.session.can_scan
+        self.show(views.coverage_view(self.scans, only, saved=saved))
+
+    def _coverage(self) -> list[dict]:
+        return [row for scan in self.scans for row in scan.report.coverage]
 
     def command_cicd(self, value: str) -> None:
         """Read workflow files only. AWS roles come from scans already on the page."""

@@ -26,6 +26,16 @@ _INSIDE_ONE_RESOURCE = re.compile(
 _AWS_ONLY = re.compile(r"arn:[^:]+:iam::aws:policy/aws-service-role/.+")
 
 
+# What a workload needs to write its own logs. Every Lambda function gets it, and on "*" it
+# still reads nothing and changes nothing else.
+_WRITE_LOGS = {"logs:createloggroup", "logs:createlogstream", "logs:putlogevents"}
+
+
+def _only_writes_logs(statement: dict) -> bool:
+    named = {action.lower() for action in statement["actions"]}
+    return named <= _WRITE_LOGS and not (statement["not_actions"] or statement["not_resources"])
+
+
 def _too_wide(item: str, key: str) -> bool:
     if "*" not in item and "?" not in item:
         return False
@@ -61,6 +71,7 @@ class IAMRule:
                 statement
                 for statement in value
                 if statement["effect"] == "Allow"
+                and not _only_writes_logs(statement)
                 and (
                     statement[f"not_{key}"] or any(_too_wide(item, key) for item in statement[key])
                 )
@@ -136,4 +147,61 @@ IAM_RULES = (
     ),
 )
 
-IAM_RULES += IDENTITY_RULES
+
+@dataclass(frozen=True)
+class RootRule:
+    """The root user can do everything, and no policy limits it."""
+
+    number: int
+    required_fact: str
+    title: str
+    remediation: str
+
+    def evaluate(self, resource: Resource) -> list[Finding]:
+        if self.required_fact not in resource.data:
+            raise ValueError("Required root user facts were not collected")
+        value = resource.data[self.required_fact]
+        if self.required_fact == "root_keys":
+            wrong = value["present"]
+        else:  # Without a password nobody can sign in, so there is nothing to protect.
+            wrong = value["sign_in"] and not value["mfa"]
+        if not wrong:
+            return []
+        return [
+            Finding(
+                id=f"AWSH-IAM-{self.number:03}",
+                title=self.title,
+                description=(
+                    "The root user has every permission in the account, and no policy can limit it."
+                ),
+                severity=Severity.CRITICAL,
+                service="iam",
+                account_id=resource.account_id,
+                region=None,
+                resource_id=resource.resource_id,
+                resource_arn=resource.resource_arn,
+                evidence={self.required_fact: value},
+                risk="Whoever gets hold of these credentials controls the whole account.",
+                remediation=self.remediation,
+                references=[
+                    "https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html"
+                ],
+            )
+        ]
+
+
+ROOT_RULES = (
+    RootRule(
+        13,
+        "root_keys",
+        "Root user has access keys",
+        "Use a role or an IAM Identity Center user instead, then delete the root user's keys.",
+    ),
+    RootRule(
+        14,
+        "root_mfa",
+        "Root user has no second factor",
+        "Register a passkey, a security key or an authenticator app for the root user.",
+    ),
+)
+IAM_RULES += IDENTITY_RULES + ROOT_RULES

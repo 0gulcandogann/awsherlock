@@ -253,9 +253,10 @@ different evidence is retained. Resource/check counts represent collection and
 evaluation observations across the selected scopes. Other regions remain outside
 the selected scope, and failures retain incomplete coverage and exit code 1.
 
-`--max-workers` is an opt-in live-scan performance control. The default `1`
-preserves serial collection; larger values run independent selected service
-collectors concurrently inside one account/region scope. Account and region loops
+`--max-workers` says how many services a live scan reads at the same time inside one
+account/region scope. The default is `4`; `1` reads them one after the other. Inside a
+service, listed resources are read side by side too: up to four for IAM and eight for S3,
+Lambda, KMS, Secrets Manager and DynamoDB. Account and region loops
 remain sequential, results retain registry order, and relationships/evaluation run
 only after collection is assembled. The option bounds collector tasks, not AWS API
 requests per second; SDK retries and service throttling still apply. Offline replay
@@ -388,7 +389,7 @@ awsherlock snapshot --help
 | `--update` | Off | Install the newest release; requires network access. See [updates](#update-or-remove). |
 | `--update-main` | Off | Install unreleased changes from GitHub main; requires Git and network access. |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
-| `--list-checks` | Off | List all 48 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks and two CodePipeline checks are opt-in. |
+| `--list-checks` | Off | List all 50 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks and two CodePipeline checks are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
 | `--describe-check ID` | Not selected | Explain a supported check, required fact, remediation and scope; IDs are case-insensitive. Example: `AWSH-CT-001`. No AWS calls. |
 | `--color MODE` | `auto` | `auto`, `always` or `never`; honors `NO_COLOR`. Place before eager `--help`/`--version` to style them. |
@@ -474,7 +475,7 @@ rules or add a Lead-based exit threshold.
 
 ### Compare with the CIS benchmark
 
-`awsherlock cis facts.json` arranges findings by 13 requirements of the CIS AWS Foundations Benchmark 5.0.0.
+`awsherlock cis facts.json` arranges findings by 15 requirements of the CIS AWS Foundations Benchmark 5.0.0.
 Give several snapshots of one account for several regions. The numbers follow
 [AWS's table](https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
 
@@ -733,7 +734,7 @@ option name in full.
 | `--connect-timeout SECONDS` | SDK default | Finite positive socket connection timeout, at most 3600 seconds. |
 | `--read-timeout SECONDS` | SDK default | Finite positive socket read timeout, at most 3600 seconds. |
 | `--timeout SECONDS` | SDK defaults | Set both request timeouts; cannot be combined with either separate timeout flag. Not an overall scan deadline. |
-| `--max-workers N` | `1` | Maximum concurrent service collectors per live scope. Values above one enable bounded service-level threads; account and region traversal stays sequential. This bounds collector tasks, not AWS API request rate, and is unavailable for offline replay. |
+| `--max-workers N` | `4` | Maximum concurrent service collectors per live scope. `1` reads one service after the other; account and region traversal stays sequential. This bounds collector tasks, not AWS API request rate, and is unavailable for offline replay. |
 | `--color MODE` | `auto` / inherited top-level preference | Override terminal colors with `auto`, `always` or `never`. JSON payloads remain unstyled. |
 | `--stats` | Off | Write measured elapsed time and resource/check/finding counts to stderr; no API-call count claims. |
 | `--measurements-file PATH` | Off | Live scans only: write version-1 SDK invocation counts and collection timing samples to a new JSON file, separate from reports and snapshots. Authentication calls and HTTP retries are excluded. |
@@ -788,7 +789,7 @@ it is different from scan's `--output FORMAT`.
 | `--connect-timeout SECONDS` | SDK default | Finite positive socket connection timeout, at most 3600 seconds. |
 | `--read-timeout SECONDS` | SDK default | Finite positive socket read timeout, at most 3600 seconds. |
 | `--timeout SECONDS` | SDK defaults | Set both request timeouts; cannot be combined with either separate timeout flag. |
-| `--max-workers N` | `1` | Maximum concurrent service collectors for this live snapshot capture; bounds collector tasks, not AWS API request rate. |
+| `--max-workers N` | `4` | Maximum concurrent service collectors for this live snapshot capture; bounds collector tasks, not AWS API request rate. |
 | `--color MODE` | `auto` / inherited top-level preference | `auto`, `always` or `never`; honors `NO_COLOR`. |
 
 ```bash
@@ -855,7 +856,7 @@ it shows the account, the model and what is known so far.
 | `/diff`, or `/diff before.json` | What changed since the scan before, or since a saved one |
 | `/save`, or `/save before.json` | Save this scan for `/open` and `/diff` |
 | A number | Open that item from the last list |
-| `/coverage` | See what could not be checked |
+| `/coverage`, or `/coverage s3` | See what could not be checked, why, and what to do, such as the IAM action to allow |
 | `/load`, or `/load load.json` | What is growing, near a limit or unable to scale |
 | `/cicd`, or `/cicd path/to/repo` | Check GitHub Actions files |
 | `/report`, or `/report name.html` | Save the HTML report. Existing files are never replaced. |
@@ -1319,11 +1320,12 @@ Managed policies use the default version; inline policies are included. IAM is
 global and scanned once. Group attachments are reported on the group. Policy
 checks are risk indicators, not effective-permission simulation: conditions,
 explicit denies, boundaries, and SCPs may restrict access. Wildcard resources
-are necessary for some actions. Stale passwords/root credentials are not checked.
+are necessary for some actions. Statements that only allow writing logs are not
+reported for them. Stale passwords are not checked.
 
 Required reads: `iam:GetAccountAuthorizationDetails`, `iam:GetLoginProfile`,
-`iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`.
-For the six core checks, a missing normalized fact names its check ID in
+`iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`,
+`iam:GetAccountSummary`. For the eight core checks, a missing normalized fact names its check ID in
 coverage. A matching per-resource policy, console-MFA or key-last-used failure
 is reported separately; otherwise the fact is absent from the snapshot.
 Inactive keys are excluded from the stale-key check. Key IDs and raw policy
@@ -1647,10 +1649,12 @@ attached AWS-managed policies are read; inline and custom policies need the IAM 
 | --- | --- | --- |
 | AWSH-IAM-001 | AWS AdministratorAccess directly attached | HIGH |
 | AWSH-IAM-002 | Allow statement uses wildcard actions or NotAction | MEDIUM |
-| AWSH-IAM-003 | Allow statement uses wildcard resources or NotResource. A wildcard AWS requires below one named bucket, log group, table or secret does not count | MEDIUM |
+| AWSH-IAM-003 | Allow statement uses wildcard resources or NotResource. A wildcard AWS requires below one named bucket, log group, table or secret does not count, nor does a statement that only writes logs | MEDIUM |
 | AWSH-IAM-004 | Console user has no registered MFA device | HIGH |
 | AWSH-IAM-005 | Active access key is older than 90 days | MEDIUM |
 | AWSH-IAM-006 | Active access key unused for over 90 days, or never used and older than 90 days | MEDIUM |
+| AWSH-IAM-013 | Root user has access keys | CRITICAL |
+| AWSH-IAM-014 | Root user can sign in and has no MFA device. Without a root password, as in many member accounts, there is no finding | CRITICAL |
 | AWSH-EC2-001 | Security group permits internet-wide SSH | HIGH |
 | AWSH-EC2-002 | Security group permits internet-wide RDP | HIGH |
 | AWSH-EC2-003 | Security group permits internet-wide access to a listed database port | HIGH |
@@ -1738,8 +1742,9 @@ changes nothing and shows the command to type.
 `--update` installed GitHub main and there was no notice, so update once with
 `pipx upgrade awsherlock`.
 
-**The check.** The screen asks `https://pypi.org/pypi/awsherlock/json` for the newest version at most
-once a day and keeps the answer in `~/.awsherlock/update.json`. The request carries no version,
+**The check.** The screen asks `https://pypi.org/pypi/awsherlock/json` for the newest version when it
+opens, at most every four hours, or once a day after it found a newer one. It keeps the answer in
+`~/.awsherlock/update.json`. The request carries no version,
 account or computer details. Without a connection nothing is shown. Commands in scripts and CI
 never ask. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns the check off.
 

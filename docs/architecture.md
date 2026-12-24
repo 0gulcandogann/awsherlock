@@ -8,7 +8,7 @@ adds no dependencies or AWS API calls.
 
 1. `aws/session.py` verifies the caller/expected account and creates `ScanContext`.
    Collectors receive that context and use its cached SDK clients.
-2. `registry.py` describes 13 services, seven default selections, 48 checks and
+2. `registry.py` describes 13 services, seven default selections, 50 checks and
    normalized fact allowlists. Collectors retain valid facts alongside sanitized
    `CollectionIssue` failures. No secret-value retrieval occurs.
 3. `snapshot.py` saves normalized Resources and positive Relationships as schema
@@ -71,7 +71,7 @@ checks match `awsherlock agent`. AWS text is always passed as literal text, neve
 Textual is imported only here. See the
 [design](superpowers/specs/2026-12-23-harness-screen-design.md).
 
-`updates.py` asks PyPI for the newest version at most once a day, only for a person at the screen,
+`updates.py` asks PyPI for the newest version at most every four hours, only for a person at the screen,
 and installs it only on `/update` or `--update`, with the installer AWSherlock came from.
 
 `escalation.py` reads the IAM facts of a whole snapshot for ways to become administrator. It is not a

@@ -80,7 +80,7 @@ def test_unclear_answers_are_ignored(monkeypatch, body):
     assert updates.fetch_latest() is None and updates.available() is None
 
 
-def test_pypi_is_asked_once_a_day_and_learns_nothing(monkeypatch):
+def test_a_new_version_is_asked_about_once_a_day_and_pypi_learns_nothing(monkeypatch):
     asked = answer(monkeypatch, release("99.0.0"))
     now = 1_800_000_000.0
     monkeypatch.setattr(updates, "time", lambda: now)
@@ -92,6 +92,20 @@ def test_pypi_is_asked_once_a_day_and_learns_nothing(monkeypatch):
     monkeypatch.setattr(updates, "time", lambda: now - 3600)  # The clock was set back.
     updates.available()
     assert len(asked) == 3
+
+
+def test_an_old_answer_is_asked_again_after_four_hours(monkeypatch):
+    asked = answer(monkeypatch, release(__version__))
+    now = 1_800_000_000.0
+    monkeypatch.setattr(updates, "time", lambda: now)
+    assert updates.available() is None
+    asked = answer(monkeypatch, release("99.0.0"))  # The release comes out a minute later.
+    monkeypatch.setattr(updates, "time", lambda: now + 4 * 3600 - 1)
+    assert updates.available() is None and asked == []
+    monkeypatch.setattr(updates, "time", lambda: now + 4 * 3600)
+    assert updates.available() == "99.0.0" and len(asked) == 1
+    monkeypatch.setattr(updates, "time", lambda: now + 27 * 3600)
+    assert updates.available() == "99.0.0" and len(asked) == 1  # Known: once a day is enough.
 
 
 def test_notice_ends_after_the_update_and_survives_a_broken_file(monkeypatch):

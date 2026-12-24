@@ -14,6 +14,7 @@ from awsherlock.collectors.common import (
     age_days,
     error_message,
     items,
+    side_by_side,
     text_field,
 )
 from awsherlock.iam_facts import policy_statements
@@ -98,10 +99,81 @@ def _user_credentials(
         result.issues.append(CollectionIssue(name, "ListAccessKeys", error_message(error)))
 
 
+def _read_entry(
+    context: ScanContext,
+    client: Any,
+    now: datetime,
+    kind: str,
+    name_key: str,
+    inline_key: str,
+    entry: Any,
+) -> CollectionResult:
+    result = CollectionResult()
+    name = None
+    try:
+        if not isinstance(entry, dict):
+            raise InvalidResponse()
+        name = text_field(entry.get(name_key))
+        arn = text_field(entry.get("Arn"))
+        resource = _resource(context, kind, name, arn, {})
+        result.resources.append(resource)
+        try:
+            if kind != "policy":
+                resource.data["attached"] = [
+                    (text_field(p.get("PolicyArn")) if isinstance(p, dict) else text_field(None))
+                    for p in items(entry, "AttachedManagedPolicies")
+                ]
+            # AWS leaves the inline list out when, for example, a user has none.
+            omitted = kind != "policy" and inline_key not in entry
+            docs = [] if omitted else items(entry, inline_key)
+            if kind == "policy":
+                docs = [
+                    p for p in docs if isinstance(p, dict) and p.get("IsDefaultVersion") is True
+                ]
+                if len(docs) != 1 or docs[0].get("VersionId") != entry.get("DefaultVersionId"):
+                    raise InvalidResponse()
+                statements = policy_statements(docs[0].get("Document"))
+            else:
+                statements = []
+                for policy in docs:
+                    if not isinstance(policy, dict):
+                        raise InvalidResponse()
+                    statements.extend(policy_statements(policy.get("PolicyDocument")))
+            resource.data["statements"] = statements
+        except AWS_ERRORS as error:
+            result.issues.append(CollectionIssue(name, "PolicyNormalization", error_message(error)))
+        if kind == "user":
+            _user_credentials(client, context, resource, result, now)
+    except AWS_ERRORS as error:
+        result.issues.append(CollectionIssue(name, "AuthorizationDetails", error_message(error)))
+    return result
+
+
+def _read_root(context: ScanContext, client: Any) -> CollectionResult:
+    """The account summary says what credentials the root user has, not what they are."""
+    root = _resource(
+        context, "root_user", "root", f"arn:{context.partition}:iam::{context.account_id}:root", {}
+    )
+    result = CollectionResult([root])
+    try:
+        response = client.get_account_summary()
+        summary = response.get("SummaryMap") if isinstance(response, dict) else None
+        if not isinstance(summary, dict):
+            raise InvalidResponse()
+        keys, mfa = summary.get("AccountAccessKeysPresent"), summary.get("AccountMFAEnabled")
+        password = summary.get("AccountPasswordPresent", 1)
+        if any(type(number) is not int for number in (keys, mfa, password)):
+            raise InvalidResponse()
+        root.data["root_keys"] = {"present": keys > 0}
+        root.data["root_mfa"] = {"sign_in": password > 0, "mfa": mfa > 0}
+    except AWS_ERRORS as error:
+        result.issues.append(CollectionIssue("root", "GetAccountSummary", error_message(error)))
+    return result
+
+
 def collect_iam(context: ScanContext, *, now: datetime | None = None) -> CollectionResult:
     now = now or datetime.now(timezone.utc)
-    result = CollectionResult()
-    raw_entries = {}
+    failed, entries = [], []
     client = None
     try:
         client = context.client("iam")
@@ -122,63 +194,23 @@ def collect_iam(context: ScanContext, *, now: datetime | None = None) -> Collect
                 ):
                     raise InvalidResponse()
                 for entry in items({key: page.get(key, [])}, key):
-                    name = None
-                    try:
-                        if not isinstance(entry, dict):
-                            raise InvalidResponse()
-                        name = text_field(entry.get(name_key))
-                        arn = text_field(entry.get("Arn"))
-                        resource = _resource(context, kind, name, arn, {})
-                        result.resources.append(resource)
-                        if kind in {"role", "user"}:
-                            raw_entries[(kind, name)] = entry
-                        try:
-                            if kind != "policy":
-                                resource.data["attached"] = [
-                                    (
-                                        text_field(p.get("PolicyArn"))
-                                        if isinstance(p, dict)
-                                        else text_field(None)
-                                    )
-                                    for p in items(entry, "AttachedManagedPolicies")
-                                ]
-                            # AWS leaves the inline list out when, for example, a user has none.
-                            omitted = kind != "policy" and inline_key not in entry
-                            docs = [] if omitted else items(entry, inline_key)
-                            if kind == "policy":
-                                docs = [
-                                    p
-                                    for p in docs
-                                    if isinstance(p, dict) and p.get("IsDefaultVersion") is True
-                                ]
-                                if len(docs) != 1 or docs[0].get("VersionId") != entry.get(
-                                    "DefaultVersionId"
-                                ):
-                                    raise InvalidResponse()
-                                statements = policy_statements(docs[0].get("Document"))
-                            else:
-                                statements = []
-                                for policy in docs:
-                                    if not isinstance(policy, dict):
-                                        raise InvalidResponse()
-                                    statements.extend(
-                                        policy_statements(policy.get("PolicyDocument"))
-                                    )
-                            resource.data["statements"] = statements
-                        except AWS_ERRORS as error:
-                            result.issues.append(
-                                CollectionIssue(name, "PolicyNormalization", error_message(error))
-                            )
-                        if kind == "user":
-                            _user_credentials(client, context, resource, result, now)
-                    except AWS_ERRORS as error:
-                        result.issues.append(
-                            CollectionIssue(name, "AuthorizationDetails", error_message(error))
-                        )
+                    entries.append((kind, name_key, inline_key, entry))
     except AWS_ERRORS as error:
-        result.issues.append(
-            CollectionIssue(None, "GetAccountAuthorizationDetails", error_message(error))
-        )
+        failed.append(CollectionIssue(None, "GetAccountAuthorizationDetails", error_message(error)))
+    raw_entries = {}
+
+    def read(listed: tuple) -> CollectionResult:
+        kind, *_, entry = listed
+        part = _read_entry(context, client, now, *listed)
+        if part.resources and kind in {"role", "user"}:
+            raw_entries[(kind, part.resources[0].resource_id)] = entry
+        return part
+
+    # IAM allows fewer requests a second than other services, and every user needs several.
+    result = side_by_side(read, entries, at_once=4)
+    if client is not None:
+        result.add(_read_root(context, client))
+    result.issues += failed
     if context.identity_options is not None:
         from awsherlock.collectors.identity import enrich_identities
 

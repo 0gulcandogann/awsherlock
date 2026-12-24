@@ -3,7 +3,7 @@
 [README](../README.md) · [Pilot procedure](pilot.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 48 registered checks: 29 default, six opt-in
+evaluation pipeline. There are 50 registered checks: 31 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
 one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks and
 two opt-in CodePipeline checks. A bounded v0.3.0 live pilot exercised empty RDS and
@@ -31,7 +31,7 @@ still block reads. Check selection restricts evaluation, not collection, so
 | Bundle | Required discovery/read actions |
 | --- | --- |
 | S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`; account context also reads `s3:GetAccountPublicAccessBlock` once per collection using S3 Control GetPublicAccessBlock |
-| IAM | `iam:GetAccountAuthorizationDetails`; default IAM collection also reads `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed` |
+| IAM | `iam:GetAccountAuthorizationDetails`; default IAM collection also reads `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:GetAccountSummary` |
 | EC2 | `ec2:DescribeSecurityGroups`, `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `iam:GetInstanceProfile` |
 | Lambda | `lambda:ListFunctions` |
 | Secrets | `secretsmanager:ListSecrets` |
@@ -65,10 +65,12 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | --- | --- | --- | --- | --- |
 | AWSH-IAM-001 | `attached` contains AWS-managed AdministratorAccess | None | Direct AdministratorAccess attachment / task-specific policy | Direct attachments; group findings are on groups by default. No effective-permission simulation |
 | AWSH-IAM-002 | Allow `statements` contain wildcard (* or ?) actions or NotAction | None | Allow s3:* or NotAction / exact Allow action | Conditions, denies, boundaries and SCPs are not simulated; default managed-policy version and inline policies |
-| AWSH-IAM-003 | Allow `statements` contain wildcard resources or NotResource | None | Allow Resource * or NotResource / exact supported resource ARN | Some actions require wildcard resources; review indicator |
-| AWSH-IAM-004 | `console_mfa`: console profile exists and no MFA device | `iam:GetLoginProfile`, `iam:ListMFADevices` | Console user without MFA / registered MFA or no login profile | IAM users only; root and federated/SSO MFA are not assessed |
+| AWSH-IAM-003 | Allow `statements` contain wildcard resources or NotResource | None | Allow Resource * or NotResource / exact supported resource ARN | Some actions require wildcard resources; review indicator. Statements that only write logs are skipped |
+| AWSH-IAM-004 | `console_mfa`: console profile exists and no MFA device | `iam:GetLoginProfile`, `iam:ListMFADevices` | Console user without MFA / registered MFA or no login profile | IAM users only; federated/SSO MFA is not assessed. AWSH-IAM-014 covers the root user |
 | AWSH-IAM-005 | `key_age`: active key older than 90 days | `iam:ListAccessKeys` | Active key age 91 days / age 90 days or inactive | Age at collection; no credential material exported; cannot accelerate real AWS age with a mocked clock |
 | AWSH-IAM-006 | `key_stale`: active key unused over 90 days; never-used key uses creation age | `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed` | Last use 91 days ago or never-used age 91 / last use or never-used age at most 90 | Metadata review indicator; inactive keys skipped, no proof that retirement is safe |
+| AWSH-IAM-013 | `root_keys`: the root user has access keys | `iam:GetAccountSummary` | Root user with a key / without | The summary counts keys, active or not; their age and use are not read |
+| AWSH-IAM-014 | `root_mfa`: the root user can sign in and has no MFA device | `iam:GetAccountSummary` | Root password without MFA / with MFA, or no root password | The kind of device is not read |
 
 ## EC2 — regional configuration
 

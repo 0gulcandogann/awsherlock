@@ -4,9 +4,9 @@ For v0.5.1 contextual investigations, use the supplemental
 [read-only validation procedure](investigation-validation.md). Its live ledger
 starts NOT EXECUTED; historical results below do not validate the new engine.
 
-[README](../README.md) · [48-check matrix](validation-matrix.md)
+[README](../README.md) · [50-check matrix](validation-matrix.md)
 
-This guide accompanies the 48-check validation matrix and prepares a read-only pilot. A bounded v0.3.0 pilot scanned existing
+This guide accompanies the 50-check validation matrix and prepares a read-only pilot. A bounded v0.3.0 pilot scanned existing
 resources in one account and `eu-central-1`: RDS and DynamoDB had empty listings,
 while the absence of a GuardDuty detector produced `AWSH-GD-001`. All three
 collections were complete, and same-collection snapshot replay matched live
