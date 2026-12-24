@@ -389,7 +389,7 @@ awsherlock snapshot --help
 | `--update` | Off | Install the newest release; requires network access. See [updates](#update-or-remove). |
 | `--update-main` | Off | Install unreleased changes from GitHub main; requires Git and network access. |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
-| `--list-checks` | Off | List all 72 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 16 checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway and EFS are opt-in. |
+| `--list-checks` | Off | List all 75 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 17 checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
 | `--describe-check ID` | Not selected | Explain a supported check, required fact, remediation and scope; IDs are case-insensitive. Example: `AWSH-CT-001`. No AWS calls. |
 | `--color MODE` | `auto` | `auto`, `always` or `never`; honors `NO_COLOR`. Place before eager `--help`/`--version` to style them. |
@@ -475,7 +475,7 @@ rules or add a Lead-based exit threshold.
 
 ### Compare with the CIS benchmark
 
-`awsherlock cis facts.json` arranges findings by 22 requirements of the CIS AWS Foundations Benchmark 5.0.0.
+`awsherlock cis facts.json` arranges findings by 25 requirements of the CIS AWS Foundations Benchmark 5.0.0.
 Give several snapshots of one account for several regions. The numbers follow
 [AWS's table](https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
 
@@ -485,7 +485,7 @@ Give several snapshots of one account for several regions. The numbers follow
 | PASS | The service was read completely and nothing was found |
 | UNKNOWN | Not scanned, only partly read, or our check answers only a part of the requirement |
 
-For all of them, scan `iam,s3,ec2,cloudtrail,config,kms,rds,efs`. The benchmark has more requirements, and this is
+For all of them, scan `iam,s3,ec2,cloudtrail,config,kms,rds,efs,accessanalyzer`. The benchmark has more requirements, and this is
 not a certification.
 
 ### Find ways to become administrator
@@ -1271,7 +1271,7 @@ awsherlock scan --role arn:aws:iam::123456789012:role/AWSherlockAuditRole --serv
 ```
 
 Service names can be combined, for example `--services iam,s3`. The S3 collector lists general-purpose
-buckets with pagination, resolves each region, and reads five configurations
+buckets with pagination, resolves each region, and reads six configurations
 through the shared session. Each setting is read once per bucket; regional clients
 are reused. Required read permissions:
 
@@ -1283,6 +1283,7 @@ are reused. Required read permissions:
 - `s3:GetBucketVersioning`
 - `s3:GetBucketLogging`
 - `s3:GetBucketPolicyStatus`
+- `s3:GetBucketPolicy`, only for buckets that have a policy
 
 | Check | Finding trigger | Severity |
 | --- | --- | --- |
@@ -1291,16 +1292,18 @@ are reused. Required read permissions:
 | AWSH-S3-003 | Versioning absent or suspended | MEDIUM |
 | AWSH-S3-004 | Server access logging destination absent | LOW |
 | AWSH-S3-005 | S3 classifies the bucket policy as public (`IsPublic=true`) | HIGH |
+| AWSH-S3-006 | No statement of the bucket policy refuses all requests without TLS | LOW |
 
 Encryption accepts SSE-S3 (`AES256`), SSE-KMS, and DSSE-KMS, including the AWS-managed
 KMS default without an explicit key ID. A missing configuration finding does not
 mean objects are unencrypted: [S3 encrypts new uploads automatically](https://docs.aws.amazon.com/AmazonS3/latest/userguide/default-bucket-encryption.html).
 Existing object encryption and KMS key usability are not inspected.
 
-The policy check uses [S3 GetBucketPolicyStatus](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketPolicyStatus.html)
+AWSH-S3-005 uses [S3 GetBucketPolicyStatus](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketPolicyStatus.html)
 instead of downloading or interpreting policy documents. It detects S3's public
 policy classification, not every unsafe policy or effective access path. No policy
-is a valid absence, distinct from an unreadable policy. Logging checks configuration,
+is a valid absence, distinct from an unreadable policy. AWSH-S3-006 does read the policy, and keeps only
+whether there is one and whether it refuses requests without TLS. Logging checks configuration,
 not delivery success or alternative CloudTrail coverage.
 
 `AWSH-S3-001` produces a MEDIUM finding when the bucket configuration is absent
@@ -1660,9 +1663,9 @@ anchored, as in `^(123|456)$`; an unanchored ID also matches longer IDs. The Lea
 `PIPELINE-ENTRY-BROAD-ROLE` joins AWSH-CB-001 and AWSH-CB-004 on the same project. Only
 attached AWS-managed policies are read; inline and custom policies need the IAM scan.
 
-### AWS Config, containers, queues, topics, APIs and EFS (opt-in)
+### AWS Config, containers, queues, topics, APIs, EFS and Access Analyzer (opt-in)
 
-Run `awsherlock scan --services config,ecr,ecs,eks,sqs,sns,apigateway,efs --region eu-west-1`, or only the ones you use.
+Run `awsherlock scan --services config,ecr,ecs,eks,sqs,sns,apigateway,efs,accessanalyzer --region eu-west-1`, or only the ones you use.
 
 | Check | Finding | Severity |
 | --- | --- | --- |
@@ -1682,6 +1685,7 @@ Run `awsherlock scan --services config,ecr,ecs,eks,sqs,sns,apigateway,efs --regi
 | AWSH-APIGW-001 | API routes answer without authorization | MEDIUM |
 | AWSH-APIGW-002 | API stage keeps no access log | LOW |
 | AWSH-EFS-001 | EFS file system is not encrypted | MEDIUM |
+| AWSH-AA-001 | No active IAM Access Analyzer for access from outside in this region | MEDIUM |
 
 The Lead `PUBLIC-ECS-SERVICE-BROAD-ROLE` joins AWSH-ECS-003 with the broad role of the same
 service's containers. Security groups are not evaluated.
@@ -1696,6 +1700,7 @@ service's containers. Security groups are not evaluated.
 | SNS | `sns:ListTopics`, `sns:GetTopicAttributes` |
 | API Gateway | `apigateway:GET` |
 | EFS | `elasticfilesystem:DescribeFileSystems` |
+| Access Analyzer | `access-analyzer:ListAnalyzers` |
 
 - A policy counts as public only if a statement allows everybody and has no condition. The policy every
   SNS topic starts with has one.
@@ -1722,6 +1727,7 @@ service's containers. Security groups are not evaluated.
 | AWSH-IAM-014 | Root user can sign in and has no MFA device. Without a root password, as in many member accounts, there is no finding | CRITICAL |
 | AWSH-IAM-015 | Password policy, or the AWS default without one, allows fewer than 14 characters | MEDIUM |
 | AWSH-IAM-016 | Password policy does not remember 24 passwords | LOW |
+| AWSH-IAM-017 | A user has managed or inline policies of its own, and not only through groups | LOW |
 | AWSH-EC2-001 | Security group permits internet-wide SSH | HIGH |
 | AWSH-EC2-002 | Security group permits internet-wide RDP | HIGH |
 | AWSH-EC2-003 | Security group permits internet-wide access to a listed database port | HIGH |

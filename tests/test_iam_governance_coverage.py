@@ -119,7 +119,8 @@ def test_old_context_and_selection_stay_conservative(identity_context, tmp_path)
 
 def test_complete_governance_keeps_secure_result(identity_context):
     report = evaluate_snapshot(snapshot_at(identity_context[0]))
-    assert not report.incomplete and not report.findings and not required(report)
+    assert not report.incomplete and not required(report)
+    assert [finding.id for finding in report.findings] == ["AWSH-IAM-017"]  # An inline policy.
 
 
 def test_offline_json_console_html_keep_context_issue_safe(identity_context, monkeypatch, tmp_path):

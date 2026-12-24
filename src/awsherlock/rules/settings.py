@@ -20,6 +20,49 @@ _RECORDER = {
     "partial": "The recorder leaves out resource types.",
 }
 
+_TLS = (
+    "https://docs.aws.amazon.com/AmazonS3/latest/userguide/example-bucket-policies.html"
+    "#example-bucket-policies-HTTP-HTTPS"
+)
+_ANALYZER = "https://docs.aws.amazon.com/IAM/latest/UserGuide/access-analyzer-create-external.html"
+
+TLS_RULES = (
+    FactRule(
+        "s3",
+        "bucket",
+        "S3",
+        6,
+        Severity.LOW,
+        "tls_only",
+        "S3 bucket accepts requests without TLS",
+        "No statement of the bucket policy refuses every request that is not encrypted on its "
+        "way. The AWS SDKs and the AWS CLI use TLS on their own.",
+        "Somebody on the network could read or change what a client sends without TLS.",
+        "Refuse requests without TLS in the bucket policy, with the condition "
+        "aws:SecureTransport.",
+        _TLS,
+        lambda value: None if value["enforced"] else value,
+    ),
+)
+
+ANALYZER_RULES = (
+    FactRule(
+        "accessanalyzer",
+        "regional-summary",
+        "AA",
+        1,
+        Severity.MEDIUM,
+        "external_analyzer",
+        "No analyzer looks for access from outside",
+        "IAM Access Analyzer has no active analyzer for external access in this region. One that "
+        "belongs to another account of the organization cannot be seen from here.",
+        "Nobody is told when a bucket, role, key or queue is opened to another account.",
+        "Create an analyzer for external access in every region you use. This type is free.",
+        _ANALYZER,
+        lambda value: {"present": False} if value is False else None,
+    ),
+)
+
 PASSWORD_RULES = (
     FactRule(
         "iam",

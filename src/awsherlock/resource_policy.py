@@ -4,9 +4,8 @@ import json
 from awsherlock.collectors.common import InvalidResponse, text_field
 
 
-def statements(document: object) -> list[dict]:
-    if document is None:
-        return []
+def _entries(document: object) -> list[dict]:
+    """The statements as they are written."""
     if isinstance(document, str):
         try:
             document = json.loads(document)
@@ -17,12 +16,56 @@ def statements(document: object) -> list[dict]:
     entries = document["Statement"]
     if isinstance(entries, dict):
         entries = [entries]
-    if not isinstance(entries, list):
+    if not isinstance(entries, list) or any(
+        not isinstance(entry, dict) or entry.get("Effect") not in {"Allow", "Deny"}
+        for entry in entries
+    ):
         raise InvalidResponse()
+    return entries
+
+
+def _listed(value: object) -> list:
+    return value if isinstance(value, list) else [value]
+
+
+def _refuses_plain_requests(statement: dict) -> bool:
+    """A Deny for everybody and every S3 action whose only condition is a missing TLS."""
+    principal = statement.get("Principal")
+    everybody = principal == "*" or (
+        isinstance(principal, dict) and "*" in _listed(principal.get("AWS"))
+    )
+    actions = {str(action).lower() for action in _listed(statement.get("Action"))}
+    condition = statement.get("Condition")
+    if statement["Effect"] != "Deny" or not everybody or not actions & {"*", "s3:*"}:
+        return False
+    if not isinstance(condition, dict) or len(condition) != 1:
+        return False
+    ((operator, keys),) = condition.items()
+    if operator not in {"Bool", "BoolIfExists"} or not isinstance(keys, dict) or len(keys) != 1:
+        return False
+    ((key, wanted),) = keys.items()
+    values = [str(value).lower() for value in _listed(wanted)]
+    return key.lower() == "aws:securetransport" and values == ["false"]
+
+
+def requires_tls(document: object, bucket_arn: str) -> bool:
+    """Whether a bucket policy refuses every request without TLS, to the bucket and its objects."""
+    patterns = [
+        str(pattern)
+        for statement in _entries(document)
+        if _refuses_plain_requests(statement)
+        for pattern in _listed(statement.get("Resource"))
+    ]
+    starts = [pattern[:-1] for pattern in patterns if pattern.endswith("*")]
+    bucket = bucket_arn in patterns or any(bucket_arn.startswith(start) for start in starts)
+    return bucket and any(f"{bucket_arn}/".startswith(start) for start in starts)
+
+
+def statements(document: object) -> list[dict]:
+    if document is None:
+        return []
     output = []
-    for statement in entries:
-        if not isinstance(statement, dict) or statement.get("Effect") not in {"Allow", "Deny"}:
-            raise InvalidResponse()
+    for statement in _entries(document):
         if ("Principal" in statement) == ("NotPrincipal" in statement):
             raise InvalidResponse()
         principal = statement.get("Principal", statement.get("NotPrincipal"))

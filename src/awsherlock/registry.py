@@ -6,6 +6,7 @@ from types import MappingProxyType
 from typing import Protocol
 
 from awsherlock.aws.context import ScanContext
+from awsherlock.collectors.access_analyzer import collect_access_analyzer
 from awsherlock.collectors.apigateway import collect_apigateway
 from awsherlock.collectors.cloudtrail import collect_cloudtrail
 from awsherlock.collectors.codebuild import collect_codebuild
@@ -33,13 +34,20 @@ from awsherlock.rules.dynamodb import DYNAMODB_RULES
 from awsherlock.rules.ec2 import EC2_RULES
 from awsherlock.rules.fact_rule import FactRule
 from awsherlock.rules.guardduty import GUARDDUTY_RULES
-from awsherlock.rules.iam import IAM_RULES, ROOT_RULES
+from awsherlock.rules.iam import DIRECT_RULES, IAM_RULES, ROOT_RULES
 from awsherlock.rules.messaging import APIGATEWAY_RULES, SNS_RULES, SQS_RULES
 from awsherlock.rules.pipelines import CODEBUILD_RULES, CODEPIPELINE_RULES
 from awsherlock.rules.rds import RDS_RULES
 from awsherlock.rules.s3 import S3_RULES
 from awsherlock.rules.serverless import LAMBDA_RULES, SECRET_RULES
-from awsherlock.rules.settings import CONFIG_RULES, EC2_SETTING_RULES, EFS_RULES, PASSWORD_RULES
+from awsherlock.rules.settings import (
+    ANALYZER_RULES,
+    CONFIG_RULES,
+    EC2_SETTING_RULES,
+    EFS_RULES,
+    PASSWORD_RULES,
+    TLS_RULES,
+)
 
 Collector = Callable[[ScanContext], CollectionResult]
 
@@ -105,6 +113,7 @@ _SCOPES = {
     "sns": "Opt-in regional SNS topic policies without conditions. Messages and subscribers are not read.",
     "apigateway": "Opt-in regional API Gateway routes without an authorizer or API key, and stages without an access log. Private APIs, APIs with a resource policy and APIs without a stage have no route findings. What an integration checks itself is not known.",
     "efs": "Opt-in regional EFS file systems: encryption at rest. Files, mount targets and file system policies are not read.",
+    "accessanalyzer": "Opt-in regional check for an active analyzer of external access. Its findings are not read, and an analyzer in another account of the organization is not seen.",
 }
 
 _S3_TITLES = (
@@ -202,7 +211,7 @@ def _resource_facts(entries: dict[str, set[str] | frozenset[str]]) -> Mapping[st
 _IAM_CHECKS = _numbered(
     "iam",
     "IAM",
-    IAM_RULES[: -len(ROOT_RULES + PASSWORD_RULES)],
+    IAM_RULES[: -len(ROOT_RULES + PASSWORD_RULES + DIRECT_RULES)],
     (
         Severity.HIGH,
         Severity.MEDIUM,
@@ -228,7 +237,16 @@ _IAM_CHECKS = _numbered(
     )
     for rule in ROOT_RULES
 )
-_IAM_CHECKS += _written(PASSWORD_RULES)
+_IAM_CHECKS += _written(PASSWORD_RULES) + tuple(
+    _check(
+        f"AWSH-IAM-{rule.number:03}",
+        "iam",
+        rule,
+        Severity.LOW,
+        ("https://docs.aws.amazon.com/IAM/latest/UserGuide/id_groups.html",),
+    )
+    for rule in DIRECT_RULES
+)
 _S3_CHECKS = tuple(
     _check(
         f"AWSH-S3-{index:03}",
@@ -247,13 +265,14 @@ _S3_CHECKS = tuple(
     )
     for index, (rule, severity) in enumerate(
         zip(
-            S3_RULES,
+            S3_RULES[: -len(TLS_RULES)],
             (Severity.MEDIUM, Severity.LOW, Severity.MEDIUM, Severity.LOW, Severity.HIGH),
             strict=True,
         ),
         1,
     )
 )
+_S3_CHECKS += _written(TLS_RULES)
 _EC2_CHECKS = _numbered(
     "ec2",
     "EC2",
@@ -400,6 +419,7 @@ SERVICE_SPECS = (
                     "versioning",
                     "logging",
                     "policy_public",
+                    "tls_only",
                 }
             }
         ),
@@ -639,6 +659,15 @@ SERVICE_SPECS = (
         resource_facts=_resource_facts({"file-system": {"encrypted"}}),
         evaluators=EFS_RULES,
         checks=_written(EFS_RULES),
+    ),
+    ServiceSpec(
+        identifier="accessanalyzer",
+        scope=_SCOPES["accessanalyzer"],
+        default_enabled=False,
+        collector=collect_access_analyzer,
+        resource_facts=_resource_facts({"regional-summary": {"external_analyzer"}}),
+        evaluators=ANALYZER_RULES,
+        checks=_written(ANALYZER_RULES),
     ),
 )
 

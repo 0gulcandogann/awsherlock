@@ -146,7 +146,8 @@ def test_secure_identity_governance_and_offline_replay(identity_context, tmp_pat
     context, clients, role, user, pages = identity_context
     snapshot = snapshot_at(context)
     report = evaluate_snapshot(snapshot)
-    assert not report.incomplete and not report.findings
+    assert not report.incomplete
+    assert [finding.id for finding in report.findings] == ["AWSH-IAM-017"]  # An inline policy.
     assert len(report.identities) == 2
     assert report.identities[0]["ai_attribution"] == "declared_workload"
     path = tmp_path / "identity.json"

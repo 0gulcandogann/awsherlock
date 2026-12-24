@@ -98,7 +98,7 @@ def test_access_denied_preserves_other_checks(
     assert result.exit_code == 1
     assert "AccessDenied" in result.output
     assert "PARTIAL" in result.output
-    assert "4 checks evaluated" in result.output
+    assert "5 checks evaluated" in result.output
     assert "PASS" not in result.output
     assert "secret-marker" not in result.output
 
@@ -121,7 +121,7 @@ def test_invalid_responses(s3_context, method: str, response: object) -> None:
     collection = collect_s3(s3_context)
     assert len(collection.issues) == 1
     assert collection.issues[0].message == "Invalid AWS response"
-    assert len(collection.resources[0].data) == 5
+    assert len(collection.resources[0].data) == 6
 
 
 def test_absent_settings_and_cli_findings(s3_context, monkeypatch) -> None:
@@ -137,7 +137,7 @@ def test_absent_settings_and_cli_findings(s3_context, monkeypatch) -> None:
     assert result.exit_code == 0
     for number in ("002", "003", "004", "005"):
         assert f"AWSH-S3-{number}" in result.output
-    assert "5 checks evaluated" in result.output
+    assert "6 checks evaluated" in result.output
     assert "COMPLETE" in result.output
 
 
@@ -148,7 +148,7 @@ def test_missing_policy_is_not_denial(s3_context) -> None:
     result = collect_s3(s3_context)
     assert not result.issues
     assert result.resources[0].data["policy_public"] is None
-    assert S3_RULES[-1].evaluate(result.resources[0]) == []
+    assert S3_RULES[4].evaluate(result.resources[0]) == []
 
 
 def test_duplicate_buckets_and_client_reuse(s3_context) -> None:
@@ -168,7 +168,7 @@ def test_duplicate_buckets_and_client_reuse(s3_context) -> None:
         "get_bucket_versioning",
         "get_bucket_logging",
         "get_bucket_policy_status",
+        "get_bucket_policy",
     ):
         assert getattr(client, method).call_count == 2
     assert not client.get_object.called
-    assert not client.get_bucket_policy.called

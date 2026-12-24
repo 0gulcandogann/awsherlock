@@ -205,4 +205,42 @@ ROOT_RULES = (
         "Register a passkey, a security key or an authenticator app for the root user.",
     ),
 )
-IAM_RULES += IDENTITY_RULES + ROOT_RULES + PASSWORD_RULES
+
+
+@dataclass(frozen=True)
+class DirectPolicyRule:
+    """Both kinds of policies of a user. The statements are kept only after the list was read."""
+
+    number: int = 17
+    resource_type: str = "user"
+    required_fact: str = "statements"
+    title: str = "Policies are attached to a user"
+    remediation: str = "Give the permissions to a group or a role and let the user join it."
+
+    def evaluate(self, resource: Resource) -> list[Finding]:
+        if resource.service != "iam" or resource.resource_type != self.resource_type:
+            return []
+        attached, inline = resource.data["attached"], len(resource.data["statements"])
+        if not attached and not inline:
+            return []
+        return [
+            Finding(
+                id="AWSH-IAM-017",
+                title=self.title,
+                description="The user has permissions of its own and not only through groups.",
+                severity=Severity.LOW,
+                service="iam",
+                account_id=resource.account_id,
+                region=None,
+                resource_id=resource.resource_id,
+                resource_arn=resource.resource_arn,
+                evidence={"attached": attached, "inline_statements": inline},
+                risk="Permissions of single users are easily forgotten when somebody changes jobs.",
+                remediation=self.remediation,
+                references=["https://docs.aws.amazon.com/IAM/latest/UserGuide/id_groups.html"],
+            )
+        ]
+
+
+DIRECT_RULES = (DirectPolicyRule(),)
+IAM_RULES += IDENTITY_RULES + ROOT_RULES + PASSWORD_RULES + DIRECT_RULES

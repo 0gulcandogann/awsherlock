@@ -6,8 +6,13 @@
   (`AWSH-EC2-009`) and a network ACL that lets everybody reach SSH or RDP (`AWSH-EC2-010`). They need one
   more read permission, `ec2:DescribeNetworkAcls`, which `SecurityAudit` includes.
 - `efs` is a new service on request. `AWSH-EFS-001` finds file systems without encryption.
-- `/cis` answers 22 requirements instead of 19. New are 2.3.1, 5.2 and 5.5. 5.2 never passes, because
-  default network ACLs are not judged.
+- Buckets that accept requests without TLS (`AWSH-S3-006`) and policies attached to a user
+  (`AWSH-IAM-017`), both LOW and in every scan. The first one needs `s3:GetBucketPolicy`, which
+  `SecurityAudit` includes. Of the policy only two yes-or-no answers are kept.
+- `accessanalyzer` is a new service on request. `AWSH-AA-001` says when no analyzer looks for access from
+  outside. That kind of analyzer is free.
+- `/cis` answers 25 requirements instead of 19. New are 1.14, 1.19, 2.1.1, 2.3.1, 5.2 and 5.5. 5.2 never
+  passes, because default network ACLs are not judged.
 
 ## v0.18.0 — 2026-12-24
 
