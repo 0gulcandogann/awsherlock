@@ -222,6 +222,8 @@ class SubscriptionAgent:
         except OSError:
             raise AgentError(f"{self.program} could not be started.") from None
         self._process = process
+        if self.session.stopping.is_set():  # Between the key and the start of the program.
+            _stop(process)
         late = []
 
         def stop() -> None:
@@ -286,6 +288,7 @@ class CodexAgent(SubscriptionAgent):
         except AgentError:
             if not self.instructed or self._answered:
                 raise
+            self.session.go_on()  # Somebody stopped it; asking again would cost their plan.
         # It stopped before it did anything: a newer Codex may refuse one of the settings.
         self.instructed = False
         return super().ask(question)

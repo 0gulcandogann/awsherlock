@@ -50,6 +50,14 @@ COMMANDS = (
     ("/help", "Show every command"),
     ("/exit", "Leave"),
 )
+KEYS = (
+    ("tab", "Complete a command, service, region, profile or file"),
+    ("esc", "Close the menu, or stop what is running"),
+    ("enter", "While something runs, the line waits for its turn"),
+    ("↑ ↓", "Lines you typed before, also last time"),
+    ("page up", "Scroll back; page down goes on"),
+    ("ctrl+c", "Copy the marked text, clear the line, or leave"),
+)
 _ORDER = {severity: index for index, severity in enumerate(Severity)}
 _STYLES = {
     Severity.CRITICAL: ALERT,
@@ -141,11 +149,17 @@ def activity(job: Working) -> Text:
     text.append(job.work, style=f"bold {INK}")
     text.append(f"  {job.now}" if job.now else "", style=INK)
     text.append(f"  {job.seconds:.0f}s", style=MUTED)
+    if not job.stopping:
+        text.append("   esc", style=f"bold {INK}")
+        text.append(" stops it", style=MUTED)
     if job.progress is not None:
         done, total = job.progress
         text.append("\n  ")
         text.append_text(meter(done / total if total else 0, _BAR, PURPLE))
         text.append(f"  {done} of {total}", style=MUTED)
+    for line in job.queue:
+        text.append("\n  then  ", style=MUTED)
+        text.append(safe(line), style=INK)
     return text
 
 
@@ -179,7 +193,7 @@ def keys(*, home: bool) -> Text:
     hints = (
         (("/scan", "to begin"), ("/open", "a saved scan"), ("/help", "every command"))
         if home
-        else (("/", "commands"), ("↑", "history"), ("ctrl+c", "leave"))
+        else (("/", "commands"), ("tab", "complete"), ("↑", "history"), ("ctrl+c", "leave"))
     )
     line = Text()
     for key, meaning in hints:
@@ -827,8 +841,13 @@ def help_view() -> RenderableType:
     table.add_column(style=MUTED)
     for name, description in COMMANDS:
         table.add_row(name, description)
+    keys = Table.grid(padding=(0, 3, 0, 0))
+    keys.add_column(style=f"bold {PURPLE}", no_wrap=True, min_width=10)
+    keys.add_column(style=MUTED)
+    for name, description in KEYS:
+        keys.add_row(name, description)
     text = "\nAnything else you type is a question for the model you chose with /model."
-    return section("Commands", table, Text(text, style=MUTED))
+    return section("Commands", table, Text(text, style=MUTED), Text("\nKeys\n", style=INK), keys)
 
 
 def plan_items(plans: list[Plan]) -> list[PlanItem]:

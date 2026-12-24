@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from threading import Event
 
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
@@ -18,6 +19,10 @@ _WORKERS = 4
 
 class AgentError(Exception):
     """An expected failure whose message is safe for the model and the user."""
+
+
+class Stopped(Exception):
+    """The person does not want the rest. Not an error, and nothing half done is kept."""
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,7 @@ class AgentSession:
         self.profile = profile  # Kept so another process can open the same scope.
         self.expect_account = expect_account
         self.progress = progress
+        self.stopping = Event()  # Set by another thread to end what is running.
         self.workflow_root = workflow_root  # The only folder the workflow tool may read.
         self.workflow_checks: set[str] = set()
         self.workflow_gaps: list[str] = []
@@ -80,6 +86,16 @@ class AgentSession:
         self.scans[scan.scan_id] = scan
         return scan
 
+    def go_on(self, **_: object) -> None:
+        """Called between steps and before each request to AWS."""
+        if self.stopping.is_set():
+            raise Stopped()
+
+    def _report(self, stage: str, completed: int, total: int) -> None:
+        self.go_on()
+        if self.progress is not None:
+            self.progress(stage, completed, total)
+
     def _signed_in(self) -> ScanContext:
         if self._context is None:
             assert self._connect is not None
@@ -87,6 +103,9 @@ class AgentSession:
                 self._context = self._connect()
             except SessionError as error:
                 raise AgentError(str(error)) from None
+            if self._context.session is not None:
+                self._context.session.events.register("before-call", self.go_on)
+        self.go_on()
         return self._context
 
     def run_scan(
@@ -128,14 +147,14 @@ class AgentSession:
                 if len(contexts) == 1:
                     snapshots = [
                         capture_snapshot(
-                            contexts[0], list(selected), self.progress, max_workers=workers
+                            contexts[0], list(selected), self._report, max_workers=workers
                         )
                     ]
                 else:
                     snapshots = capture_regions(
                         contexts,
                         list(selected),
-                        self.progress,
+                        self._report,
                         max_workers=workers,
                         capture=capture_snapshot,
                     )
@@ -183,7 +202,7 @@ class AgentSession:
             self.loads[region] = measure(
                 replace(context, region=region),
                 limit=limit or DEFAULT_LIMIT,
-                progress=self.progress,
+                progress=self._report,
             )
         if not targets:
             raise AgentError("This session has no load measurements and cannot reach AWS.")

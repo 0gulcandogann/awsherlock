@@ -1,6 +1,7 @@
 """The harness screen: one page, one prompt, read-only scans and optional questions."""
 
 import importlib.util
+from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import datetime
@@ -16,7 +17,7 @@ from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.events import Resize
+from textual.events import Paste, Resize
 from textual.filter import LineFilter
 from textual.color import Color
 from textual.geometry import Region, Size
@@ -48,7 +49,7 @@ from awsherlock.leads import investigation_leads
 from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
-from awsherlock.screen import cards, night, theme, views
+from awsherlock.screen import cards, complete, night, recall, theme, views
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
@@ -67,6 +68,8 @@ _FAILURES = (
     OSError,
 )
 _NEEDS_VALUE = {"/open", "/region"}
+_AT_ONCE = {"/help", "/theme"}  # They change nothing a running step works with.
+_LONG = 10  # Seconds after which the terminal rings if somebody looked away.
 FRAMES_PER_SECOND = 24
 UPDATE = "update"  # Returned when the person leaves in order to update.
 _REPAIR = "pipx install --force awsherlock"
@@ -79,9 +82,16 @@ class Prompt(Input):
         Binding("up", "app.move(-1)", show=False),
         Binding("down", "app.move(1)", show=False),
         Binding("tab", "app.complete", show=False),
-        Binding("escape", "app.dismiss_menu", show=False),
+        Binding("escape", "app.escape", show=False),
         Binding("ctrl+c", "app.interrupt", show=False),
     ]
+
+    def _on_paste(self, event: Paste) -> None:
+        """Several lines become one. Textual would drop all but the first without a word."""
+        event.prevent_default()
+        event.stop()
+        text = " ".join(line.strip() for line in event.text.splitlines() if line.strip())
+        self.replace(text, *self.selection)
 
 
 class Activity(Static):
@@ -92,6 +102,8 @@ class Activity(Static):
         self.work, _, self.now = text.partition(" ")
         self.steps: list[str] = []
         self.progress: tuple[int, int] | None = None
+        self.queue: list[str] = []  # Lines typed meanwhile.
+        self.stopping = False
         self.began = monotonic()
         self.turn = 0
 
@@ -154,6 +166,8 @@ class HarnessApp(App[str]):
         self.snapshot_name: str | None = None
         self.agent: Any = None
         self._following = 0.0  # Until when the page follows the content.
+        self._shown_parts: dict[str, object] = {}  # What the parts around the log say now.
+        self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
         self.busy: Activity | None = None
@@ -164,8 +178,10 @@ class HarnessApp(App[str]):
         self._fitted: tuple[Size, Region] | None = None
         self._loaded: Event | None = None
         self._region: str | None = None
-        self.history: list[str] = []
-        self.position = 0
+        self.history: list[str] = recall.lines()
+        self.position = len(self.history)
+        self.draft = ""  # What was typed before looking at older lines.
+        self.entries: dict[str, complete.Entry] = {}  # What the menu offers now.
         self._interrupted = -10.0
         self.night = night.remembered()
         self._night = night.Night()
@@ -202,10 +218,10 @@ class HarnessApp(App[str]):
     def get_default_screen(self) -> HarnessScreen:
         return HarnessScreen(self.paint)
 
-    def paint(self, y: int, line: dict[int, Strip | None]) -> None:
+    def paint(self, y: int, line: dict[int, Strip | None], span: tuple[int, int]) -> None:
         paper = theme.NIGHT[theme.PAPER] if self.night else theme.PAPER
         self.backdrop.night, self.backdrop.colorless = self.night, self.no_color
-        self.backdrop.paint(y, line, Color.parse(paper).rgb)
+        self.backdrop.paint(y, line, Color.parse(paper).rgb, span)
 
     def get_line_filters(self) -> Sequence[LineFilter]:
         filters = super().get_line_filters()
@@ -387,6 +403,21 @@ class HarnessApp(App[str]):
     def problem(self, text: str) -> None:
         self.show(views.notice(text, problem=True))
 
+    def put(self, part: str, says: object, draw: Callable[[], RenderableType]) -> None:
+        """Draw a part around the log only if it says something new. Otherwise it would flicker."""
+        if self._shown_parts.get(part) != says:
+            self._shown_parts[part] = says
+            self.query_one(part, Static).update(draw())
+
+    def known(self) -> tuple[list[views.FindingItem], int]:
+        """The findings and the number of leads, worked out once for each set of scans."""
+        scans, items, leads = self._known
+        if len(scans) != len(self.scans) or any(a is not b for a, b in zip(scans, self.scans)):
+            items = views.ordered_findings(self.scans)
+            leads = sum(len(self.leads(scan)) for scan in self.scans)
+            self._known = tuple(self.scans), items, leads
+        return items, leads
+
     def refresh_status(self) -> None:
         if self.snapshot_name is not None:
             region = self.scans[0].snapshot.metadata.region or "global" if self.scans else ""
@@ -398,8 +429,7 @@ class HarnessApp(App[str]):
             scope.append(self.scans[0].snapshot.metadata.account_id)
         scope = [views.safe(part) for part in scope if part]
         model = "no model" if self.provider is None else views.safe(self.model_name())
-        leads = sum(len(self.leads(scan)) for scan in self.scans)
-        items = views.ordered_findings(self.scans)
+        items, leads = self.known()
         wide = self.query_one("#page").has_class("wide")
         totals = ""
         if self.scans and not (wide and not self.at_home):  # The cards show them.
@@ -415,67 +445,100 @@ class HarnessApp(App[str]):
         room = min(92, outer) if self.at_home else outer
         if sum(len(text) + 5 for text, _ in labels) > room - 8 and len(labels) > 3:
             del labels[2]
-        self.query_one("#scope", Static).update(cards.scope(labels, room - 8))
-        self.query_one("#totals", Static).update(totals)
-        self.query_one("#keys", Static).update(views.keys(home=self.at_home))
-        self.query_one("#facts", Static).update(
-            views.side(
-                scope, self.model_name() if self.provider else None, self.scans, items, leads
-            )
-        )
+        self.put("#scope", (labels, room), lambda: cards.scope(labels, room - 8))
+        self.put("#totals", totals, lambda: totals)
+        self.put("#keys", self.at_home, lambda: views.keys(home=self.at_home))
+        name = self.model_name() if self.provider else None
+        says = scope, name, [id(scan) for scan in self.scans]
+        self.put("#facts", says, lambda: views.side(scope, name, self.scans, items, leads))
 
     # Input
 
     @on(Input.Changed, "#prompt")
     def filter_menu(self, event: Input.Changed) -> None:
+        entries, sure = self.offers(event.value)
+        self.entries = {entry.line: entry for entry in entries}
         menu = self.query_one("#menu", OptionList)
         menu.clear_options()
-        value = event.value
-        matches = (
-            [entry for entry in views.COMMANDS if entry[0].startswith(value.lower())]
-            if value.startswith("/") and " " not in value
-            else []
-        )
-        for name, description in matches:
-            menu.add_option(Option(self.menu_label(name, description), id=name))
-        self.query_one("#menu-box").styles.height = min(10, len(matches)) + 2
-        self.open_menu(bool(matches))
-        if matches:
+        menu.add_options(Option(self.menu_label(entry), id=entry.line) for entry in entries)
+        self.query_one("#menu-box").styles.height = min(10, len(entries)) + 2
+        self.open_menu(bool(entries))
+        if entries and sure:
             menu.highlighted = 0
+
+    def offers(self, value: str) -> tuple[list[complete.Entry], bool]:
+        """Commands, or what the typed command can take. Values are never chosen for somebody."""
+        command, space, rest = value.partition(" ")
+        if not value.startswith("/"):
+            return [], False
+        if not space:
+            return complete.commands(value, views.COMMANDS)
+        return complete.values(command.lower(), rest, self.choices(command.lower())), False
+
+    def choices(self, command: str) -> dict[str, list[tuple[str, str]]]:
+        """Values that only this page knows, looked up when their command is typed."""
+        found: list[tuple[str, str]] = []
+        if command == "/profile":
+            with suppress(BotoCoreError, OSError):
+                found = [(entry.name, entry.region or "no region") for entry in list_profiles()]
+        elif command == "/model":
+            found = [*DESTINATIONS.items(), ("claude", "Claude Code"), ("none", "commands only")]
+        elif command == "/theme":
+            found = [("dark", ""), ("light", "")]
+        elif command == "/findings":
+            counts = Counter(
+                word
+                for item in self.known()[0]
+                for word in (item.finding.severity.value.lower(), item.finding.service)
+            )
+            found = [(word, views.count(number, "finding")) for word, number in counts.items()]
+        elif command == "/fix":
+            found = [
+                (str(number), f"{item.finding.title}, {item.finding.resource_id}")
+                for number, item in enumerate(self.items, start=1)
+                if isinstance(item, views.FindingItem)
+            ]
+            found += [("all", "every finding, saved as Markdown")] if self.scans else []
+        return {command: [(name, views.safe(about)) for name, about in found]}
 
     def open_menu(self, show: bool) -> None:
         for name in ("#menu", "#menu-box"):
             self.query_one(name).set_class(show, "open")
 
-    @staticmethod
-    def menu_label(name: str, description: str, *, chosen: bool = False) -> Text:
+    def menu_label(self, entry: complete.Entry, *, chosen: bool = False) -> Text:
         mark = (f"{cards.DOTS} " if chosen else "  ", theme.ORANGE)
         ink = theme.INK if chosen else theme.MUTED
-        return Text.assemble(mark, (f"{name:<12}", f"bold {theme.PURPLE}"), (description, ink))
+        room = max(12, *(len(other.name) for other in self.entries.values()))
+        name = views.safe(entry.name).ljust(min(room, 34))
+        return Text.assemble(mark, (f"{name} ", f"bold {theme.PURPLE}"), (entry.about, ink))
 
     @on(OptionList.OptionHighlighted, "#menu")
     def color_menu(self, event: OptionList.OptionHighlighted) -> None:
-        """Mark the chosen command with the dots that it carries once it is sent."""
-        descriptions = dict(views.COMMANDS)
+        """Mark the chosen line with the dots that it carries once it is sent."""
         for option in event.option_list.options:
-            label = self.menu_label(
-                option.id, descriptions[option.id], chosen=option.id == event.option_id
-            )
-            event.option_list.replace_option_prompt(option.id, label)
+            if option.id in self.entries:
+                chosen = option.id == event.option_id
+                label = self.menu_label(self.entries[option.id], chosen=chosen)
+                event.option_list.replace_option_prompt(option.id, label)
 
-    def highlighted_command(self) -> str | None:
+    def highlighted_entry(self) -> complete.Entry | None:
         menu = self.query_one("#menu", OptionList)
         if not menu.has_class("open") or menu.highlighted is None:
             return None
-        return menu.get_option_at_index(menu.highlighted).id
+        return self.entries.get(menu.get_option_at_index(menu.highlighted).id or "")
 
     def action_move(self, step: int) -> None:
         menu = self.query_one("#menu", OptionList)
         if menu.has_class("open"):
-            menu.highlighted = ((menu.highlighted or 0) + step) % menu.option_count
+            at = menu.highlighted
+            first = 0 if step > 0 else menu.option_count - 1
+            menu.highlighted = first if at is None else (at + step) % menu.option_count
         elif self.history:
+            if self.position == len(self.history):
+                self.draft = self.query_one(Prompt).value
             self.position = max(0, min(len(self.history), self.position + step))
-            old = self.history[self.position] if self.position < len(self.history) else ""
+            end = self.position == len(self.history)
+            old = self.draft if end else self.history[self.position]
             with self.query_one(Prompt).prevent(Input.Changed):  # Keep the menu closed.
                 self.set_prompt(old)
 
@@ -485,9 +548,10 @@ class HarnessApp(App[str]):
         prompt.cursor_position = len(value)
 
     def action_complete(self) -> None:
-        command = self.highlighted_command()
-        if command:
-            self.set_prompt(f"{command} ")
+        entry = self.highlighted_entry() or next(iter(self.entries.values()), None)
+        if entry is not None and self.query_one("#menu").has_class("open"):
+            command = " " not in entry.line
+            self.set_prompt(f"{entry.line} " if command else entry.line)
 
     def action_type_command(self, text: str) -> None:
         self.set_prompt(text)
@@ -498,6 +562,13 @@ class HarnessApp(App[str]):
 
     def action_dismiss_menu(self) -> None:
         self.open_menu(False)
+
+    def action_escape(self) -> None:
+        """Close the menu, or stop what is running."""
+        if self.query_one("#menu").has_class("open"):
+            self.action_dismiss_menu()
+        elif self.busy is not None:
+            self.stop()
 
     def action_scroll_log(self, direction: int) -> None:
         self._following = 0.0  # The person decides from here on.
@@ -517,20 +588,36 @@ class HarnessApp(App[str]):
             self.screen.clear_selection()
         elif self.query_one(Prompt).value:
             self.set_prompt("")
+        elif self.busy is not None and not self.busy.stopping:
+            self.stop()
         elif monotonic() - self._interrupted < 2:
             self.exit()
         else:
             self._interrupted = monotonic()
-            self.query_one("#totals", Static).update("Press Ctrl+C again to leave")
+            again = "Press Ctrl+C again to leave"
+            self.put("#totals", again, lambda: again)
             self.set_timer(2, self.refresh_status)
 
     @on(OptionList.OptionSelected, "#menu")
     def choose(self, event: OptionList.OptionSelected) -> None:
-        self.submit(event.option_id or "")
+        self.take(self.entries.get(event.option_id or ""))
 
     @on(Input.Submitted, "#prompt")
     def enter(self, event: Input.Submitted) -> None:
-        self.submit(self.highlighted_command() or event.value)
+        entry = self.highlighted_entry()
+        if entry is None:
+            self.submit(event.value)
+        else:
+            self.take(entry)
+
+    def take(self, entry: complete.Entry | None) -> None:
+        if entry is None:
+            return
+        if entry.partial:  # A folder: go on choosing inside it.
+            self.set_prompt(entry.line)
+            self.query_one(Prompt).focus()
+        else:
+            self.submit(entry.line)
 
     def submit(self, line: str) -> None:
         line = line.strip()
@@ -542,17 +629,33 @@ class HarnessApp(App[str]):
         self.set_prompt("")
         if not line:
             return
-        self.history.append(line)
-        self.position = len(self.history)
         if line.lower() in {"/exit", "/quit", "exit", "quit"}:
             self.exit()
             return
-        self.asked = self.show(Static(cards.Asked(terminal_text(line))))
-        if self.busy is not None:
-            self.problem("Still working. Wait for the current step to finish.")
+        if self.history[-1:] != [line]:
+            self.history.append(line)
+            recall.add(line)
+        self.position = len(self.history)
+        if self.busy is not None and line.partition(" ")[0].lower() not in _AT_ONCE:
+            self.busy.queue.append(line)
+            self.busy.draw()
+            self._following = 0.0
+            self.call_after_refresh(self.busy.scroll_visible, animate=False)
         else:
-            self.dispatch_line(line)
+            self.run_line(line)
+
+    def run_line(self, line: str) -> None:
+        self.asked = self.show(Static(cards.Asked(terminal_text(line))))
+        self.dispatch_line(line)
         self.show_answer()
+
+    def run_next(self, queue: list[str]) -> None:
+        """Send the lines that waited, one after the other."""
+        while queue and self.busy is None and self.is_running:
+            self.run_line(queue.pop(0))
+        if queue and self.busy is not None:
+            self.busy.queue = [*queue, *self.busy.queue]
+            self.busy.draw()
 
     def show_answer(self) -> None:
         """Bring the last typed line to the top, with what came of it below."""
@@ -573,7 +676,9 @@ class HarnessApp(App[str]):
             name, _, value = line.partition(" ")
             command = self.commands.get(name.lower())
             if command is None:
-                self.problem(f"Unknown command {name}. Type /help to see every command.")
+                near = complete.closest(name, self.commands)
+                hint = f"Did you mean {near}?" if near else "Type /help to see every command."
+                self.problem(f"Unknown command {name}. {hint}")
             else:
                 try:
                     command(value.strip())
@@ -600,6 +705,8 @@ class HarnessApp(App[str]):
         """Run a slow job in a thread; only the app thread touches the page."""
         busy = Activity(text)
         self.busy = busy
+        if self.session is not None:
+            self.session.stopping.clear()
         self.show(busy)
         self.set_mood()
 
@@ -607,13 +714,26 @@ class HarnessApp(App[str]):
             self.busy = None
             busy.remove()
             self.set_mood()
-            if busy.seconds >= 1:
+            if self.session is not None:
+                self.session.stopping.clear()
+            if busy.stopping:
+                self.show(views.notice(f"Stopped after {busy.seconds:.0f}s. Nothing was kept."))
+            elif busy.seconds >= 1:
                 self.show(views.took(busy.work, busy.seconds))
-            if failure is None:
+            if busy.seconds >= _LONG and not self.app_focus:
+                self.bell()
+            if busy.stopping:
+                pass  # Whatever still arrived is not wanted any more.
+            elif failure is None:
                 done(result)
             else:
                 self.problem(self.explain(failure))
             self.show_answer()
+            if busy.queue and (busy.stopping or failure is not None):
+                lines = views.count(len(busy.queue), "waiting line")
+                self.show(Text(f"{lines} not sent. ↑ brings them back.", style=theme.MUTED))
+            elif busy.queue:
+                self.call_after_refresh(self.run_next, busy.queue)
 
         def run() -> None:
             result, failure = None, None
@@ -626,11 +746,23 @@ class HarnessApp(App[str]):
 
         self.run_worker(run, thread=True, exit_on_error=False)
 
+    def stop(self) -> None:
+        """End what is running before its next step. A question to a program ends at once."""
+        if self.busy is None or self.busy.stopping:
+            return
+        self.busy.stopping, self.busy.now = True, "stopping"
+        self.busy.draw()
+        if self.session is not None:
+            self.session.stopping.set()
+        close = getattr(self.agent, "close", None)
+        if close is not None:  # Ending a program takes a moment, so not in the page's thread.
+            Thread(target=close, daemon=True).start()
+
     def step(self, text: str, progress: tuple[int, int] | None = None) -> None:
         """Say from the worker thread what is being done now."""
 
         def update() -> None:
-            if self.busy is not None:
+            if self.busy is not None and not self.busy.stopping:
                 self.busy.step(terminal_text(text), progress)
 
         if self.is_running:
@@ -829,13 +961,21 @@ class HarnessApp(App[str]):
         if value.isdecimal():
             number = int(value)
             item = self.items[number - 1] if 1 <= number <= len(self.items) else None
-        if not isinstance(item, views.FindingItem):
-            self.problem("Name a number from /findings, for example /fix 3, or type /fix all.")
+            if item is not None and not isinstance(item, views.FindingItem | views.LeadItem):
+                self.open_item(number)  # It says what to do, but there are no commands for it.
+                return
+        if isinstance(item, views.LeadItem):
+            named = {(entry["check_id"], entry["resource_id"]) for entry in item.lead["findings"]}
+            findings = [f for f in item.scan.report.findings if (f.id, f.resource_id) in named]
+        elif item is not None:
+            self.opened, findings = item, [item.finding]
+        else:
+            self.problem("Name a number from the list, for example /fix 3, or type /fix all.")
             return
-        self.opened = item
-        fix = fix_for(item.finding)
-        self.commands_to_copy = "\n".join(call.command() for call in fix.change)
-        self.show(views.fix_view(item.finding, fix))
+        fixes = [(finding, fix_for(finding)) for finding in findings]
+        self.commands_to_copy = "\n".join(call.command() for _, fix in fixes for call in fix.change)
+        for finding, fix in fixes:
+            self.show(views.fix_view(finding, fix))
 
     def command_copy(self, value: str) -> None:
         """Whole lines, because the page breaks long commands."""
@@ -1123,6 +1263,7 @@ class HarnessApp(App[str]):
 
     def create_agent(self, session: AgentSession) -> Any:
         def show_tool(name: str, arguments: dict) -> None:
+            session.go_on()
             self.step(tool_activity(name, arguments))
 
         if self.provider in AGENTS:
