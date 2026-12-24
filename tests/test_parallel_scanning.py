@@ -4,6 +4,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Barrier, Event, Lock, current_thread
+from time import monotonic, sleep
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -97,20 +98,21 @@ def test_parallel_reverse_completion_keeps_requested_result_and_progress_order(
             max_workers=4,
         )
         started.wait(timeout=2)
-        for service in reversed(SERVICES):
+        for done, service in enumerate(reversed(SERVICES), start=1):
             gates[service].set()
+            # The count goes up while the services that were listed first are still being read.
+            until = monotonic() + 2
+            while (f"Collected {service.upper()}", done, len(SERVICES)) not in events:
+                assert monotonic() < until, events
+                sleep(0.005)
         snapshot = future.result(timeout=2)
 
     assert list(snapshot.services) == SERVICES
     assert [snapshot.services[name].resources[0].resource_id for name in SERVICES] == SERVICES
-    assert events == [
-        event
-        for index, service in enumerate(SERVICES)
-        for event in (
-            (f"Scanning {service.upper()}", index, len(SERVICES)),
-            (f"Collected {service.upper()}", index + 1, len(SERVICES)),
-        )
-    ]
+    counts = [completed for _, completed, _ in events]
+    assert counts == sorted(counts) and counts[0] == 0 and counts[-1] == len(SERVICES)
+    # Between two results it names a service that is still being read.
+    assert events[0][0] == events[2][0] == f"Scanning {SERVICES[0].upper()}"
 
 
 def test_serial_collection_uses_calling_thread_and_no_executor(s3_context, monkeypatch):

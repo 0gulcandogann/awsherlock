@@ -12,9 +12,15 @@ from awsherlock.coverage_intelligence import coverage_issue_rows
 from awsherlock.evaluation import Report, evaluate_snapshot
 from awsherlock.scanner import SERVICES
 from awsherlock.load.models import Measurement
-from awsherlock.snapshot import Snapshot, SnapshotError, capture_regions, capture_snapshot
+from awsherlock.snapshot import (
+    SERVICES_AT_ONCE,
+    Snapshot,
+    SnapshotError,
+    capture_regions,
+    capture_snapshot,
+)
 
-_WORKERS = 4
+_WORKERS = SERVICES_AT_ONCE
 
 
 class AgentError(Exception):

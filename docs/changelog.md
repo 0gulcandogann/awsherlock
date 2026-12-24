@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.15.0 — 2026-12-24
 
 - The cards beside the conversation no longer flicker. After each line the particles painted over
   their text for up to a second.
@@ -12,6 +12,11 @@
   `AWSHERLOCK_NO_HISTORY=1` turns that off.
 - `/fix 1` works after `/leads`, `/cicd`, `/load` and `/paths` too.
 - Pasted text with several lines is taken completely. Before, only its first line was.
+- Scans are faster. `awsherlock scan` and `snapshot` read four services at the same time, like the
+  screen already did; `--max-workers 1` reads them one after the other as before. IAM users, Lambda
+  functions, KMS keys, secrets and DynamoDB tables are read side by side everywhere.
+- The progress bar moves with each service that is finished. With several services at the same time
+  it stood still until the last one was done.
 
 ## v0.14.1 — 2026-12-24
 

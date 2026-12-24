@@ -2,7 +2,7 @@
 
 import json
 import re
-from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import nullcontext
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
@@ -44,6 +44,9 @@ FORBIDDEN = {
     "environment",
     "variables",
 }
+
+
+SERVICES_AT_ONCE = 4  # Unless somebody asks for another number.
 
 
 class SnapshotError(ValueError):
@@ -132,7 +135,7 @@ def capture_snapshot(
     services: list[str],
     progress: Callable[[str, int, int], None] | None = None,
     *,
-    max_workers: int = 1,
+    max_workers: int = SERVICES_AT_ONCE,
 ) -> Snapshot:
     if type(max_workers) is not int or not 1 <= max_workers <= len(SERVICES):
         raise SnapshotError(f"max_workers must be between 1 and {len(SERVICES)}")
@@ -170,27 +173,35 @@ def capture_snapshot(
         failed: Future[CollectionResult | None] | None = None
         try:
             futures = [(service, executor.submit(collect, service)) for service in services]
-            done, _ = wait((future for _, future in futures), return_when=FIRST_EXCEPTION)
-            if any(not future.cancelled() and future.exception() is not None for future in done):
-                stop.set()
-                for _, future in futures:
-                    future.cancel()
-                executor.shutdown(wait=True, cancel_futures=True)
-                failed = next(
-                    future
-                    for _, future in futures
-                    if not future.cancelled() and future.exception() is not None
-                )
+            names = {future: service for service, future in futures}
+
+            def report(done: int) -> None:
+                running = [service for service, future in futures if not future.done()]
+                if progress is not None and running:
+                    progress(f"Scanning {running[0].upper()}", done, len(services))
+
+            report(0)
+            for done, future in enumerate(as_completed(names), start=1):
+                if future.exception() is not None:
+                    stop.set()
+                    for _, other in futures:
+                        other.cancel()
+                    executor.shutdown(wait=True, cancel_futures=True)
+                    failed = next(
+                        other
+                        for _, other in futures
+                        if not other.cancelled() and other.exception() is not None
+                    )
+                    break
+                if progress is not None:
+                    progress(f"Collected {names[future].upper()}", done, len(services))
+                report(done)
             else:
-                for index, (service, future) in enumerate(futures):
-                    if progress is not None:
-                        progress(f"Scanning {service.upper()}", index, len(services))
+                for service, future in futures:  # In the order that was asked for.
                     result = future.result()
                     if result is None:
                         raise RuntimeError("Collection stopped without a collector failure")
                     results[service] = result
-                    if progress is not None:
-                        progress(f"Collected {service.upper()}", index + 1, len(services))
                 executor.shutdown(wait=True)
         except BaseException:
             stop.set()
@@ -213,7 +224,7 @@ def capture_regions(
     services: list[str],
     progress: Callable[[str, int, int], None] | None = None,
     *,
-    max_workers: int = 1,
+    max_workers: int = SERVICES_AT_ONCE,
     capture: Callable[..., Snapshot] = capture_snapshot,
 ) -> list[Snapshot]:
     """One snapshot per region, collected side by side. Each is complete on its own."""

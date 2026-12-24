@@ -1,8 +1,11 @@
 """Small shared collection results and safe AWS response helpers."""
 
+from collections.abc import Callable, Iterable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
-from collections.abc import Callable
+from threading import Event, Lock
+from typing import Any
 
 from botocore.exceptions import (
     BotoCoreError,
@@ -30,6 +33,62 @@ class CollectionResult:
     # Worker-owned positive observations, projected after collection assembly.
     # Never serialized as a service field in a snapshot.
     relationship_observations: list[Relationship] = field(default_factory=list)
+
+    def add(self, part: "CollectionResult") -> None:
+        self.resources += part.resources
+        self.issues += part.issues
+        self.completed_operations += part.completed_operations
+        self.relationship_observations += part.relationship_observations
+
+
+_AT_ONCE = 8  # Below the ten connections a client keeps open.
+
+
+def side_by_side(
+    read: Callable[[Any], CollectionResult], things: Iterable[Any], *, at_once: int = _AT_ONCE
+) -> CollectionResult:
+    """Read each listed thing on its own. The result is in the order of the list."""
+    result, things = CollectionResult(), list(things)
+    if len(things) < 2:
+        for thing in things:
+            result.add(read(thing))
+        return result
+    ended = Event()  # Once one read ends everything, the ones that wait do not begin.
+
+    def read_on(thing: Any) -> CollectionResult:
+        if ended.is_set():
+            return CollectionResult()
+        try:
+            return read(thing)
+        except BaseException:
+            ended.set()
+            raise
+
+    with ThreadPoolExecutor(min(at_once, len(things)), "awsherlock-read") as pool:
+        for part in pool.map(read_on, things):
+            result.add(part)
+    return result
+
+
+class Once:
+    """Something several threads need, such as one role of many functions, but read only once."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._known: dict[str, Future] = {}
+
+    def get(self, key: str, read: Callable[[], Any]) -> Any:
+        with self._lock:
+            known = self._known.get(key)
+            mine = known is None
+            if known is None:
+                known = self._known[key] = Future()
+        if mine:
+            try:
+                known.set_result(read())
+            except BaseException as error:
+                known.set_exception(error)
+        return known.result()
 
 
 class InvalidResponse(ValueError):

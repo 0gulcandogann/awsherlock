@@ -193,7 +193,9 @@ def test_snapshot_callback_reports_completed_collectors(s3_context, monkeypatch)
         return CollectionResult([], [])
 
     monkeypatch.setattr("awsherlock.snapshot.service_components", lambda service: (collect, []))
-    capture_snapshot(s3_context, ["iam", "s3"], progress=lambda *event: events.append(event))
+    capture_snapshot(
+        s3_context, ["iam", "s3"], progress=lambda *event: events.append(event), max_workers=1
+    )
     assert events == [
         ("Scanning IAM", 0, 2),
         ("Collected IAM", 1, 2),

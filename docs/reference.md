@@ -253,9 +253,10 @@ different evidence is retained. Resource/check counts represent collection and
 evaluation observations across the selected scopes. Other regions remain outside
 the selected scope, and failures retain incomplete coverage and exit code 1.
 
-`--max-workers` is an opt-in live-scan performance control. The default `1`
-preserves serial collection; larger values run independent selected service
-collectors concurrently inside one account/region scope. Account and region loops
+`--max-workers` says how many services a live scan reads at the same time inside one
+account/region scope. The default is `4`; `1` reads them one after the other. Inside a
+service, listed resources are read side by side too: up to four for IAM and eight for S3,
+Lambda, KMS, Secrets Manager and DynamoDB. Account and region loops
 remain sequential, results retain registry order, and relationships/evaluation run
 only after collection is assembled. The option bounds collector tasks, not AWS API
 requests per second; SDK retries and service throttling still apply. Offline replay
@@ -733,7 +734,7 @@ option name in full.
 | `--connect-timeout SECONDS` | SDK default | Finite positive socket connection timeout, at most 3600 seconds. |
 | `--read-timeout SECONDS` | SDK default | Finite positive socket read timeout, at most 3600 seconds. |
 | `--timeout SECONDS` | SDK defaults | Set both request timeouts; cannot be combined with either separate timeout flag. Not an overall scan deadline. |
-| `--max-workers N` | `1` | Maximum concurrent service collectors per live scope. Values above one enable bounded service-level threads; account and region traversal stays sequential. This bounds collector tasks, not AWS API request rate, and is unavailable for offline replay. |
+| `--max-workers N` | `4` | Maximum concurrent service collectors per live scope. `1` reads one service after the other; account and region traversal stays sequential. This bounds collector tasks, not AWS API request rate, and is unavailable for offline replay. |
 | `--color MODE` | `auto` / inherited top-level preference | Override terminal colors with `auto`, `always` or `never`. JSON payloads remain unstyled. |
 | `--stats` | Off | Write measured elapsed time and resource/check/finding counts to stderr; no API-call count claims. |
 | `--measurements-file PATH` | Off | Live scans only: write version-1 SDK invocation counts and collection timing samples to a new JSON file, separate from reports and snapshots. Authentication calls and HTTP retries are excluded. |
@@ -788,7 +789,7 @@ it is different from scan's `--output FORMAT`.
 | `--connect-timeout SECONDS` | SDK default | Finite positive socket connection timeout, at most 3600 seconds. |
 | `--read-timeout SECONDS` | SDK default | Finite positive socket read timeout, at most 3600 seconds. |
 | `--timeout SECONDS` | SDK defaults | Set both request timeouts; cannot be combined with either separate timeout flag. |
-| `--max-workers N` | `1` | Maximum concurrent service collectors for this live snapshot capture; bounds collector tasks, not AWS API request rate. |
+| `--max-workers N` | `4` | Maximum concurrent service collectors for this live snapshot capture; bounds collector tasks, not AWS API request rate. |
 | `--color MODE` | `auto` / inherited top-level preference | `auto`, `always` or `never`; honors `NO_COLOR`. |
 
 ```bash
