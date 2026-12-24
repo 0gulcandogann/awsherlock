@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The notice about a new version no longer comes up to a day late. While PyPI knows of no newer
+  version, the screen asks it again after four hours instead of after a day.
+
 ## v0.15.0 — 2026-12-24
 
 - The cards beside the conversation no longer flicker. After each line the particles painted over

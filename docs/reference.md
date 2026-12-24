@@ -1739,8 +1739,9 @@ changes nothing and shows the command to type.
 `--update` installed GitHub main and there was no notice, so update once with
 `pipx upgrade awsherlock`.
 
-**The check.** The screen asks `https://pypi.org/pypi/awsherlock/json` for the newest version at most
-once a day and keeps the answer in `~/.awsherlock/update.json`. The request carries no version,
+**The check.** The screen asks `https://pypi.org/pypi/awsherlock/json` for the newest version when it
+opens, at most every four hours, or once a day after it found a newer one. It keeps the answer in
+`~/.awsherlock/update.json`. The request carries no version,
 account or computer details. Without a connection nothing is shown. Commands in scripts and CI
 never ask. `AWSHERLOCK_NO_UPDATE_CHECK=1` turns the check off.
 
