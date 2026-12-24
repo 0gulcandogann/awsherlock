@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `/model claude` makes Claude Code the one who answers, after a yes. A question opens Claude Code with
+  AWSherlock's tools, and its answer comes back to the page when you leave it with `/exit`.
 - `/model` is remembered, so the next start asks the same model. `/model none` forgets it.
 - The page has no scrollbar any more. The line below the prompt says when there is more, and the mouse
   wheel and page up and down work as before.

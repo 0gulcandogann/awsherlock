@@ -32,7 +32,13 @@ from awsherlock.agent.citations import check_citations
 from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
 from awsherlock.agent.plans import MODEL_ID, Plan, find_plans
 from awsherlock.agent.session import AgentError, AgentSession, Scan
-from awsherlock.agent.subscription import AGENTS, codex_plan, find_program, open_claude
+from awsherlock.agent.subscription import (
+    AGENTS,
+    ClaudeCode,
+    codex_plan,
+    find_program,
+    open_claude,
+)
 from awsherlock.aws.profiles import list_profiles
 from awsherlock.aws.sdk import boto3
 from awsherlock.aws.session import SessionError
@@ -132,12 +138,15 @@ class Activity(Static):
         self.update(views.indented(views.activity(self)))
 
 
+_ANSWERERS = {**DESTINATIONS, "claude": "Claude Code"}
+
+
 def remembered_model() -> tuple[str | None, str | None]:
     """Who answered last time. Anything else in the file means nobody."""
     match night.setting("model"):
-        case [str(provider), None] if provider in DESTINATIONS:
+        case [str(provider), None] if provider in _ANSWERERS:
             return provider, None
-        case [str(provider), str(model)] if provider in DESTINATIONS and MODEL_ID.fullmatch(model):
+        case [str(provider), str(model)] if provider in _ANSWERERS and MODEL_ID.fullmatch(model):
             return provider, model
     return None, None
 
@@ -182,6 +191,7 @@ class HarnessApp(App[str]):
         self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
+        self.agreeing: tuple[str | None] | None = None  # Claude Code waits for a yes, with a model.
         self.writing: Markdown | None = None  # The answer while it is being written.
         self._drafted, self._drafted_at = "", 0.0
         self.busy: Activity | None = None
@@ -410,7 +420,7 @@ class HarnessApp(App[str]):
     def model_name(self) -> str:
         if self.provider is None:
             return "none, commands work without one"
-        return f"{self.model or 'default model'}, {DESTINATIONS[self.provider]}"
+        return f"{self.model or 'default model'}, {_ANSWERERS[self.provider]}"
 
     def show(self, body: RenderableType | Widget, before: Widget | None = None) -> Widget:
         widget = body if isinstance(body, Widget) else Static(views.indented(body))
@@ -520,7 +530,7 @@ class HarnessApp(App[str]):
             with suppress(BotoCoreError, OSError):
                 found = [(entry.name, entry.region or "no region") for entry in list_profiles()]
         elif command == "/model":
-            found = [*DESTINATIONS.items(), ("none", "commands only")]
+            found = [*_ANSWERERS.items(), ("none", "commands only")]
         elif command == "/theme":
             found = [("dark", ""), ("light", "")]
         elif command == "/keep":
@@ -711,7 +721,32 @@ class HarnessApp(App[str]):
             log.scroll_to_widget(self.asked, top=True, animate=False, force=True)
         self.tell_more_soon()
 
+    def agree(self, line: str) -> bool:
+        """Take the answer to whether questions may go to Claude Code. Anything else is no."""
+        if self.agreeing is None:
+            return False
+        (model,), self.agreeing = self.agreeing, None
+        word = line.lower().rstrip(".!")
+        if word in {"no", "n"}:
+            self.show(views.notice("Nothing was changed."))
+        if word not in {"yes", "y"}:
+            return word in {"no", "n"}
+        self.agent, self.provider, self.model = None, "claude", model
+        night.write_setting("model", ["claude", model])
+        question, self.waiting = self.waiting, None
+        self.show(
+            views.notice(
+                "Questions go to Claude Code, and its answers come back here. "
+                "This stays your choice until you change it with /model."
+            )
+        )
+        if question is not None:
+            self.ask(question)
+        return True
+
     def dispatch_line(self, line: str) -> None:
+        if self.agree(line):
+            return
         if not line.isdecimal() and not line.lower().startswith("/model"):
             self.waiting = None  # Something else came first, so an old question is not sent.
         if line.isdecimal():
@@ -1271,7 +1306,7 @@ class HarnessApp(App[str]):
     def command_model(self, value: str) -> None:
         provider, _, model = value.partition(" ")
         provider = provider.lower()
-        if provider in {*DESTINATIONS, "claude", "none"}:
+        if provider in {*_ANSWERERS, "none"}:
             self.choose_model(provider, model.strip() or None)
             return
 
@@ -1284,8 +1319,11 @@ class HarnessApp(App[str]):
 
     def choose_model(self, provider: str, model: str | None) -> None:
         """Take this one, and send the question that made the person choose."""
-        if provider == "claude":  # A choice must not take the screen away or drop the question.
-            self.show(views.claude_view(self.waiting is not None))
+        if provider == "claude":  # It opens another program, so it needs a yes first.
+            if self.has_package("mcp"):
+                find_program("claude")
+                self.agreeing = (model,)
+                self.show(views.claude_view(self.waiting is not None))
             return
         question, self.waiting = self.waiting, None
         if provider != "none" and not self.has_package(
@@ -1406,7 +1444,19 @@ class HarnessApp(App[str]):
             self.scans = self.scans or list(session.scans.values())
             self.refresh_status()
 
-        self.work_on("Thinking", job, done)
+        if self.provider != "claude":
+            self.work_on("Thinking", job, done)
+            return
+        try:
+            if self.agent is None:
+                self.agent = ClaudeCode(session, model=self.model)
+            with self.suspend():  # Claude Code gets the whole terminal for as long as it is open.
+                print("Claude Code answers your question. When it is done, type /exit there.\n")
+                answer = self.agent.ask(question)
+        except (AgentError, OSError) as error:
+            self.problem(self.explain(error))
+            return
+        done(answer)
 
     def create_agent(self, session: AgentSession) -> Any:
         def show_tool(name: str, arguments: dict) -> None:

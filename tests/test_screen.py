@@ -494,13 +494,14 @@ def test_a_line_and_no_scrollbar_says_that_the_page_goes_on(size):
 
 
 @screen()
-async def test_the_model_stays_chosen_for_the_next_start(screen, plans):
+async def test_the_model_stays_chosen_for_the_next_start(screen, plans, monkeypatch):
     assert HarnessApp().provider is None
     await screen.enter("/model codex m-1")
     assert "stays your choice" in " ".join(screen.page().split())
     again = HarnessApp()
     assert (again.provider, again.model) == ("codex", "m-1")
-    await screen.enter("/model claude")  # Only explains, so it changes nothing.
+    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    await screen.enter("/model claude")  # Without a yes it changes nothing.
     assert HarnessApp().provider == "codex"
     await screen.enter("/model codex")
     assert (HarnessApp().provider, HarnessApp().model) == ("codex", None)
@@ -509,7 +510,7 @@ async def test_the_model_stays_chosen_for_the_next_start(screen, plans):
 
 
 @pytest.mark.parametrize(
-    "kept", ["x", 3, [], ["codex"], ["claude", None], ["codex", 3], ["codex", "a b"], ["codex", ""]]
+    "kept", ["x", 3, [], ["codex"], ["other", None], ["codex", 3], ["codex", "a b"], ["codex", ""]]
 )
 def test_a_remembered_model_that_makes_no_sense_is_nobody(kept):
     night.write_setting("model", kept)
@@ -753,17 +754,68 @@ async def test_a_question_waits_until_somebody_can_answer(screen, plans):
     assert screen.app.waiting is None
 
 
+@pytest.fixture
+def claude(plans, monkeypatch):
+    """Claude Code answers each question; the terminal is not really handed over."""
+    asked = []
+
+    class Stand:
+        def __init__(self, session, *, model=None):
+            self.model = model
+
+        def ask(self, question):
+            asked.append((self.model, question))
+            if question == "Fail?":
+                raise AgentError("Claude Code could not be started.")
+            if question == "Nothing?":
+                return Answer("", "Claude Code was closed before it saved an answer.", 0, 0, "x")
+            return Answer("The hook role [AWSH-LAMBDA-002].", None, 0, 0, "Claude Code")
+
+    monkeypatch.setattr("awsherlock.screen.app.ClaudeCode", Stand)
+    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
+    return asked
+
+
 @screen()
 @pytest.mark.parametrize("choice", ["3", "/model claude", "/model Claude opus"])
-async def test_choosing_claude_keeps_the_page_and_the_question(screen, plans, monkeypatch, choice):
-    monkeypatch.setattr("awsherlock.screen.app.open_claude", lambda session: pytest.fail("opened"))
+async def test_claude_code_asks_for_a_yes_and_answers_on_the_page(screen, claude, choice):
+    await screen.enter(f"/open {DEMO}")
     await screen.enter("Which role first?")
     await screen.enter(choice)
     page = " ".join(screen.page().split())
-    assert "answers in Claude Code itself" in page and "Your question is kept" in page
-    assert plans == [] and screen.app.provider is None
-    await screen.enter("1")
-    assert plans == [(None, "Which role first?")]
+    assert "Type yes or no" in page and "Never secret values" in page
+    assert claude == [] and screen.app.provider is None and HarnessApp().provider is None
+    await screen.enter("Yes")
+    model = "opus" if "opus" in choice else None
+    assert claude == [(model, "Which role first?")] and screen.app.provider == "claude"
+    assert "The hook role" in screen.page() and "Claude Code" in screen.page()
+    assert (HarnessApp().provider, HarnessApp().model) == ("claude", model)
+    await screen.enter("And then?")  # A yes is enough once.
+    assert claude[-1] == (model, "And then?") and len(claude) == 2
+
+
+@screen()
+async def test_without_a_yes_nothing_goes_to_claude_code(screen, claude, plans):
+    await screen.enter("/model codex")
+    await screen.enter("/model claude")
+    await screen.enter("no")
+    assert screen.app.provider == "codex" and "Nothing was changed" in screen.page()
+    await screen.enter("/model claude")
+    await screen.enter("Which role first?")  # A question is no yes; it goes where it went before.
+    assert claude == [] and plans == [(None, "Which role first?")]
+    await screen.enter("yes")  # Too late: now it is only a word.
+    assert claude == [] and screen.app.provider == "codex"
+
+
+@screen()
+async def test_claude_code_that_fails_or_says_nothing(screen, claude):
+    await screen.enter("/model claude")
+    await screen.enter("yes")
+    await screen.enter("Fail?")
+    assert "could not be started" in screen.page()
+    await screen.enter("Nothing?")
+    assert "before it saved an answer" in " ".join(screen.page().split())
 
 
 @screen()
@@ -789,8 +841,6 @@ async def test_subscriptions_are_offered_and_claude_code_gets_the_terminal(scree
     monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
     await screen.enter("/model codex")
     assert "They use your ChatGPT plan" in screen.page() and screen.app.provider == "codex"
-    await screen.enter("/model claude")
-    assert opened == [] and "/claude" in screen.page() and screen.app.provider == "codex"
     await screen.enter("/claude")
     assert len(opened) == 1 and len(screen.app.scans) == 1
     assert "were not checked" in " ".join(screen.page().split())

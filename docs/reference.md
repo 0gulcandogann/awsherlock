@@ -869,7 +869,7 @@ it shows the account, the model and what is known so far.
 | `/profile`, `/profile production` | List or change AWS profiles |
 | `/region eu-west-1,us-east-1` | Change regions |
 | `/model` | See which AI plans on this computer are ready, with their models; a number chooses |
-| `/model codex`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model. The choice is kept in `~/.awsherlock/screen.json` |
+| `/model codex`, `claude`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model. The choice is kept in `~/.awsherlock/screen.json` |
 | `/claude` | Open your Claude Code with these scans, then come back |
 | `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
 | `/update` | Install the newest version and leave |
@@ -1019,14 +1019,16 @@ choose. If you ask a question first, it is sent after you choose.
 - **ChatGPT:** install [Codex](https://developers.openai.com/codex/cli) and run `codex login`.
   If Codex is signed in with an API key instead, AWSherlock says that use is billed.
 - **Kiro:** install [Kiro CLI](https://kiro.dev/docs/cli/), 3.3 or later, and sign in.
-- **Claude:** Choosing Claude Code in `/model` only explains this and keeps your question. Anthropic
-  does not let other products send requests through a Claude plan, so
-  `awsherlock claude` opens your own Claude Code with the scan tools attached. Ask there, and
-  close it to come back. AWSherlock cannot check citations in those answers.
+- **Claude:** choose Claude Code in `/model` and type `yes`. From then on every question opens your own
+  Claude Code, which reads the question and saves its answer through AWSherlock's tools. Type `/exit`
+  there, and the answer is on AWSherlock's page with its citations checked. It opens a window and does not
+  run in the background, because Anthropic does not clearly allow other products to use a Claude plan that
+  way. `/claude` and `awsherlock claude` open it without a question; those answers are not checked.
 - AWSherlock never reads or stores your sign-in. Codex runs without your own Codex settings
   and with its shell, file, browser and web tools off; Kiro sees only AWSherlock's tools.
 - **Lightly tested:** one real question through Codex on a ChatGPT plan, with demo data. Kiro
-  was written from its documentation only.
+  was written from its documentation only. The way to Claude Code and back was tried with a
+  stand-in, not with a real answer.
 
 ### In the terminal
 

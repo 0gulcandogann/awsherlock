@@ -90,12 +90,11 @@ This one is shortened. `/copy` puts the commands on your clipboard.
 
 You can ask things like "which role should I fix first?" in the screen. That is optional, and everything
 above works without AI. `/model` lists what is signed in on your computer: a ChatGPT plan through Codex,
-Kiro, or your own access to Amazon Bedrock or the Anthropic API. With a Claude plan, `/claude` opens
-Claude Code with AWSherlock's tools. Other MCP clients can [use them too](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#in-kiro-and-codex).
+Kiro, or your own access to Amazon Bedrock or the Anthropic API. With a Claude plan, a question opens
+Claude Code, and its answer comes back to the screen when you leave it. Other MCP clients can [use them too](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#in-kiro-and-codex).
 
 The model looks at the findings but does not make them; those come from fixed checks. If an answer in
-the screen cites a check that no scan reported, AWSherlock tells you. In Claude Code and other MCP
-clients it cannot.
+the screen cites a check that no scan reported, AWSherlock tells you. In other MCP clients it cannot.
 
 When you ask, account IDs, resource names and evidence go to the model you chose. Without a question
 nothing about your account is sent to anyone but AWS. Secret values are never collected.
