@@ -166,6 +166,7 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         """List ways in which an IAM identity could make itself an administrator.
 
         Read from policies, not tried. Needs a scan of iam; add lambda and ec2 for their roles.
+        Those in already_administrators have full rights today; they are not a way.
 
         Args:
             scan_id: Scan ID, for example scan-1.

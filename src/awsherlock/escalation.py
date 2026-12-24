@@ -186,7 +186,11 @@ class _Policies:
 
     def __init__(self, identity: Resource, documents: dict[str, list[dict]]) -> None:
         self.attached = identity.data.get("attached", [])
-        self.unread = [arn for arn in self.attached if arn not in documents]
+        self.unread = [
+            arn
+            for arn in self.attached
+            if arn not in documents and arn.rpartition("/")[2] != _ADMINISTRATOR  # Known anyway.
+        ]
         self.statements = list(identity.data.get("statements", []))
         for arn in self.attached:
             self.statements += documents.get(arn, [])
@@ -302,8 +306,21 @@ def sentence(path: Path) -> str:
     return f"{identity.resource_type.title()} {identity.resource_id} {path.method.title}{through}"
 
 
+def conclusion(paths: Paths) -> str:
+    """Say it in words. A model once took the administrators for people who could become one."""
+    found = len({path.identity.resource_arn for path in paths.found})
+    could = (
+        f"Identities that could make themselves an administrator: {found}."
+        if found
+        else "No identity was found that could make itself an administrator."
+    )
+    has = len(paths.administrators)
+    return f"{could} Already administrators, who need no such way: {has}."
+
+
 def to_dict(paths: Paths) -> dict:
     return {
+        "conclusion": conclusion(paths),
         "schema_version": 1,
         "kind": "escalation-paths",
         "paths": [
@@ -321,7 +338,7 @@ def to_dict(paths: Paths) -> dict:
             }
             for path in paths.found
         ],
-        "administrators": list(paths.administrators),
+        "already_administrators": list(paths.administrators),
         "policies_not_in_scan": list(paths.unread),
         "limits": LIMITS,
     }
