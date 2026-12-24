@@ -14,6 +14,7 @@ from awsherlock.agent.citations import Citations
 from awsherlock.agent.plans import Model, Plan
 from awsherlock.agent.session import Scan, coverage_rows
 from awsherlock.branding import terminal_text
+from awsherlock.compliance import BENCHMARK, LIMITS as BENCHMARK_LIMITS, Result, Status
 from awsherlock.escalation import LIMITS, Path, sentence
 from awsherlock.fixes import Call, Fix
 from awsherlock.load.models import LoadFinding, Measurement
@@ -35,6 +36,7 @@ COMMANDS = (
     ("/coverage", "What could not be checked"),
     ("/cicd", "Who can start your pipelines; add a repository folder"),
     ("/load", "What is growing, near a limit or unable to scale"),
+    ("/cis", "Findings by the CIS AWS Foundations Benchmark"),
     ("/report", "Save the HTML report"),
     ("/save", "Save this scan to open or compare later"),
     ("/open", "Load a saved snapshot file"),
@@ -407,6 +409,34 @@ def fix_view(finding: Finding, fix: Fix) -> RenderableType:
             )
         )
     return detail("Fix", safe(finding.title), Group(*parts))
+
+
+def benchmark_view(results: list[Result]) -> RenderableType:
+    """Requirements with their result. Only a complete reading passes."""
+    words = {
+        Status.FAIL: ("fails", ALERT),
+        Status.PASS: ("passes", PURPLE),
+        Status.UNKNOWN: ("open", MUTED),
+    }
+    counts = Counter(result.status for result in results)
+    line = Text()
+    for status, (word, ink) in words.items():
+        line.append(f"{counts[status]} ", style=f"bold {ink if counts[status] else MUTED}")
+        line.append(f"{word}     ", style=MUTED)
+    table = Table.grid(padding=(0, 2, 0, 0))
+    table.add_column(no_wrap=True)
+    table.add_column(style=MUTED, no_wrap=True)
+    table.add_column(style=INK, overflow="fold")
+    for result in results:
+        word, ink = words[result.status]
+        what = Text(result.requirement.title, style=INK if result.findings else MUTED)
+        if result.findings:
+            what.append(f"  {count(len(result.findings), 'finding')}", style=f"bold {ink}")
+        if result.why:
+            what.append(f"  {result.why}", style=MUTED)
+        mark = Text.assemble(("● ", ink), (word, INK if result.findings else MUTED))
+        table.add_row(mark, result.requirement.number, what)
+    return section(BENCHMARK, line, Text(), table, Text(f"\n{BENCHMARK_LIMITS}", style=MUTED))
 
 
 def paths_view(items: list[PathItem], administrators: int, unread: int) -> RenderableType:

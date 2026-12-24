@@ -470,6 +470,21 @@ supporting finding, relationship or coverage evidence is `UNKNOWN`, not a new
 attack path or confirmed remediation. This option does not change the five Lead
 rules or add a Lead-based exit threshold.
 
+### Compare with the CIS benchmark
+
+`awsherlock cis facts.json` arranges findings by 13 requirements of the CIS AWS Foundations Benchmark 5.0.0.
+Give several snapshots of one account for several regions. The numbers follow
+[AWS's table](https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
+
+| Result | Means |
+| --- | --- |
+| FAIL | At least one finding |
+| PASS | The service was read completely and nothing was found |
+| UNKNOWN | Not scanned, only partly read, or our check answers only a part of the requirement |
+
+For all of them, scan `iam,s3,ec2,cloudtrail,kms,rds`. The benchmark has more requirements, and this is
+not a certification.
+
 ### Find ways to become administrator
 
 `awsherlock paths facts.json` reads the IAM policies of a saved scan and names every user, role and group
@@ -830,6 +845,7 @@ it shows the account, the model and what is known so far.
 | `/scan`, or `/scan iam,lambda` | Scan now, read-only |
 | `/findings`, `/findings high`, `/findings s3` | List findings, most severe first |
 | `/leads` | List related findings worth reviewing together |
+| `/cis` | Findings by the CIS AWS Foundations Benchmark 5.0.0 |
 | `/paths` | How an IAM identity could make itself an administrator |
 | `/fix 3`, or `/fix` for the open finding | Commands and Terraform that correct it. AWSherlock runs none of them |
 | `/copy` | Put the commands of the open fix on the clipboard, each on one line |

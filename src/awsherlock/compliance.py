@@ -1,0 +1,154 @@
+"""Findings arranged by the CIS AWS Foundations Benchmark, version 5.0.0.
+
+Requirement numbers come from AWS's own table for Security Hub, read on 2026-12-24:
+https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html
+The benchmark has more requirements than a read-only scan of these services can answer, so this
+is a help for an audit and never a statement of compliance.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from awsherlock.evaluation import Report
+from awsherlock.models import Finding
+
+BENCHMARK = "CIS AWS Foundations Benchmark 5.0.0"
+SERVICES = ("iam", "s3", "ec2", "cloudtrail", "kms", "rds")
+_IPV4, _IPV6 = "0.0.0.0/0", "::/0"
+
+
+class Status(StrEnum):
+    FAIL = "FAIL"
+    PASS = "PASS"
+    UNKNOWN = "UNKNOWN"
+
+
+@dataclass(frozen=True)
+class Requirement:
+    number: str
+    title: str  # In our words; the benchmark's text belongs to CIS.
+    service: str
+    checks: tuple[str, ...]
+    limit: str = ""  # What our checks leave open. Such a requirement never passes.
+    network: str = ""  # Only findings that are about this network.
+
+
+@dataclass(frozen=True)
+class Result:
+    requirement: Requirement
+    status: Status
+    findings: tuple[Finding, ...]
+    why: str = ""
+
+
+REQUIREMENTS = (
+    Requirement("1.9", "Console users have a second factor", "iam", ("AWSH-IAM-004",)),
+    Requirement(
+        "1.11",
+        "Credentials unused for 45 days are disabled",
+        "iam",
+        ("AWSH-IAM-006",),
+        "AWSherlock reports access keys after 90 days and does not read when a password was used.",
+    ),
+    Requirement("1.13", "Access keys are replaced within 90 days", "iam", ("AWSH-IAM-005",)),
+    Requirement("2.1.4", "S3 buckets block public access", "s3", ("AWSH-S3-001",)),
+    Requirement("2.2.1", "RDS instances are encrypted", "rds", ("AWSH-RDS-002",)),
+    Requirement("2.2.3", "RDS instances are not public", "rds", ("AWSH-RDS-003",)),
+    Requirement(
+        "3.1",
+        "A multi-region trail records management events",
+        "cloudtrail",
+        ("AWSH-CT-001", "AWSH-CT-002", "AWSH-CT-004"),
+    ),
+    Requirement("3.2", "Trail log files are validated", "cloudtrail", ("AWSH-CT-003",)),
+    Requirement("3.6", "KMS keys rotate", "kms", ("AWSH-KMS-001",)),
+    Requirement(
+        "5.1.1",
+        "New EBS volumes are encrypted by default",
+        "ec2",
+        ("AWSH-EC2-006",),
+        "AWSherlock looks at the volumes that exist, not at the setting for new ones.",
+    ),
+    Requirement(
+        "5.3",
+        "No remote administration from any IPv4 address",
+        "ec2",
+        ("AWSH-EC2-001", "AWSH-EC2-002"),
+        network=_IPV4,
+    ),
+    Requirement(
+        "5.4",
+        "No remote administration from any IPv6 address",
+        "ec2",
+        ("AWSH-EC2-001", "AWSH-EC2-002"),
+        network=_IPV6,
+    ),
+    Requirement("5.7", "Instances require IMDSv2", "ec2", ("AWSH-EC2-004",)),
+)
+
+
+def _about(finding: Finding, requirement: Requirement) -> bool:
+    if finding.id not in requirement.checks:
+        return False
+    if not requirement.network:
+        return True
+    rules = finding.evidence.get("ingress")
+    return isinstance(rules, list) and any(
+        requirement.network in rule.get("cidrs", ()) for rule in rules
+    )
+
+
+def benchmark(reports: list[Report]) -> list[Result]:
+    """One result per requirement over all scanned regions of an account."""
+    results = []
+    for requirement in REQUIREMENTS:
+        coverage = [
+            {row["service"]: row["status"] for row in report.coverage} for report in reports
+        ]
+        states = [entry.get(requirement.service) for entry in coverage]
+        found = {}
+        for report in reports:
+            for finding in report.findings:
+                if _about(finding, requirement):
+                    found[finding.id, finding.region, finding.resource_id] = finding
+        if found:
+            status, why = Status.FAIL, requirement.limit
+        elif not states or None in states:
+            status, why = Status.UNKNOWN, f"{requirement.service} was not scanned."
+        elif any(state != "COMPLETE" for state in states):
+            status, why = Status.UNKNOWN, f"{requirement.service} was only partly read."
+        elif requirement.limit:
+            status, why = Status.UNKNOWN, requirement.limit
+        else:
+            status, why = Status.PASS, ""
+        results.append(Result(requirement, status, tuple(found.values()), why))
+    return results
+
+
+LIMITS = (
+    f"Covers {len(REQUIREMENTS)} requirements in the scanned regions. The others, such as the root "
+    "user, password policy, flow logs and AWS Config, are not read. This is not a certification."
+)
+
+
+def to_dict(results: list[Result]) -> dict:
+    return {
+        "schema_version": 1,
+        "kind": "benchmark",
+        "benchmark": BENCHMARK,
+        "summary": {
+            status.value: sum(result.status is status for result in results) for status in Status
+        },
+        "requirements": [
+            {
+                "number": result.requirement.number,
+                "title": result.requirement.title,
+                "status": result.status.value,
+                "checks": list(result.requirement.checks),
+                "resources": sorted({finding.resource_id for finding in result.findings}),
+                "why": result.why,
+            }
+            for result in results
+        ],
+        "limits": LIMITS,
+    }

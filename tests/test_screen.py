@@ -212,6 +212,17 @@ async def test_paths_lists_ways_to_become_administrator(screen, monkeypatch):
 
 
 @screen()
+async def test_cis_shows_what_fails_and_what_is_open(screen):
+    await screen.enter("/scan")
+    await screen.enter("/cis")
+    page = " ".join(screen.page().split())
+    assert "CIS AWS Foundations Benchmark 5.0.0" in page and "not a certification" in page
+    assert "● fails 5.7 Instances require IMDSv2 1 finding" in page
+    assert "rds was not scanned." in page
+    assert "For all of them: /scan iam,s3,ec2,cloudtrail,kms,rds" in page
+
+
+@screen()
 async def test_paths_need_iam(screen):
     await screen.enter("/scan s3")
     await screen.enter("/paths")
