@@ -529,6 +529,9 @@ async def test_chosen_model_answers_and_the_answer_is_checked(screen, monkeypatc
     asked = []
 
     class Agent:
+        def remember(self, past):
+            pass
+
         def ask(self, question):
             asked.append(question)
             screen.app.session.begin_question()
@@ -718,6 +721,9 @@ def plans(monkeypatch):
         def __init__(self, session, *, model, on_tool, on_text):
             self.model = model
 
+        def remember(self, past):
+            pass
+
         def ask(self, question):
             asked.append((self.model, question))
             return Answer("Fine.", None, 0, 0, "ChatGPT plan")
@@ -762,6 +768,9 @@ def claude(plans, monkeypatch):
     class Stand:
         def __init__(self, session, *, model=None):
             self.model = model
+
+        def remember(self, past):
+            pass
 
         def ask(self, question):
             asked.append((self.model, question))
@@ -1369,11 +1378,14 @@ def test_only_a_person_at_a_terminal_gets_the_screen(monkeypatch):
 
 def test_bare_command_opens_the_screen_or_prints_help(monkeypatch):
     opened = []
-    monkeypatch.setattr("awsherlock.screen.app.run_screen", lambda: opened.append(True))
+    monkeypatch.setattr("awsherlock.screen.app.run_screen", lambda start: opened.append(start))
     assert "Usage" in CliRunner().invoke(cli, []).output and opened == []
     monkeypatch.setattr("awsherlock.cli.opens_screen", lambda: True)
-    result = CliRunner().invoke(cli, [])
-    assert result.exit_code == 0 and opened == [True] and result.output == ""
+    for options in ([], ["--resume"], ["-c"]):
+        result = CliRunner().invoke(cli, options)
+        assert result.exit_code == 0 and result.output == ""
+    assert opened == [None, "resume", "continue"]
+    assert CliRunner().invoke(cli, ["--resume", "--continue"]).exit_code == 2
 
 
 def test_other_commands_do_not_load_the_screen():

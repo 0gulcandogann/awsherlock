@@ -49,7 +49,8 @@ AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS
 | `/cicd` | Who can start your GitHub workflows, and the AWS role each one enters |
 | `/load` | Refused requests, limits that are close, and resources that cannot scale |
 | `/fix 3` | Commands that correct finding 3 |
-| `/diff` | What is new and what is gone since the last scan. `/keep on` remembers it after you leave |
+| `/diff` | What is new and what is gone since the last scan |
+| `/resume` | Go on with an earlier session, as with `awsherlock --resume`. Kept only after you say yes |
 | `/cis` | 25 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
 | `/report` | Everything in one HTML file that works offline |
 

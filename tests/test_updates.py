@@ -247,7 +247,7 @@ def test_leaving_the_screen_to_update_runs_the_update(monkeypatch):
     monkeypatch.setattr("awsherlock.cli.opens_screen", lambda: True)
     monkeypatch.setattr("awsherlock.cli.update_installation", lambda: done.append(True))
     for value, expected in ((None, []), ("update", [True])):
-        monkeypatch.setattr("awsherlock.screen.app.run_screen", lambda value=value: value)
+        monkeypatch.setattr("awsherlock.screen.app.run_screen", lambda start, value=value: value)
         assert CliRunner().invoke(app, []).exit_code == 0
         assert done == expected
 
