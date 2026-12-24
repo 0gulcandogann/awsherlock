@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.15.0 — 2026-12-24
 
 - The cards beside the conversation no longer flicker. After each line the particles painted over
   their text for up to a second.
