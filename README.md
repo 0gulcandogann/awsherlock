@@ -49,7 +49,7 @@ AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS
 | `/cicd` | Who can start your GitHub workflows, and the AWS role each one enters |
 | `/load` | Refused requests, limits that are close, and resources that cannot scale |
 | `/fix 3` | Commands that correct finding 3 |
-| `/diff` | What is new and what is gone since the last scan |
+| `/diff` | What is new and what is gone since the last scan. `/keep on` remembers it after you leave |
 | `/cis` | 19 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
 | `/report` | Everything in one HTML file that works offline |
 
@@ -120,6 +120,7 @@ real questions about the demo data. Kiro is untested. If something looks wrong,
 
 ## More
 
+[Walkthrough](https://github.com/0gulcandogann/awsherlock/blob/main/docs/walkthrough.md) ·
 [Reference](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md) ·
 [All permissions](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#checks-and-permissions) ·
 [Architecture](https://github.com/0gulcandogann/awsherlock/blob/main/docs/architecture.md) ·

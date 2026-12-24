@@ -884,12 +884,17 @@ profiles, files, findings and models.
 | Ctrl+C | Copy the marked text, else clear the line, else stop, and pressed twice leave |
 
 A stopped scan sends nothing more to AWS after the requests that are already on their way, and none
-of it is kept. A question to Codex or Kiro ends at once. With Bedrock or the Anthropic API the
-request that is on its way is still answered and billed, but no further one is sent. Lines that
+of it is kept. A question to Codex, Kiro or the Anthropic API ends at once, also in the middle
+of an answer. With Bedrock the request that is on its way is still answered and billed, but no further
+one is sent. Lines that
 waited are not sent after a step that stopped or failed.
 
 The last 300 lines you typed are kept in `~/.awsherlock/history.jsonl` on your computer, questions
 included. `AWSHERLOCK_NO_HISTORY=1` turns that off.
+
+Scans are not kept unless you ask for it. After `/keep on`, the last scan of each profile stays in
+`~/.awsherlock/scans` with account IDs, resource names and policies, without secrets. `/last` opens it
+after a restart, and after a new `/scan`, `/diff` compares the two. `/keep off` deletes what was kept.
 
 **It works without a model.** Scans, findings, leads and reports need only AWS access. Any
 other text is a question, which needs a model you choose

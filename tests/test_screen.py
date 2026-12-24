@@ -664,7 +664,7 @@ def plans(monkeypatch):
     asked = []
 
     class Agent:
-        def __init__(self, session, *, model, on_tool):
+        def __init__(self, session, *, model, on_tool, on_text):
             self.model = model
 
         def ask(self, question):

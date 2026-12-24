@@ -160,10 +160,12 @@ class SubscriptionAgent:
         *,
         model: str | None = None,
         on_tool: Callable[[str, dict], None] | None = None,
+        on_text: Callable[[str], None] | None = None,
     ) -> None:
         self.session = session
         self.model = _safe(model) if model else None
         self.on_tool = on_tool
+        self.on_text = on_text
         self._program = find_program(self.program)
         self._process: subprocess.Popen | None = None
         self._past: deque[tuple[str, str]] = deque(maxlen=_REMEMBERED)
@@ -360,6 +362,8 @@ class CodexAgent(SubscriptionAgent):
                 )
             elif kind == "item.completed" and item.get("type") == "agent_message":
                 text = str(item.get("text") or "")
+                if self.on_text and text:
+                    self.on_text(text)  # Codex hands out whole messages, not pieces of them.
             elif kind == "turn.completed" and isinstance(event.get("usage"), dict):
                 usage = event["usage"]
                 tokens = sum(
@@ -399,8 +403,13 @@ class KiroAgent(SubscriptionAgent):
         return [*command, "--model", self.model] if self.model else command
 
     def read(self, lines: Iterator[str]) -> Answer:
-        text = _TERMINAL_CODES.sub("", "".join(lines)).strip()
-        return Answer(text.removeprefix("> "), None, 0, 0, self.source)
+        written = text = ""
+        for line in lines:
+            written += line
+            text = _TERMINAL_CODES.sub("", written).strip().removeprefix("> ")
+            if self.on_text and text:
+                self.on_text(text)
+        return Answer(text, None, 0, 0, self.source)
 
 
 AGENTS = {"codex": CodexAgent, "kiro": KiroAgent}

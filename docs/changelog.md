@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Answers are shown while they are written: word by word with the Anthropic API, line by line with
+  Kiro, and message by message with Codex and Amazon Bedrock, which hand out nothing smaller. Esc also
+  stops a model in the middle of an answer from the Anthropic API.
+- `/keep on` keeps the last scan of each profile on this computer, and `/last` opens it after a restart,
+  so that `/diff` can compare with it. Nothing is written without it, and `/keep off` deletes it.
+- [A walkthrough](walkthrough.md) with the demo files, for a live demo or a first look.
 - Settings of the whole account are checked: the password policy (`AWSH-IAM-015`, `AWSH-IAM-016`),
   encryption of new EBS volumes (`AWSH-EC2-007`) and VPC flow logs (`AWSH-EC2-008`). They need four more
   read permissions, all part of `SecurityAudit`: `iam:GetAccountPasswordPolicy`,

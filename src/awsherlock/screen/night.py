@@ -46,19 +46,32 @@ class Night(LineFilter):
 SETTINGS = Path.home() / ".awsherlock" / "screen.json"
 
 
-def remembered() -> bool:
-    """Whether the dark theme was chosen last time. Anything unreadable means no."""
+def _settings() -> dict:
+    """What was chosen before. Anything unreadable means nothing."""
     try:
-        return json.loads(SETTINGS.read_text(encoding="utf-8"))["theme"] == "dark"
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
+        found = json.loads(SETTINGS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
-def remember(dark: bool) -> bool:
+def setting(name: str) -> object:
+    return _settings().get(name)
+
+
+def write_setting(name: str, value: object) -> bool:
     try:
         SETTINGS.parent.mkdir(exist_ok=True)
-        text = json.dumps({"theme": "dark" if dark else "light"})
-        SETTINGS.write_text(text, encoding="utf-8")
+        SETTINGS.write_text(json.dumps({**_settings(), name: value}), encoding="utf-8")
     except OSError:
         return False
     return True
+
+
+def remembered() -> bool:
+    """Whether the dark theme was chosen last time."""
+    return setting("theme") == "dark"
+
+
+def remember(dark: bool) -> bool:
+    return write_setting("theme", "dark" if dark else "light")

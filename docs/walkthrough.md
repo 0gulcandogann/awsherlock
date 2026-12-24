@@ -1,0 +1,100 @@
+# A walkthrough in ten minutes
+
+Everything here runs on the demo files of this repository: no AWS account, no model, no cost. It suits a
+live demo or a first look on your own. The account is invented, the output is not.
+
+```bash
+pipx install awsherlock
+git clone https://github.com/0gulcandogann/awsherlock
+cd awsherlock
+awsherlock
+```
+
+Before an audience: make the terminal at least 150 columns wide, choose `/theme dark` or `/theme light`
+for the room, and go through it once. `/clear` brings back the first page.
+
+## 1. A list is not an answer
+
+```text
+/open examples/demo-investigation-snapshot.json
+```
+
+Eight findings, four of them high. Ask the audience which one they would correct first. Every scanner
+gives you a list like this one.
+
+## 2. Two findings, one role
+
+```text
+/leads
+1
+```
+
+A function with a public URL and a role with `AdministratorAccess` are the same story: the function runs as
+that role. The page says what was observed, what is inferred and what nobody knows yet. It does not claim
+an attack.
+
+## 3. The same role again
+
+```text
+/cicd examples/insecure-pipeline
+1
+```
+
+A GitHub workflow runs the code of any pull request, and it enters `example-webhook-role`. So there is a
+second way to the same administrator, and it begins outside of AWS. Only the workflow file was read.
+
+## 4. And it is busy
+
+```text
+/load examples/demo-load.json
+```
+
+The function behind the URL refused 16,060 requests in seven days and reached its limit. Whoever corrects
+the role should know that something runs there. In a real account these numbers come from CloudWatch.
+
+## 5. Correct what the three have in common
+
+```text
+/findings
+/fix 3
+/copy
+```
+
+The commands detach the policy, with a look at what uses the role first and a way back after. `/copy` puts
+them on the clipboard. AWSherlock runs none of them.
+
+## 6. What else is known
+
+```text
+/cis
+/coverage
+/report walkthrough.html
+```
+
+`/cis` arranges the findings by a benchmark. Open means that nobody looked, and it never counts as passed.
+`/coverage` says what could not be read, why, and which permission is missing. The report is one HTML file
+that works offline.
+
+## With your own account
+
+```text
+/profile YOUR-PROFILE
+/scan
+/leads
+```
+
+Account IDs, resource names and addresses are on the screen, so think of that before you share it. Use an
+identity that can only read, with `SecurityAudit` and `CloudWatchReadOnlyAccess`.
+
+## With questions
+
+`/model` lists the AI plans on your computer. Then ask in your own words, for example "What should I correct
+first, and why?". The answer names the findings it relies on, and AWSherlock checks that they exist. What
+you ask about goes to the model you chose.
+
+## If somebody asks
+
+- **Does it change anything?** No. Every request to AWS reads.
+- **Is it a replacement for Prowler or Security Hub?** No. They check much more. This is for what comes
+  after the list.
+- **Does a lead prove that somebody can get in?** No. It is a reason to look there first.

@@ -4,10 +4,10 @@ import importlib.util
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Thread
-from time import monotonic
+from time import monotonic, time
 from typing import Any
 
 from botocore.exceptions import BotoCoreError
@@ -49,7 +49,7 @@ from awsherlock.leads import investigation_leads
 from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
-from awsherlock.screen import cards, complete, night, recall, theme, views
+from awsherlock.screen import cards, complete, kept, night, recall, theme, views
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
@@ -68,6 +68,8 @@ _FAILURES = (
     OSError,
 )
 _NEEDS_VALUE = {"/open", "/region"}
+_WRITING = "writing the answer"
+_DRAFT_EVERY = 0.08  # Seconds; faster than this only costs time.
 _AT_ONCE = {"/help", "/theme"}  # They change nothing a running step works with.
 _LONG = 10  # Seconds after which the terminal rings if somebody looked away.
 FRAMES_PER_SECOND = 24
@@ -122,7 +124,7 @@ class Activity(Static):
 
     def step(self, text: str, progress: tuple[int, int] | None) -> None:
         if progress is None and text != self.now:
-            self.steps += [self.now] if self.now else []
+            self.steps += [self.now] if self.now not in ("", _WRITING) else []
         self.now, self.progress = text, progress
         self.draw()
 
@@ -170,6 +172,8 @@ class HarnessApp(App[str]):
         self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
+        self.writing: Markdown | None = None  # The answer while it is being written.
+        self._drafted, self._drafted_at = "", 0.0
         self.busy: Activity | None = None
         self.backdrop = Backdrop()
         self._drawn = monotonic()
@@ -201,6 +205,8 @@ class HarnessApp(App[str]):
             "/load": self.command_load,
             "/report": self.command_report,
             "/open": self.command_open,
+            "/last": self.command_last,
+            "/keep": self.command_keep,
             "/profile": self.command_profile,
             "/region": self.command_region,
             "/model": self.command_model,
@@ -393,10 +399,10 @@ class HarnessApp(App[str]):
             return "none, commands work without one"
         return f"{self.model or 'default model'}, {DESTINATIONS[self.provider]}"
 
-    def show(self, body: RenderableType | Widget) -> Widget:
+    def show(self, body: RenderableType | Widget, before: Widget | None = None) -> Widget:
         widget = body if isinstance(body, Widget) else Static(views.indented(body))
         self.leave_home()
-        self.query_one("#log").mount(widget)
+        self.query_one("#log").mount(widget, before=before)
         self.refresh_status()
         return widget
 
@@ -447,7 +453,9 @@ class HarnessApp(App[str]):
             del labels[2]
         self.put("#scope", (labels, room), lambda: cards.scope(labels, room - 8))
         self.put("#totals", totals, lambda: totals)
-        self.put("#keys", self.at_home, lambda: views.keys(home=self.at_home))
+        last = kept.age(self.profile, time()) if self.at_home and not self.snapshot_name else None
+        shown = (self.at_home, None if last is None else views.ago(last))
+        self.put("#keys", shown, lambda: views.keys(home=self.at_home, last=last))
         name = self.model_name() if self.provider else None
         says = scope, name, [id(scan) for scan in self.scans]
         self.put("#facts", says, lambda: views.side(scope, name, self.scans, items, leads))
@@ -485,6 +493,8 @@ class HarnessApp(App[str]):
             found = [*DESTINATIONS.items(), ("claude", "Claude Code"), ("none", "commands only")]
         elif command == "/theme":
             found = [("dark", ""), ("light", "")]
+        elif command == "/keep":
+            found = [("on", ""), ("off", "delete what was kept")]
         elif command == "/findings":
             counts = Counter(
                 word
@@ -722,7 +732,7 @@ class HarnessApp(App[str]):
             if busy.stopping:
                 self.show(views.notice(f"Stopped after {busy.seconds:.0f}s. Nothing was kept."))
             elif busy.seconds >= 1:
-                self.show(views.took(busy.work, busy.seconds))
+                self.show(views.took(busy.work, busy.seconds), before=self.writing)
             if busy.seconds >= _LONG and not self.app_focus:
                 self.bell()
             if busy.stopping:
@@ -731,6 +741,7 @@ class HarnessApp(App[str]):
                 done(result)
             else:
                 self.problem(self.explain(failure))
+            self.drop_answer()
             self.show_answer()
             if busy.queue and (busy.stopping or failure is not None):
                 lines = views.count(len(busy.queue), "waiting line")
@@ -770,6 +781,49 @@ class HarnessApp(App[str]):
 
         if self.is_running:
             self.call_from_thread(update)
+
+    # An answer while it is being written
+
+    def write(self, text: str) -> None:
+        """Show from the worker thread what has been written so far, a few times a second."""
+        if monotonic() - self._drafted_at < _DRAFT_EVERY or not self.is_running:
+            return
+
+        async def update() -> None:
+            if self.busy is None or self.busy.stopping:
+                return
+            safe = terminal_text(text, multiline=True)
+            if self.writing is not None:
+                await self.go_on_writing(safe)
+                return
+            self.busy.step(_WRITING, None)
+            self.writing, self._drafted = Markdown(safe, open_links=False), safe
+            self.leave_home()
+            await self.query_one("#log").mount(self.writing)  # Before that it takes no more text.
+
+        self.call_from_thread(update)
+        self._drafted_at = monotonic()
+
+    def go_on_writing(self, text: str) -> Any:
+        """Add what is new. Only another message, such as one after a tool call, starts over."""
+        shown, self._drafted = self._drafted, text
+        if text.startswith(shown):
+            return self.writing.append(text[len(shown) :])
+        return self.writing.update(text)
+
+    def keep_answer(self, text: str) -> None:
+        """The finished text stays where it was written."""
+        if self.writing is None:
+            self.show(Markdown(text, open_links=False))
+        else:
+            self.go_on_writing(text)
+            self.writing, self._drafted = None, ""
+
+    def drop_answer(self) -> None:
+        """A stopped or failed answer leaves nothing behind."""
+        if self.writing is not None:
+            self.writing.remove()
+        self.writing, self._drafted = None, ""
 
     # Scope
 
@@ -855,6 +909,8 @@ class HarnessApp(App[str]):
                 self.show(
                     Text("Some checks could not finish. /coverage explains why.", style=theme.MUTED)
                 )
+            if kept.is_on() and not kept.save(self.profile, [scan.snapshot for scan in scans]):
+                self.problem("This scan could not be kept for next time.")
 
         self.work_on(
             f"Scanning {', '.join(services)}",
@@ -1117,6 +1173,53 @@ class HarnessApp(App[str]):
         self.set_session(session)
         self.show_findings(None)
 
+    def command_last(self, value: str) -> None:
+        """Show the kept scan again. AWS stays reachable, so /scan and then /diff work."""
+        if not kept.is_on():
+            self.problem("No scan is kept. Type /keep on, and the next one is there next time.")
+            return
+        if self.session is None or not self.session.can_scan:
+            self.problem("Type /profile and a name first, so that it is clear which scan to open.")
+            return
+        snapshots = kept.load(self.profile)
+        if not snapshots:
+            self.problem("No scan of this profile is kept yet. Type /scan.")
+            return
+        self.previous = []
+        self.scans = [self.session.add_snapshot(snapshot) for snapshot in snapshots]
+        self.show_findings(None)
+        data = snapshots[0].metadata
+        when = views.ago((datetime.now(UTC) - data.started_at).total_seconds())
+        self.show(
+            views.notice(
+                f"This scan of account {data.account_id} is from {when}. Type /scan and then /diff "
+                "to see what changed since."
+            )
+        )
+
+    def command_keep(self, value: str) -> None:
+        """Account data goes to the disk only after a clear yes."""
+        choice = value.lower()
+        if choice not in {"on", "off"}:
+            now = "on" if kept.is_on() else "off"
+            self.show(
+                views.notice(
+                    f"Keeping the last scan is {now}. With /keep on, the last scan of each profile "
+                    "stays in your home folder with account IDs and resource names, without "
+                    "secrets. /keep off deletes it."
+                )
+            )
+            return
+        if not kept.turn(choice == "on"):
+            self.problem("That could not be written to your home folder.")
+            return
+        if choice == "off":
+            self.show(views.notice("Nothing is kept any more, and what was kept is deleted."))
+            return
+        if self.scans and self.session is not None and self.session.can_scan:
+            kept.save(self.profile, [scan.snapshot for scan in self.scans])
+        self.show(views.notice("The last scan of each profile stays here. /last opens it."))
+
     def command_profile(self, value: str) -> None:
         if value:
             self.use_scope(value, None)
@@ -1260,8 +1363,7 @@ class HarnessApp(App[str]):
 
         def done(answer: Any) -> None:
             if answer.text:
-                safe = terminal_text(answer.text, multiline=True)
-                self.show(Markdown(safe, open_links=False))
+                self.keep_answer(terminal_text(answer.text, multiline=True))
                 checks = views.checks_view(check_citations(answer.text, session), session.gaps())
                 if checks is not None:
                     self.show(checks)
@@ -1279,7 +1381,9 @@ class HarnessApp(App[str]):
             self.step(tool_activity(name, arguments))
 
         if self.provider in AGENTS:
-            return AGENTS[self.provider](session, model=self.model, on_tool=show_tool)
+            return AGENTS[self.provider](
+                session, model=self.model, on_tool=show_tool, on_text=self.write
+            )
         from awsherlock.agent import loop
 
         region = None
@@ -1293,6 +1397,7 @@ class HarnessApp(App[str]):
             client,
             model=self.model or loop.default_model(region),
             on_tool=show_tool,
+            on_text=self.write,
         )
 
 
