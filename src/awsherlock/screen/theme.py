@@ -11,6 +11,8 @@ ORANGE = "#E0661B"  # AWS, in the wordmark only.
 MUTED = "#655A70"
 HAIRLINE = "#CDC6D3"
 RAISED = "#E1DDE5"
+# Paper inside a box. It looks the same, but the particles only settle on PAPER itself.
+LENS = "#ECEDE6"
 
 # The same page at night. Every color above has exactly one partner here.
 NIGHT = {
@@ -23,6 +25,7 @@ NIGHT = {
     MUTED: "#9D92AB",
     HAIRLINE: "#3B3247",
     RAISED: "#231C2E",
+    LENS: "#15111D",
 }
 
 CSS = f"""
@@ -53,50 +56,61 @@ Screen {{ background: {PAPER}; color: {INK}; layers: base menu; }}
 }}
 #log > * {{ height: auto; margin-bottom: 1; }}
 
-/* What a person types sits on a raised block with a purple edge, before and after sending. */
-.asked, #entry {{ background: {RAISED}; border-left: outer {PURPLE}; padding: 1 2; }}
-.asked {{ color: {INK}; text-style: bold; }}
-#entry {{ width: 100%; height: auto; }}
+/* Boxes are drawn from dots by cards.py: a line above and below, a rim on both sides. */
+.line {{ width: 100%; height: 1; }}
+.rim {{ width: 1; height: 100%; }}
+#entry {{ width: 100%; height: 5; }}
+#card {{ width: 100%; height: 3; }}
+#field {{ width: 1fr; height: 3; padding: 0 3; background: {LENS}; }}
 .home #entry, .home #hints {{ width: 92; max-width: 100%; }}
-#prompt {{ width: 100%; height: 1; border: none; padding: 0; background: {RAISED}; color: {INK}; }}
-#prompt:focus {{ border: none; background: {RAISED}; background-tint: {RAISED} 0%; }}
+#prompt {{ width: 100%; height: 1; border: none; padding: 0; background: {LENS}; color: {INK}; }}
+#prompt:focus {{ border: none; background: {LENS}; background-tint: {LENS} 0%; }}
 #prompt > .input--cursor {{ background: {PURPLE}; color: {ON_DARK}; text-style: none; }}
 #prompt > .input--placeholder {{ color: {MUTED}; }}
 #prompt > .input--selection {{ background: {INK}; color: {ON_DARK}; }}
 #scope {{
     height: 1;
+    width: 100%;
     margin-top: 1;
-    color: {MUTED};
     text-wrap: nowrap;
-    text-overflow: ellipsis;
+    link-color: {MUTED};
+    link-background: {LENS};
+    link-style: none;
+    link-color-hover: {PURPLE};
+    link-background-hover: {LENS};
+    link-style-hover: bold;
 }}
-#menu {{
+#menu-box {{
     display: none;
     overlay: screen;
     constrain: inside inside;
     offset-y: -100%;
     width: 92;
     max-width: 100%;
-    height: auto;
-    max-height: 10;
-    background: {RAISED};
+    height: 12;
+}}
+#menu-box.open {{ display: block; }}
+#menu-body {{ width: 100%; height: 1fr; }}
+#menu {{
+    width: 1fr;
+    height: 100%;
+    max-height: 100%;
+    background: {LENS};
     color: {INK};
     border: none;
-    border-left: outer {HAIRLINE};
     padding: 0;
     scrollbar-size-vertical: 1;
     scrollbar-color: {HAIRLINE};
-    scrollbar-background: {RAISED};
+    scrollbar-background: {LENS};
 }}
-#menu > .option-list--option {{ padding: 0 2; }}
-#menu > .option-list--option-highlighted {{ background: {PURPLE}; color: {ON_DARK}; }}
-#menu.open {{ display: block; }}
+#menu > .option-list--option {{ padding: 0 1; }}
+#menu > .option-list--option-highlighted {{ background: {LENS}; color: {INK}; }}
 #hints {{ width: 100%; height: 1; margin-top: 1; }}
 #keys {{ width: 1fr; height: 1; padding-left: 3; text-wrap: nowrap; text-overflow: ellipsis; }}
 #totals {{ width: auto; color: {MUTED}; margin-left: 3; }}
 
 /* Beside the conversation, only where there is room to spare. */
-#side {{ display: none; width: 38; height: 100%; padding: 2 4 1 2; scrollbar-size-vertical: 0; }}
+#side {{ display: none; width: 40; height: 100%; padding: 1 4 1 1; scrollbar-size-vertical: 0; }}
 .wide #side {{ display: block; }}
 .home #side {{ display: none; }}
 

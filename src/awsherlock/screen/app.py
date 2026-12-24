@@ -43,7 +43,8 @@ from awsherlock.leads import investigation_leads
 from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
-from awsherlock.screen import night, theme, views
+from awsherlock.screen import cards, night, theme, views
+from awsherlock.screen.cards import Rim
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError
 from awsherlock.workflows.links import link_roles
@@ -195,12 +196,25 @@ class HarnessApp(App[str]):
                 log.can_focus = False
                 yield log
                 with Vertical(id="dock"):
-                    yield OptionList(id="menu")  # Floats just above the prompt.
+                    with Vertical(id="menu-box"):  # Floats just above the prompt.
+                        yield Rim("top", classes="line")
+                        with Horizontal(id="menu-body"):
+                            yield Rim("left", classes="rim")
+                            yield OptionList(id="menu")
+                            yield Rim("right", classes="rim")
+                        yield Rim("bottom", classes="line")
                     with Vertical(id="entry"):
-                        yield Prompt(
-                            placeholder="Ask a question, or type / for commands", id="prompt"
-                        )
-                        yield Static(id="scope", markup=False)
+                        yield Rim("top", classes="line")
+                        with Horizontal(id="card"):
+                            yield Rim("left", classes="rim")
+                            with Vertical(id="field"):
+                                yield Prompt(
+                                    placeholder="Ask a question, or type / for commands",
+                                    id="prompt",
+                                )
+                                yield Static(id="scope", markup=False)
+                            yield Rim("right", classes="rim")
+                        yield Rim("bottom", classes="line")
                     with Horizontal(id="hints"):
                         yield Static(id="keys", markup=False)
                         yield Static(id="totals", markup=False)
@@ -357,18 +371,26 @@ class HarnessApp(App[str]):
         items = views.ordered_findings(self.scans)
         wide = self.query_one("#page").has_class("wide")
         totals = ""
-        if self.scans and not (wide and not self.at_home):  # The side column shows them.
+        if self.scans and not (wide and not self.at_home):  # The cards show them.
             totals = f"{views.count(len(items), 'finding')}   {views.count(leads, 'lead')}"
-        line = Text.assemble(
-            (scope[0], theme.PURPLE),
-            ("".join(f"  {part}" for part in scope[1:]), theme.INK),
-            (f"  {model}", theme.MUTED),
-        )
-        self.query_one("#scope", Static).update(line)
+        beside = wide and not self.at_home  # The cards say more there.
+        first = "type_command('/open ')" if self.snapshot_name else "submit_line('/profile')"
+        labels = [(scope[0], first)]
+        labels += [(part, "type_command('/region ')") for part in scope[1:2]]
+        if len(scope) > 2 and not beside:
+            labels.append((scope[2], "submit_line('/coverage')"))
+        labels.append((model.split(",")[-1].strip(), "submit_line('/model')"))
+        outer = self.size.width - 8 - (40 if beside else 0)
+        room = min(92, outer) if self.at_home else outer
+        if sum(len(text) + 5 for text, _ in labels) > room - 8 and len(labels) > 3:
+            del labels[2]
+        self.query_one("#scope", Static).update(cards.scope(labels, room - 8))
         self.query_one("#totals", Static).update(totals)
         self.query_one("#keys", Static).update(views.keys(home=self.at_home))
         self.query_one("#facts", Static).update(
-            views.side(scope, self.model_name(), self.scans, items, leads)
+            views.side(
+                scope, self.model_name() if self.provider else None, self.scans, items, leads
+            )
         )
 
     # Input
@@ -385,18 +407,24 @@ class HarnessApp(App[str]):
         )
         for name, description in matches:
             menu.add_option(Option(self.menu_label(name, description), id=name))
-        menu.set_class(bool(matches), "open")
+        self.query_one("#menu-box").styles.height = min(10, len(matches)) + 2
+        self.open_menu(bool(matches))
         if matches:
             menu.highlighted = 0
 
+    def open_menu(self, show: bool) -> None:
+        for name in ("#menu", "#menu-box"):
+            self.query_one(name).set_class(show, "open")
+
     @staticmethod
     def menu_label(name: str, description: str, *, chosen: bool = False) -> Text:
-        color = theme.ON_DARK if chosen else theme.PURPLE
-        return Text.assemble((f"{name:<12}", f"bold {color}"), description)
+        mark = (f"{cards.DOTS} " if chosen else "  ", theme.ORANGE)
+        ink = theme.INK if chosen else theme.MUTED
+        return Text.assemble(mark, (f"{name:<12}", f"bold {theme.PURPLE}"), (description, ink))
 
     @on(OptionList.OptionHighlighted, "#menu")
     def color_menu(self, event: OptionList.OptionHighlighted) -> None:
-        """Purple names would vanish on the purple bar, so the chosen one turns light."""
+        """Mark the chosen command with the dots that it carries once it is sent."""
         descriptions = dict(views.COMMANDS)
         for option in event.option_list.options:
             label = self.menu_label(
@@ -430,8 +458,15 @@ class HarnessApp(App[str]):
         if command:
             self.set_prompt(f"{command} ")
 
+    def action_type_command(self, text: str) -> None:
+        self.set_prompt(text)
+        self.query_one(Prompt).focus()
+
+    def action_submit_line(self, text: str) -> None:
+        self.submit(text)
+
     def action_dismiss_menu(self) -> None:
-        self.query_one("#menu").remove_class("open")
+        self.open_menu(False)
 
     def action_scroll_log(self, direction: int) -> None:
         log = self.query_one("#log")
@@ -479,7 +514,7 @@ class HarnessApp(App[str]):
         if line.lower() in {"/exit", "/quit", "exit", "quit"}:
             self.exit()
             return
-        widget = self.show(Static(Text(terminal_text(line)), classes="asked"))
+        widget = self.show(Static(cards.Asked(terminal_text(line))))
         if self.busy is not None:
             self.problem("Still working. Wait for the current step to finish.")
         else:

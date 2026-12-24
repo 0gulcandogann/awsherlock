@@ -27,7 +27,7 @@ from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
 from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
-from awsherlock.screen import night, theme, views
+from awsherlock.screen import cards, night, theme, views
 from awsherlock.screen.app import UPDATE, Activity, HarnessApp, Prompt
 from awsherlock.screen.backdrop import CLEAR, HOME, QUIET, WORKING, Backdrop
 from awsherlock.screen.hero import LARGE, SMALL, Field, pens
@@ -152,8 +152,8 @@ async def test_slash_lists_commands_and_keys_choose(screen):
     assert menu.has_class("open") and menu.option_count == len(views.COMMANDS)
     await screen.pilot.press("down")
     await screen.pilot.pause()
-    colors = [str(option.prompt.spans[0].style).split()[-1] for option in menu.options]
-    assert colors[1] == theme.ON_DARK and set(colors) == {theme.ON_DARK, theme.PURPLE}
+    marked = [str(option.prompt).startswith(cards.DOTS) for option in menu.options]
+    assert marked == [index == 1 for index in range(len(views.COMMANDS))]
     await screen.pilot.press("c", "o")
     assert menu.option_count == 1
     await screen.pilot.press("tab")
@@ -448,7 +448,10 @@ async def test_wide_conversation_has_a_side_column(screen):
     await screen.enter(f"/open {DEMO}")
     assert side.display
     facts = " ".join("\n".join(at_width(app.query_one("#facts").content, 32)).split())
-    assert "4 high" in facts and "2 to look at first" in facts and "s3 only partly" in facts
+    assert re.search(r"high ⠶{12} 4 ", facts) and re.search(r"low ⠶{12} 0 ", facts)
+    assert all(f" {title} ⠉" in facts for title in ("Account", "Findings", "Checked"))
+    assert "Model" not in facts  # Only a chosen model gets a card.
+    assert "2 to look at first" in facts and "s3 only partly" in facts
     assert app.query_one("#main").region.right <= side.region.x
     assert "leads" not in str(app.query_one("#totals").render())  # Not said twice.
 
@@ -472,9 +475,14 @@ def test_menu_opens_above_the_prompt_and_never_covers_it(size, lines):
             await screen.enter(line)
         await screen.pilot.press("/")
         await screen.pilot.pause()
-        menu, entry = screen.app.query_one("#menu").region, screen.app.query_one("#entry").region
-        assert menu.height >= 8 and menu.y >= 0
-        assert menu.bottom == entry.y and menu.x == entry.x
+        box, entry = (screen.app.query_one(name).region for name in ("#menu-box", "#entry"))
+        assert screen.app.query_one("#menu").region.height == min(10, box.height - 2)
+        assert box.height >= 10 and box.y >= 0
+        assert box.bottom == entry.y and box.x == entry.x
+        await screen.pilot.press("l", "o")
+        await screen.pilot.pause()
+        box = screen.app.query_one("#menu-box").region
+        assert box.height == 3 and box.bottom == entry.y  # As tall as its content.
 
     globals()["screen"](size)(check)()
 
@@ -705,19 +713,22 @@ def test_particles_never_touch_text_or_the_prompt(size):
         await screen.pilot.pause()
         entry, dots = app.query_one("#entry").region, 0
         bar = app.query_one("#log").region.right - 1  # The scrollbar is not text.
+
+        def particle(y, x):  # The boxes have dots too, but those are drawn by the page.
+            return app.backdrop._open[y][x] and app.backdrop._rows[y][x]
+
         for y, line in enumerate(cells(app)):
             for x, (letter, _) in enumerate(line):
-                if not is_dot(letter):
+                if not (particle(y, x) and is_dot(letter)):
                     continue
                 dots += 1
                 assert not entry.contains(x, y)
                 near = [
                     line[n]
                     for n in range(x - CLEAR, x + CLEAR + 1)
-                    if 0 <= n < size[0] and n != bar
+                    if 0 <= n < size[0] and n != bar and not particle(y, n)
                 ]
-                written = [other for other, back in near if other != " " and back == theme.PAPER]
-                assert all(is_dot(other) for other in written)
+                assert not [other for other, back in near if other != " " and back == theme.PAPER]
         assert dots > 50
 
     globals()["screen"](size)(check)()
@@ -879,6 +890,48 @@ def test_activity_lists_finished_steps_and_the_current_one():
     assert lines[:2] == ["✓ Reading findings", "✓ Reading leads"]
     assert "Thinking  Reading a lead's evidence  0s" in lines[2]
     assert views.took("Thinking", 12.4).plain == "✓ Thought for 12s"
+
+
+def test_typed_lines_get_a_dotted_line_as_long_as_the_text():
+    lines = at_width(cards.Asked("/scan iam"), 60)
+    assert lines == ["⠶⠶ /scan iam", "⠉" * 12]
+    lines = at_width(cards.Asked("Which role should I fix first in this account?"), 24)
+    assert len(lines) == 4 and lines[0].startswith("⠶⠶ Which") and lines[1].startswith("   ")
+    assert len(lines[-1]) == max(map(len, lines[:-1])) <= 24
+
+
+def test_boxes_have_the_two_colors_of_the_title():
+    for line in (cards.lid(30), cards.base(30)):
+        orange = [span for span in line.spans if str(span.style) == theme.ORANGE]
+        assert len(line) == 30 and len(orange) == 1 and 8 <= orange[0].end <= 12
+    assert (
+        cards.lid(30, "Account").plain.startswith("⡎⠉ Account ⠉") and len(cards.lid(30, "A")) == 30
+    )
+    assert cards.meter(0, 12, theme.ALERT).plain == cards.DOTS * 12
+    filled = [cards.meter(share, 12, theme.ALERT).spans[0] for share in (0.01, 0.5, 1)]
+    assert [span.end - span.start for span in filled] == [1, 6, 12]
+
+
+@screen()
+async def test_labels_in_the_prompt_do_what_their_command_does(screen):
+    app = screen.app
+    assert app.screen.styles.background.hex != theme.LENS  # Particles stay out of the boxes.
+    where = app.query_one("#scope").region
+    text = str(app.query_one("#scope").content)
+    await screen.pilot.click(offset=(where.x + text.index("eu-west-1") + 2, where.y))
+    assert app.query_one(Prompt).value == "/region "
+    app.set_prompt("")
+    await screen.pilot.click(offset=(where.x + text.index("no model") + 2, where.y))
+    await screen.pilot.pause()
+    assert app.history == ["/model"] and "/model codex" in screen.page()
+
+
+@screen(size=(62, 24))
+async def test_long_names_are_shortened_in_a_small_window(screen):
+    await screen.enter(f"/open {DEMO}")
+    text = str(screen.app.query_one("#scope").content)
+    assert "…" in text and "eu-central-1" in text and "no model" in text
+    assert len(text) <= screen.app.query_one("#scope").region.width
 
 
 def test_very_small_space_has_no_words_to_draw():

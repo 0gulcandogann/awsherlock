@@ -18,6 +18,7 @@ from awsherlock.load.rules import number as number_text, shown_trend, sparkline,
 from awsherlock.models import Finding, Severity
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
+from awsherlock.screen.cards import Card, meter, stack
 from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ORANGE, PURPLE
 
 COMMANDS = (
@@ -97,6 +98,7 @@ def label(severity: Severity) -> Text:
 
 _SPINNER = "⣾⣽⣻⢿⡿⣟⣯⣷"
 _BAR = 28
+_METER = 12  # Columns of a severity line in the side cards.
 
 
 class Working(Protocol):
@@ -120,9 +122,8 @@ def activity(job: Working) -> Text:
     text.append(f"  {job.seconds:.0f}s", style=MUTED)
     if job.progress is not None:
         done, total = job.progress
-        filled = round(_BAR * done / total) if total else 0
-        text.append("\n  " + "━" * filled, style=PURPLE)
-        text.append("━" * (_BAR - filled), style=HAIRLINE)
+        text.append("\n  ")
+        text.append_text(meter(done / total if total else 0, _BAR, PURPLE))
         text.append(f"  {done} of {total}", style=MUTED)
     return text
 
@@ -162,45 +163,38 @@ def keys(*, home: bool) -> Text:
 
 
 def side(
-    scope: list[str], model: str, scans: list[Scan], items: list[FindingItem], leads: int
+    scope: list[str], model: str | None, scans: list[Scan], items: list[FindingItem], leads: int
 ) -> RenderableType:
-    """The column beside the conversation: where you are and what is known so far."""
-    parts: list[RenderableType] = []
-
-    def block(title: str, *lines: Text) -> None:
-        parts.extend((Text(title, style=MUTED), *lines, Text()))
-
-    block("Account", *(Text(part, style=INK, overflow="fold") for part in scope))
-    block("Model", Text(model.split(",")[0], style=INK))
+    """The cards beside the conversation: where you are and what is known so far."""
+    where = [Text(part, style=INK, overflow="ellipsis", no_wrap=True) for part in scope]
+    cards = [Card("Account", *where)]
+    if model is not None:
+        cards.append(Card("Model", *(Text(part.strip(), style=INK) for part in model.split(","))))
     if not scans:
-        block("Findings", Text("no scan yet", style=INK))
-        return Group(*parts)
+        return stack(*cards, Card("Findings", Text("no scan yet", style=MUTED)))
     counts = Counter(item.finding.severity for item in items)
-    shown = [
-        severity
-        for severity in Severity
-        if counts[severity] or severity in (Severity.HIGH, Severity.MEDIUM, Severity.LOW)
-    ]
-    block(
-        "Findings",
-        *(
+    most = max(counts.values(), default=0)
+    lines = []
+    for severity in Severity:
+        number = counts[severity]
+        if not number and severity in (Severity.CRITICAL, Severity.INFO):
+            continue
+        lines.append(
             Text.assemble(
-                ("● ", _STYLES[severity] if counts[severity] else HAIRLINE),
-                (f"{counts[severity]:<3}", f"bold {INK}" if counts[severity] else MUTED),
-                (severity.value.lower(), INK if counts[severity] else MUTED),
+                (f"{severity.value.lower():<10}", INK if number else MUTED),
+                meter(number / most if number else 0, _METER, _STYLES[severity]),
+                (f"{number:>4}", f"bold {INK}" if number else MUTED),
             )
-            for severity in shown
-        ),
-    )
-    first = Text.assemble((f"{leads} ", f"bold {INK}"), ("to look at first", INK))
-    block("Leads", first if leads else Text("none", style=MUTED))
+        )
+    if leads:
+        lines.append(Text.assemble(f"\n{leads} to look at first  ", ("/leads", f"bold {PURPLE}")))
+    cards.append(Card("Findings", *lines))
     rows = [row for scan in scans for row in coverage_rows(scan)]
     partial = sorted({row["service"] for row in rows if row["status"] != "COMPLETE"})
     checked = len({row["service"] for row in rows}) - len(partial)
-    lines = [Text(count(checked, "service"), style=INK)]
-    lines += [Text(f"{safe(service)} only partly", style=ALERT) for service in partial]
-    block("Checked", *lines)
-    return Group(*parts)
+    known = [Text(count(checked, "service"), style=INK)]
+    known += [Text(f"{safe(service)} only partly", style=ALERT) for service in partial]
+    return stack(*cards, Card("Checked", *known))
 
 
 class Wide:
