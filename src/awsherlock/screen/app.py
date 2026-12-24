@@ -152,6 +152,7 @@ class HarnessApp(App[str]):
         self.model: str | None = None
         self.snapshot_name: str | None = None
         self.agent: Any = None
+        self._following = 0.0  # Until when the page follows the content.
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
         self.busy: Activity | None = None
@@ -346,6 +347,7 @@ class HarnessApp(App[str]):
         )
         self.theme = "paper"
         self.query_one("#menu").can_focus = False
+        self.watch(self.query_one("#log"), "virtual_size", self.follow, init=False)
         self.refresh_status()
         if self.is_headless:
             self.use_scope(self.profile, None)
@@ -496,6 +498,7 @@ class HarnessApp(App[str]):
         self.open_menu(False)
 
     def action_scroll_log(self, direction: int) -> None:
+        self._following = 0.0  # The person decides from here on.
         log = self.query_one("#log")
         log.scroll_relative(y=direction * max(1, log.size.height - 2), animate=False)
 
@@ -551,16 +554,13 @@ class HarnessApp(App[str]):
 
     def show_answer(self) -> None:
         """Bring the last typed line to the top, with what came of it below."""
-        if self.asked is not None and self.asked.is_attached:
+        self._following = monotonic() + 1  # Long content learns its height a little later.
+        self.call_after_refresh(self.follow)
+
+    def follow(self) -> None:
+        if monotonic() < self._following and self.asked is not None and self.asked.is_attached:
             log = self.query_one("#log")
-
-            def scroll() -> None:
-                if self.asked is not None and self.asked.is_attached:
-                    log.scroll_to_widget(self.asked, top=True, animate=False)
-
-            self.call_after_refresh(scroll)
-            # Long content knows its height one layout later.
-            self.call_after_refresh(self.call_after_refresh, scroll)
+            log.scroll_to_widget(self.asked, top=True, animate=False, force=True)
 
     def dispatch_line(self, line: str) -> None:
         if not line.isdecimal() and not line.lower().startswith("/model"):
