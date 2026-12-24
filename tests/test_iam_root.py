@@ -1,5 +1,6 @@
 """The root user, read from the account summary."""
 
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -97,3 +98,35 @@ def test_a_scan_from_before_these_checks_stays_complete_but_does_not_pass():
     )
     result = requirement("1.3", report)
     assert result.status is Status.UNKNOWN and "older" in result.why
+
+
+def test_users_and_the_root_user_do_not_wait_for_the_whole_list():
+    """AWS takes seconds for each page of the list, so the rest is asked meanwhile."""
+    context = Mock(account_id="123456789012", partition="aws", identity_options=None)
+    client, asked = context.client.return_value, {"root": Event(), "user": Event()}
+    user = {
+        "UserName": "first",
+        "Arn": "arn:aws:iam::123456789012:user/first",
+        "AttachedManagedPolicies": [],
+    }
+
+    def pages():
+        yield {"UserDetailList": [user]}
+        assert all(event.wait(5) for event in asked.values()), "something waited for page two"
+        yield {"UserDetailList": [{**user, "UserName": "second"}]}
+
+    def summary():
+        asked["root"].set()
+        return {"SummaryMap": {"AccountAccessKeysPresent": 0, "AccountMFAEnabled": 1}}
+
+    def keys(UserName):
+        asked["user"].set()
+        return [{"AccessKeyMetadata": []}]
+
+    client.get_paginator.side_effect = lambda name: Mock(
+        paginate=(lambda: pages()) if name == "get_account_authorization_details" else keys
+    )
+    client.get_login_profile.return_value = {"LoginProfile": {}}
+    client.get_account_summary.side_effect = summary
+    result = collect_iam(context)
+    assert [r.resource_id for r in result.resources] == ["first", "second", "root"]

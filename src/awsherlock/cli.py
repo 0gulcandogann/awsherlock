@@ -698,6 +698,9 @@ def update_installation(*, main: bool = False) -> None:
     except KeyboardInterrupt:
         message("Update cancelled.", style=YELLOW, err=True)
         raise typer.Exit(code=130) from None
+    except updates.NotThereYet as error:
+        message(terminal_text(str(error)), style=YELLOW, err=True)
+        raise typer.Exit(code=1) from None
     except updates.UpdateError as error:
         message(f"Update failed: {terminal_text(str(error))}", style=RED, err=True)
         raise typer.Exit(code=1) from None

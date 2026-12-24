@@ -1,6 +1,6 @@
 """Small shared collection results and safe AWS response helpers."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sized
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -47,9 +47,12 @@ _AT_ONCE = 8  # Below the ten connections a client keeps open.
 def side_by_side(
     read: Callable[[Any], CollectionResult], things: Iterable[Any], *, at_once: int = _AT_ONCE
 ) -> CollectionResult:
-    """Read each listed thing on its own. The result is in the order of the list."""
-    result, things = CollectionResult(), list(things)
-    if len(things) < 2:
+    """Read each listed thing on its own. The result is in the order of the list.
+
+    The first ones are read while the list itself is still coming in.
+    """
+    result = CollectionResult()
+    if isinstance(things, Sized) and len(things) < 2:
         for thing in things:
             result.add(read(thing))
         return result
@@ -64,9 +67,13 @@ def side_by_side(
             ended.set()
             raise
 
-    with ThreadPoolExecutor(min(at_once, len(things)), "awsherlock-read") as pool:
-        for part in pool.map(read_on, things):
-            result.add(part)
+    with ThreadPoolExecutor(at_once, "awsherlock-read") as pool:
+        try:
+            for part in [pool.submit(read_on, thing) for thing in things]:
+                result.add(part.result())
+        except BaseException:
+            ended.set()
+            raise
     return result
 
 

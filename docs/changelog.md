@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `/update` no longer contradicts the notice about a new version. In the first minutes after a release
+  some servers of PyPI do not know it yet; AWSherlock now says so instead of "is the newest version" or
+  "Update failed".
+- Users and the root user are read while AWS still sends the IAM list, not after it.
+
 ## v0.16.0 — 2026-12-24
 
 - The root user is checked: access keys (`AWSH-IAM-013`) and a missing second factor (`AWSH-IAM-014`),

@@ -94,3 +94,35 @@ def test_a_failure_is_the_same_for_everybody_who_asked():
         with pytest.raises(InvalidResponse):
             once.get("role", read)
     assert reads == [1]
+
+
+def test_the_first_things_are_read_while_the_list_is_still_coming():
+    begun = Event()
+
+    def listed():
+        yield 1
+        assert begun.wait(5), "the first one waited for the end of the list"
+        yield 2
+
+    def read(thing):
+        begun.set()
+        return part(thing)
+
+    assert side_by_side(read, listed()).resources == [1, 2]
+
+
+def test_a_list_that_breaks_off_ends_the_reads_that_wait():
+    done = []
+
+    def listed():
+        yield from range(200)
+        raise KeyboardInterrupt
+
+    def read(thing):
+        time.sleep(0.01)
+        done.append(thing)
+        return part(thing)
+
+    with pytest.raises(KeyboardInterrupt):
+        side_by_side(read, listed(), at_once=2)
+    assert len(done) < 50
