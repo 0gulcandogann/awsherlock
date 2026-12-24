@@ -194,6 +194,8 @@ def ec2_missing_fact_issue(
         "metadata": "describe_instances.metadata",
         "addresses": "describe_instances.addresses",
         "encrypted": "describe_volumes",
+        "ebs_default_encryption": "get_ebs_encryption_by_default",
+        "flow_logs": "describe_flow_logs",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -275,10 +277,10 @@ def dynamodb_missing_fact_issue(
     )
 
 
-def pipeline_missing_fact_issue(
+def setting_missing_fact_issue(
     resource: Resource, identifier: str, fact: str, collection_issues: list[CollectionIssue]
 ) -> dict:
-    """Explain an absent CodeBuild or CodePipeline fact without its settings."""
+    """Explain an absent fact of a service without special cases, without its settings."""
     failed = any(issue.resource_id == resource.resource_id for issue in collection_issues)
     reason = (
         "a related collection issue is recorded separately"
@@ -327,6 +329,7 @@ def iam_missing_fact_issue(
         "key_stale": "GetAccessKeyLastUsed",
         "root_keys": "GetAccountSummary",
         "root_mfa": "GetAccountSummary",
+        "password_policy": "GetAccountPasswordPolicy",
     }.get(fact)
     failed = operation is not None and any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -648,12 +651,6 @@ def evaluate_snapshot(
                         issues.append(
                             dynamodb_missing_fact_issue(resource, identifier, collection.issues)
                         )
-                    elif service in {"codebuild", "codepipeline"}:
-                        issues.append(
-                            pipeline_missing_fact_issue(
-                                resource, identifier, fact, collection.issues
-                            )
-                        )
                     elif service == "bedrock":
                         issues.append(
                             bedrock_missing_fact_issue(
@@ -667,6 +664,12 @@ def evaluate_snapshot(
                     elif service == "iam":
                         issues.append(
                             iam_governance_missing_fact_issue(
+                                resource, identifier, fact, collection.issues
+                            )
+                        )
+                    else:
+                        issues.append(
+                            setting_missing_fact_issue(
                                 resource, identifier, fact, collection.issues
                             )
                         )

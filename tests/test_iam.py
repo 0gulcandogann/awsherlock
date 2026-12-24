@@ -15,7 +15,7 @@ from awsherlock.collectors.iam import collect_iam
 from awsherlock.iam_facts import policy_statements
 from awsherlock.models import Resource
 from awsherlock.rules.iam import IAM_RULES
-from iam_answers import ACCOUNT_SUMMARY
+from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY
 from test_s3 import aws_error
 
 NOW = datetime(2026, 9, 15, tzinfo=timezone.utc)
@@ -153,6 +153,7 @@ def context():
     client.get_login_profile.return_value = {"LoginProfile": {"UserName": "alice"}}
     client.get_access_key_last_used.return_value = {"AccessKeyLastUsed": {}}
     client.get_account_summary.return_value = ACCOUNT_SUMMARY
+    client.get_account_password_policy.return_value = PASSWORD_POLICY
     return ScanContext("123456789012", "arn:aws:iam::123456789012:root", "aws", None, None, session)
 
 
@@ -164,6 +165,7 @@ def test_collection_pagination_and_default_version(context):
         "access_key",
         "policy",
         "root_user",
+        "password_policy",
     ]
     assert result.resources[0].data["console_mfa"] == {"console": True, "mfa": True}
     assert result.resources[1].data["key_age"]["days"] == 100
@@ -181,7 +183,7 @@ def test_access_denied(context, method):
     assert len(result.issues) == 1
     assert result.issues[0].message == "AccessDenied"
     assert "secret-marker" not in repr(result)
-    assert len(result.resources) == 4
+    assert len(result.resources) == 5
 
 
 def test_no_console_profile(context):
@@ -202,7 +204,8 @@ def test_cli_iam(context, monkeypatch):
 def test_authorization_denied(context):
     context.session.client.return_value.get_paginator.side_effect = aws_error("AccessDenied")
     result = collect_iam(context, now=NOW)
-    assert [item.resource_type for item in result.resources] == ["root_user"]  # Another request.
+    # These are read with other requests.
+    assert [item.resource_type for item in result.resources] == ["root_user", "password_policy"]
     assert result.issues[0].message == "AccessDenied"
 
 

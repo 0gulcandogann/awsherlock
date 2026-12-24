@@ -33,6 +33,10 @@ _SECRET_NAME = re.compile(
 _REFERENCE_NAME = re.compile(r"_(?:ARN|NAME|PATH|URL|URI|REGION|VERSION|TTL)$", re.IGNORECASE)
 
 
+def is_secret_name(name: str) -> bool:
+    return bool(_SECRET_NAME.search(name)) and not _REFERENCE_NAME.search(name)
+
+
 def _limits_contributors(pattern: str) -> bool:
     """Every alternative must be anchored; an unanchored ID also matches longer IDs."""
     if re.fullmatch(r"\^\([0-9]+(?:\|[0-9]+)*\)\$", pattern):
@@ -95,12 +99,7 @@ def secret_like_names(project: dict) -> list[str]:
         name = text_field(variable.get("name"))
         # The API leaves the type out for plaintext, which is the default.
         plaintext = variable.get("type", "PLAINTEXT") == "PLAINTEXT"
-        if (
-            plaintext
-            and variable.get("value")
-            and _SECRET_NAME.search(name)
-            and not _REFERENCE_NAME.search(name)
-        ):
+        if plaintext and variable.get("value") and is_secret_name(name):
             names.add(name)
     return sorted(names)
 

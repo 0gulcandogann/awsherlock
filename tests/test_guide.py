@@ -84,7 +84,7 @@ def test_guide_noninteractive_exits_before_local_reads(monkeypatch):
         "1,2\n",
         "1\nbad region\n",
         "1\neu-west-1\n0\n",
-        "1\neu-west-1\n14\n",
+        "1\neu-west-1\n21\n",
         "1\neu-west-1\n1,nope\n",
         "999999999999999999999999\n",
     ],

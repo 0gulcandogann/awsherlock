@@ -14,6 +14,7 @@ from awsherlock.collectors.common import (
     InvalidResponse,
     age_days,
     error_message,
+    is_gone,
     items,
     side_by_side,
     text_field,
@@ -172,6 +173,32 @@ def _read_root(context: ScanContext, client: Any) -> CollectionResult:
     return result
 
 
+def _read_password_policy(context: ScanContext, client: Any) -> CollectionResult:
+    policy = _resource(context, "password_policy", "password-policy", None, {})
+    result = CollectionResult([policy])
+    try:
+        try:
+            response = client.get_account_password_policy()
+        except ClientError as error:
+            if not is_gone(error):
+                raise
+            length, remembered = 8, 0  # What AWS asks for without a policy.
+        else:
+            found = response.get("PasswordPolicy") if isinstance(response, dict) else None
+            if not isinstance(found, dict):
+                raise InvalidResponse()
+            length = found.get("MinimumPasswordLength", 6)
+            remembered = found.get("PasswordReusePrevention", 0)
+        if type(length) is not int or type(remembered) is not int:
+            raise InvalidResponse()
+        policy.data["password_policy"] = {"length": length, "remembered": remembered}
+    except AWS_ERRORS as error:
+        result.issues.append(
+            CollectionIssue(policy.resource_id, "GetAccountPasswordPolicy", error_message(error))
+        )
+    return result
+
+
 _LISTS = (
     ("user", "UserDetailList", "UserName", "UserPolicyList"),
     ("group", "GroupDetailList", "GroupName", "GroupPolicyList"),
@@ -207,6 +234,7 @@ def collect_iam(context: ScanContext, *, now: datetime | None = None) -> Collect
     def read(thing: tuple) -> CollectionResult:
         if thing == ("root",):
             root.add(_read_root(context, client))
+            root.add(_read_password_policy(context, client))
             return CollectionResult()  # It goes to the end of the result.
         kind, *_, entry = thing
         part = _read_entry(context, client, now, *thing)

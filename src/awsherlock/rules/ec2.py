@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from awsherlock.models import Finding, Resource, Severity
+from awsherlock.rules.settings import EC2_SETTING_RULES
 
 
 @dataclass(frozen=True)
@@ -78,3 +79,4 @@ EC2_RULES = (
     EC2Rule(5, "addresses", "Instance has public IPv4 or IPv6 addressing"),
     EC2Rule(6, "encrypted", "EBS volume is not encrypted"),
 )
+EC2_RULES += EC2_SETTING_RULES

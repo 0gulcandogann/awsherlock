@@ -6,31 +6,39 @@ from types import MappingProxyType
 from typing import Protocol
 
 from awsherlock.aws.context import ScanContext
+from awsherlock.collectors.apigateway import collect_apigateway
 from awsherlock.collectors.cloudtrail import collect_cloudtrail
 from awsherlock.collectors.codebuild import collect_codebuild
 from awsherlock.collectors.codepipeline import collect_codepipeline
 from awsherlock.collectors.bedrock import collect_bedrock
 from awsherlock.collectors.common import CollectionResult
+from awsherlock.collectors.config import collect_config
+from awsherlock.collectors.containers import collect_ecr, collect_ecs, collect_eks
 from awsherlock.collectors.dynamodb import collect_dynamodb
 from awsherlock.collectors.ec2 import collect_ec2
 from awsherlock.collectors.guardduty import collect_guardduty
 from awsherlock.collectors.iam import collect_iam
 from awsherlock.collectors.kms import collect_kms
 from awsherlock.collectors.lambda_service import collect_lambda
+from awsherlock.collectors.messaging import collect_sns, collect_sqs
 from awsherlock.collectors.rds import collect_rds
 from awsherlock.collectors.s3 import collect_s3
 from awsherlock.collectors.secrets import collect_secrets
 from awsherlock.models import Finding, Resource, Severity
 from awsherlock.rules.audit import CLOUDTRAIL_RULES, KMS_RULES
 from awsherlock.rules.bedrock import BEDROCK_RULES
+from awsherlock.rules.containers import ECR_RULES, ECS_RULES, EKS_RULES
 from awsherlock.rules.dynamodb import DYNAMODB_RULES
 from awsherlock.rules.ec2 import EC2_RULES
+from awsherlock.rules.fact_rule import FactRule
 from awsherlock.rules.guardduty import GUARDDUTY_RULES
 from awsherlock.rules.iam import IAM_RULES, ROOT_RULES
-from awsherlock.rules.pipelines import CODEBUILD_RULES, CODEPIPELINE_RULES, PipelineRule
+from awsherlock.rules.messaging import APIGATEWAY_RULES, SNS_RULES, SQS_RULES
+from awsherlock.rules.pipelines import CODEBUILD_RULES, CODEPIPELINE_RULES
 from awsherlock.rules.rds import RDS_RULES
 from awsherlock.rules.s3 import S3_RULES
 from awsherlock.rules.serverless import LAMBDA_RULES, SECRET_RULES
+from awsherlock.rules.settings import CONFIG_RULES, EC2_SETTING_RULES, PASSWORD_RULES
 
 Collector = Callable[[ScanContext], CollectionResult]
 
@@ -88,6 +96,13 @@ _SCOPES = {
     "bedrock": "Opt-in regional Amazon Bedrock Runtime logging and Agents Classic DRAFT configuration indicators. Other inference endpoints, deployed aliases, published versions, effective permissions, reachability, prompts and model content are not evaluated.",
     "codebuild": "Opt-in regional CodeBuild project settings: pull request triggers, names of plaintext variables, public results and attached role policies. Variable values, webhook secrets and buildspecs are never kept. Repository visibility, source-side protections and effective permissions are not evaluated.",
     "codepipeline": "Opt-in regional CodePipeline source type, attached role policies and the CodeBuild projects a pipeline starts. Tokens, approvals, triggers and effective permissions are not evaluated.",
+    "config": "Opt-in regional AWS Config recorder: present, running and recording every supported type. Delivery, rules and global resource types are not evaluated.",
+    "ecr": "Opt-in regional ECR private repositories: conditionless public policies, scanning of new images and tag overwriting. Images, findings of a scan and the registry policy are not read.",
+    "ecs": "Opt-in regional ECS services and the task definitions they use: privileged containers, names of plaintext variables, public addresses and attached task role policies. Variable values are never kept. Tasks started without a service are not seen.",
+    "eks": "Opt-in regional EKS cluster endpoint and audit log settings. Nothing inside the cluster is read.",
+    "sqs": "Opt-in regional SQS queue policies without conditions and encryption at rest. Messages are never read.",
+    "sns": "Opt-in regional SNS topic policies without conditions. Messages and subscribers are not read.",
+    "apigateway": "Opt-in regional API Gateway routes without an authorizer or API key, and stages without an access log. Private APIs, APIs with a resource policy and APIs without a stage have no route findings. What an integration checks itself is not known.",
 }
 
 _S3_TITLES = (
@@ -126,6 +141,20 @@ def _check(
         references=references,
         scope_limitations=_SCOPES[service],
         evaluator=evaluator,
+    )
+
+
+def _written(rules: tuple[FactRule, ...]) -> tuple[CheckSpec, ...]:
+    """Rules written as data already know everything about their check."""
+    return tuple(
+        _check(
+            f"AWSH-{rule.prefix}-{rule.number:03}",
+            rule.service,
+            rule,
+            rule.severity,
+            (rule.reference,),
+        )
+        for rule in rules
     )
 
 
@@ -171,7 +200,7 @@ def _resource_facts(entries: dict[str, set[str] | frozenset[str]]) -> Mapping[st
 _IAM_CHECKS = _numbered(
     "iam",
     "IAM",
-    IAM_RULES[: -len(ROOT_RULES)],
+    IAM_RULES[: -len(ROOT_RULES + PASSWORD_RULES)],
     (
         Severity.HIGH,
         Severity.MEDIUM,
@@ -197,6 +226,7 @@ _IAM_CHECKS = _numbered(
     )
     for rule in ROOT_RULES
 )
+_IAM_CHECKS += _written(PASSWORD_RULES)
 _S3_CHECKS = tuple(
     _check(
         f"AWSH-S3-{index:03}",
@@ -225,11 +255,11 @@ _S3_CHECKS = tuple(
 _EC2_CHECKS = _numbered(
     "ec2",
     "EC2",
-    EC2_RULES,
+    EC2_RULES[: -len(EC2_SETTING_RULES)],
     (Severity.HIGH, Severity.HIGH, Severity.HIGH, Severity.MEDIUM, Severity.MEDIUM, Severity.HIGH),
     "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-security.html",
     remediation="Restrict ingress and public addressing; require IMDSv2 and use encrypted EBS volumes as applicable.",
-)
+) + _written(EC2_SETTING_RULES)
 _LAMBDA_CHECKS = _numbered(
     "lambda",
     "LAMBDA",
@@ -330,21 +360,8 @@ _BEDROCK_CHECKS = (
 )
 
 
-def _pipeline_checks(rules: tuple[PipelineRule, ...]) -> tuple[CheckSpec, ...]:
-    return tuple(
-        _check(
-            f"AWSH-{rule.prefix}-{rule.number:03}",
-            rule.service,
-            rule,
-            rule.severity,
-            (rule.reference,),
-        )
-        for rule in rules
-    )
-
-
-_CODEBUILD_CHECKS = _pipeline_checks(CODEBUILD_RULES)
-_CODEPIPELINE_CHECKS = _pipeline_checks(CODEPIPELINE_RULES)
+_CODEBUILD_CHECKS = _written(CODEBUILD_RULES)
+_CODEPIPELINE_CHECKS = _written(CODEPIPELINE_RULES)
 
 SERVICE_SPECS = (
     ServiceSpec(
@@ -361,6 +378,7 @@ SERVICE_SPECS = (
                 "policy": {"statements"},
                 "access_key": {"key_age", "key_stale"},
                 "root_user": {"root_keys", "root_mfa"},
+                "password_policy": {"password_policy"},
             }
         ),
         evaluators=IAM_RULES,
@@ -396,6 +414,8 @@ SERVICE_SPECS = (
                 "security-group": {"ingress"},
                 "instance": {"metadata", "addresses"},
                 "volume": {"encrypted"},
+                "regional-settings": {"ebs_default_encryption"},
+                "vpc": {"flow_logs"},
             }
         ),
         evaluators=EC2_RULES,
@@ -538,6 +558,74 @@ SERVICE_SPECS = (
         ),
         evaluators=CODEPIPELINE_RULES,
         checks=_CODEPIPELINE_CHECKS,
+    ),
+    ServiceSpec(
+        identifier="config",
+        scope=_SCOPES["config"],
+        default_enabled=False,
+        collector=collect_config,
+        resource_facts=_resource_facts({"regional-summary": {"recorder"}}),
+        evaluators=CONFIG_RULES,
+        checks=_written(CONFIG_RULES),
+    ),
+    ServiceSpec(
+        identifier="ecr",
+        scope=_SCOPES["ecr"],
+        default_enabled=False,
+        collector=collect_ecr,
+        resource_facts=_resource_facts({"repository": {"policy", "scanned", "mutable_tags"}}),
+        evaluators=ECR_RULES,
+        checks=_written(ECR_RULES),
+    ),
+    ServiceSpec(
+        identifier="ecs",
+        scope=_SCOPES["ecs"],
+        default_enabled=False,
+        collector=collect_ecs,
+        resource_facts=_resource_facts(
+            {
+                "service": {"public_ip"},
+                "task-definition": {"privileged", "secret_like_names", "role_policies"},
+            }
+        ),
+        evaluators=ECS_RULES,
+        checks=_written(ECS_RULES),
+    ),
+    ServiceSpec(
+        identifier="eks",
+        scope=_SCOPES["eks"],
+        default_enabled=False,
+        collector=collect_eks,
+        resource_facts=_resource_facts({"cluster": {"public_endpoint", "audit_log"}}),
+        evaluators=EKS_RULES,
+        checks=_written(EKS_RULES),
+    ),
+    ServiceSpec(
+        identifier="sqs",
+        scope=_SCOPES["sqs"],
+        default_enabled=False,
+        collector=collect_sqs,
+        resource_facts=_resource_facts({"queue": {"policy", "encrypted"}}),
+        evaluators=SQS_RULES,
+        checks=_written(SQS_RULES),
+    ),
+    ServiceSpec(
+        identifier="sns",
+        scope=_SCOPES["sns"],
+        default_enabled=False,
+        collector=collect_sns,
+        resource_facts=_resource_facts({"topic": {"policy"}}),
+        evaluators=SNS_RULES,
+        checks=_written(SNS_RULES),
+    ),
+    ServiceSpec(
+        identifier="apigateway",
+        scope=_SCOPES["apigateway"],
+        default_enabled=False,
+        collector=collect_apigateway,
+        resource_facts=_resource_facts({"api": {"open_routes", "unlogged_stages"}}),
+        evaluators=APIGATEWAY_RULES,
+        checks=_written(APIGATEWAY_RULES),
     ),
 )
 

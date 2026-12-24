@@ -1,6 +1,7 @@
 """Regional EC2 inventory normalized without user data or instance secrets."""
 
 from ipaddress import ip_address, ip_network
+from typing import Any
 
 from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.common import (
@@ -8,6 +9,7 @@ from awsherlock.collectors.common import (
     CollectionIssue,
     CollectionResult,
     InvalidResponse,
+    Once,
     collect_fact,
     error_message,
     items,
@@ -85,6 +87,60 @@ def volume_facts(entry: dict) -> dict:
     if type(entry.get("Encrypted")) is not bool:
         raise InvalidResponse()
     return {"encrypted": entry["Encrypted"]}
+
+
+def _covered_vpcs(client: Any) -> set[str]:
+    """VPCs with an active flow log of their own."""
+    return {
+        text_field(log.get("ResourceId") if isinstance(log, dict) else None)
+        for page in client.get_paginator("describe_flow_logs").paginate()
+        for log in items(page, "FlowLogs")
+        if log.get("FlowLogStatus") == "ACTIVE"
+    }
+
+
+def _read_settings(context: ScanContext, client: Any) -> CollectionResult:
+    """What belongs to the region or its networks and not to a single machine."""
+
+    def resource(kind: str, name: str, arn: str | None) -> Resource:
+        return Resource(
+            service="ec2",
+            resource_type=kind,
+            account_id=context.account_id,
+            region=context.region,
+            resource_id=name,
+            resource_arn=arn,
+        )
+
+    def encrypted() -> bool:
+        response = client.get_ebs_encryption_by_default()
+        value = response.get("EbsEncryptionByDefault") if isinstance(response, dict) else None
+        if type(value) is not bool:
+            raise InvalidResponse()
+        return value
+
+    region = resource("regional-settings", f"ec2:{context.region}", None)
+    result, logs = CollectionResult([region]), Once()
+    collect_fact(
+        result, region, "ebs_default_encryption", "get_ebs_encryption_by_default", encrypted
+    )
+    try:
+        for page in client.get_paginator("describe_vpcs").paginate():
+            for entry in items(page, "Vpcs"):
+                name = text_field(entry.get("VpcId") if isinstance(entry, dict) else None)
+                place = f"arn:{context.partition}:ec2:{context.region}:{context.account_id}"
+                vpc = resource("vpc", name, f"{place}:vpc/{name}")
+                result.resources.append(vpc)
+                collect_fact(
+                    result,
+                    vpc,
+                    "flow_logs",
+                    "describe_flow_logs",
+                    lambda: name in logs.get("vpcs", lambda: _covered_vpcs(client)),
+                )
+    except AWS_ERRORS as error:
+        result.issues.append(CollectionIssue(None, "describe_vpcs", error_message(error)))
+    return result
 
 
 def collect_ec2(context: ScanContext) -> CollectionResult:
@@ -175,4 +231,5 @@ def collect_ec2(context: ScanContext) -> CollectionResult:
                         )
         except AWS_ERRORS as error:
             result.issues.append(CollectionIssue(None, method, error_message(error)))
+    result.add(_read_settings(context, client))
     return result
