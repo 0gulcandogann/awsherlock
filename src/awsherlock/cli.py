@@ -10,13 +10,13 @@ import math
 import shlex
 from dataclasses import replace
 from time import perf_counter
-from botocore.config import Config
 
 import typer
 
 from awsherlock import __version__, updates
 from awsherlock.activity import scan_activity
 from awsherlock.help import RootHelpGroup
+from awsherlock.aws.sdk import botocore_config
 from awsherlock.aws.session import (
     SessionError,
     create_scan_context,
@@ -560,7 +560,7 @@ def request_options(
         validate_account_id(expect_account)
     except SessionError as error:
         raise typer.BadParameter(str(error), param_hint="--expect-account") from None
-    options = {"client_config": Config(**configured)} if configured else {}
+    options = {"client_config": botocore_config.Config(**configured)} if configured else {}
     if expect_account is not None:
         options["expect_account"] = expect_account
     return options

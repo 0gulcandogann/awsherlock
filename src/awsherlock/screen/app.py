@@ -5,11 +5,10 @@ from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic
 from typing import Any
 
-import boto3
 from botocore.exceptions import BotoCoreError
 from rich.console import COLOR_SYSTEMS, RenderableType
 from rich.text import Text
@@ -33,6 +32,7 @@ from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
 from awsherlock.agent.session import AgentError, AgentSession, Scan
 from awsherlock.agent.subscription import AGENTS, codex_plan, find_program, open_claude
 from awsherlock.aws.profiles import list_profiles
+from awsherlock.aws.sdk import boto3
 from awsherlock.aws.session import SessionError
 from awsherlock.branding import terminal_text
 from awsherlock.html_report import HtmlScope
@@ -146,6 +146,8 @@ class HarnessApp(App[str]):
         self._rest = self._late = 0.0
         self._row = 0
         self._fitted: tuple[Size, Region] | None = None
+        self._loaded: Event | None = None
+        self._region: str | None = None
         self.history: list[str] = []
         self.position = 0
         self._interrupted = -10.0
@@ -325,7 +327,12 @@ class HarnessApp(App[str]):
         )
         self.theme = "paper"
         self.query_one("#menu").can_focus = False
-        self.use_scope(self.profile, None)
+        self.refresh_status()
+        if self.is_headless:
+            self.use_scope(self.profile, None)
+        else:  # Reading the region loads the AWS SDK; the page is there before that.
+            self._loaded = Event()
+            Thread(target=self.load_scope, daemon=True).start()
         self.query_one(Prompt).focus()
         if self.animation_level != "none":
             self.set_interval(1 / FRAMES_PER_SECOND, self.drift)
@@ -362,7 +369,8 @@ class HarnessApp(App[str]):
             region = self.scans[0].snapshot.metadata.region or "global" if self.scans else ""
             scope = [self.snapshot_name, region]
         else:
-            scope = [self.profile or "default profile", ", ".join(self.regions) or "no region"]
+            missing = "no region" if self._loaded is None else "…"
+            scope = [self.profile or "default profile", ", ".join(self.regions) or missing]
         if self.scans:
             scope.append(self.scans[0].snapshot.metadata.account_id)
         scope = [views.safe(part) for part in scope if part]
@@ -502,6 +510,7 @@ class HarnessApp(App[str]):
 
     def submit(self, line: str) -> None:
         line = line.strip()
+        self.finish_scope()
         self.action_dismiss_menu()
         if line in _NEEDS_VALUE and self.query_one(Prompt).value.strip() != line:
             self.set_prompt(f"{line} ")
@@ -593,6 +602,21 @@ class HarnessApp(App[str]):
             self.call_from_thread(update)
 
     # Scope
+
+    def load_scope(self) -> None:
+        with suppress(Exception):  # A broken configuration is reported when it is needed.
+            self._region = boto3.Session(profile_name=self.profile).region_name
+        self._loaded.set()
+        with suppress(RuntimeError):  # The page closed in the meantime.
+            self.call_from_thread(self.finish_scope)
+
+    def finish_scope(self) -> None:
+        """Whichever comes first: the region is known, or somebody types a command."""
+        if self._loaded is None:
+            return
+        self._loaded.wait()
+        self._loaded = None
+        self.use_scope(self.profile, [self._region] if self._region else [])
 
     def use_scope(self, profile: str | None, regions: list[str] | None) -> None:
         """Start a new session. Nothing contacts AWS until the first scan."""

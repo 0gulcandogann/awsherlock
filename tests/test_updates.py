@@ -28,8 +28,8 @@ def place(monkeypatch, tmp_path):
 def answer(monkeypatch, body):
     asked = []
 
-    def urlopen(request, timeout):
-        asked.append(request)
+    def urlopen(url, headers, timeout):
+        asked.append((url, headers))
         if isinstance(body, Exception):
             raise body
         return io.BytesIO(body if isinstance(body, bytes) else json.dumps(body).encode())
@@ -86,9 +86,7 @@ def test_pypi_is_asked_once_a_day_and_learns_nothing(monkeypatch):
     monkeypatch.setattr(updates, "time", lambda: now)
     assert updates.available() == "99.0.0" and updates.available() == "99.0.0"
     assert len(asked) == 1
-    assert asked[0].full_url == "https://pypi.org/pypi/awsherlock/json"
-    assert asked[0].headers == {"User-agent": "awsherlock"} and asked[0].data is None
-    assert __version__ not in str(vars(asked[0]))
+    assert asked[0] == ("https://pypi.org/pypi/awsherlock/json", {"User-Agent": "awsherlock"})
     monkeypatch.setattr(updates, "time", lambda: now + 25 * 3600)
     updates.available()
     monkeypatch.setattr(updates, "time", lambda: now - 3600)  # The clock was set back.

@@ -1,14 +1,18 @@
 """Account metadata and the shared AWS session for a scan."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from threading import RLock
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from boto3.session import Session
-from botocore.config import Config
-from botocore.client import BaseClient
 from awsherlock.measurement import ScanMeasurements
 from awsherlock.identity_config import IdentityOptions
+
+if TYPE_CHECKING:
+    from boto3.session import Session
+    from botocore.client import BaseClient
+    from botocore.config import Config
 
 # Contexts of several regions share one session, and boto3 sessions are not thread-safe.
 _SESSION_LOCK = RLock()

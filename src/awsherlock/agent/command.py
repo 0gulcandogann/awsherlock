@@ -5,11 +5,11 @@ import importlib.util
 from pathlib import Path
 import sys
 
-import boto3
 from botocore.exceptions import BotoCoreError
 from rich.markdown import Markdown
 import typer
 
+from awsherlock.aws.sdk import boto3
 from awsherlock.agent.citations import check_citations
 from awsherlock.agent.exchange import load, save
 from awsherlock.agent.session import AgentError, AgentSession

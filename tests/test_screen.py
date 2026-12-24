@@ -685,6 +685,36 @@ def test_update_leaves_only_for_a_newer_version(monkeypatch, latest, left, said)
     globals()["screen"]()(check)()
 
 
+def test_the_aws_sdk_is_not_loaded_to_open_the_screen():
+    code = "import sys, awsherlock.cli, awsherlock.screen.app; print('boto3' in sys.modules)"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "False"
+
+
+@screen()
+async def test_a_command_typed_early_waits_for_the_region(screen, monkeypatch):
+    app = screen.app
+    app.use_scope(None, [])  # As it is right after the page opened.
+    app._loaded, seen = threading.Event(), []
+    app.refresh_status()
+    assert "…" in str(app.query_one("#scope").content)
+    real = app.call_from_thread
+    monkeypatch.setattr(
+        app,
+        "call_from_thread",
+        lambda call, *rest: seen.append(call) if call == app.finish_scope else real(call, *rest),
+    )
+    loader = threading.Timer(0.2, app.load_scope)
+    loader.start()
+    app.submit("/scan")
+    await app.workers.wait_for_complete()
+    await screen.pilot.pause()
+    assert app.regions == ["eu-west-1"] and "4 high" in screen.page()
+    loader.join()
+    app.finish_scope()  # The loader's own call comes later and changes nothing.
+    assert app.scans
+
+
 @screen()
 async def test_working_copy_is_never_replaced(screen, monkeypatch):
     monkeypatch.setattr("awsherlock.updates.is_working_copy", lambda: True)
