@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `/model` is remembered, so the next start asks the same model. `/model none` forgets it.
+- The page has no scrollbar any more. The line below the prompt says when there is more, and the mouse
+  wheel and page up and down work as before.
+
 ## v0.19.0 — 2026-12-24
 
 - Choosing Claude Code in `/model` no longer leaves the screen for Claude Code, and no longer drops the
