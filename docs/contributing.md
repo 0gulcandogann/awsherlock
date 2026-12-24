@@ -41,9 +41,6 @@ registration as an unused import. Explicit `__all__` exports document those
 registrations. The original fixture factory reference in `test_m5.py` is also
 intentional.
 
-The [readiness report](releases/v0.5.1-readiness.md) records the executed tool
-versions, fixture-provider audit and sandbox-specific Black IPC limitation.
-
 The scanner is read-only. Authentication owns AWS sessions, collectors receive
 the scan context, rules consume normalized resources, and reporters consume
 findings and coverage. Keep offline snapshot replay working and do not turn

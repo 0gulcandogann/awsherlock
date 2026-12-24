@@ -68,15 +68,3 @@ Users install released packages with `pipx install awsherlock` or `python -m pip
 Published archives embed the README as it stood at tag time. Updating this page after publication does not change tagged archives. Curated release notes are maintained in [`docs/releases/`](releases/); the v0.16.0 preparation notes are [`v0.16.0.md`](releases/v0.16.0.md). Publication still requires explicit owner authorization.
 
 References: [Adding a Trusted Publisher](https://docs.pypi.org/trusted-publishers/adding-a-publisher/), [Publishing with a Trusted Publisher](https://docs.pypi.org/trusted-publishers/using-a-publisher/), [official PyPA publish action](https://github.com/pypa/gh-action-pypi-publish).
-
-
-## v0.5.1 owner approval gate
-
-The exact commit/tag/release text, artifact provenance, checksum manifest,
-remaining blocked checks and fail-closed remote preflight are recorded in the
-[v0.5.1 final release gate](releases/v0.5.1-final-release-gate.md).
-Local candidate archives are validation artifacts from a reviewed source export;
-they are not an authorization to upload an uncommitted working tree. Publish
-only the workflow build of the approved, clean tagged commit. A tag push triggers
-TestPyPI and PyPI automatically; it therefore requires publication approval,
-not merely approval to create a local tag. Never overwrite an existing version.
