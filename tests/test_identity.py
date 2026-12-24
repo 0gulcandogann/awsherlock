@@ -17,7 +17,7 @@ from awsherlock.identity_config import IdentityOptions, validate_inventory
 from awsherlock.identity_facts import trust_fact
 from awsherlock.reporting import render_html
 from awsherlock.snapshot import read_snapshot, write_snapshot, SnapshotError
-from iam_answers import ACCOUNT_SUMMARY
+from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY
 from test_s3 import aws_error
 
 NOW = datetime(2026, 9, 17, tzinfo=timezone.utc)
@@ -97,6 +97,7 @@ def identity_context():
     )
     iam.get_login_profile.side_effect = aws_error("NoSuchEntity")
     iam.get_account_summary.return_value = ACCOUNT_SUMMARY
+    iam.get_account_password_policy.return_value = PASSWORD_POLICY
     clients = {"iam": iam}
     for service, operation, key in [
         ("lambda", "list_functions", "Functions"),

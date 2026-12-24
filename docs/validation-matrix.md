@@ -3,10 +3,10 @@
 [README](../README.md) · [Pilot procedure](pilot.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 50 registered checks: 31 default, six opt-in
+evaluation pipeline. There are 69 registered checks: 35 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
-one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks and
-two opt-in CodePipeline checks. A bounded v0.3.0 live pilot exercised empty RDS and
+one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks,
+two opt-in CodePipeline checks and 15 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS and API Gateway. A bounded v0.3.0 live pilot exercised empty RDS and
 DynamoDB listings plus an absent GuardDuty detector in one account/region; the
 GuardDuty case produced `AWSH-GD-001` with complete coverage and matched offline
 replay. Other check scenarios and resource-dependent positive/negative pairs
@@ -31,8 +31,8 @@ still block reads. Check selection restricts evaluation, not collection, so
 | Bundle | Required discovery/read actions |
 | --- | --- |
 | S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`; account context also reads `s3:GetAccountPublicAccessBlock` once per collection using S3 Control GetPublicAccessBlock |
-| IAM | `iam:GetAccountAuthorizationDetails`; default IAM collection also reads `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:GetAccountSummary` |
-| EC2 | `ec2:DescribeSecurityGroups`, `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `iam:GetInstanceProfile` |
+| IAM | `iam:GetAccountAuthorizationDetails`; default IAM collection also reads `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:GetAccountSummary`, `iam:GetAccountPasswordPolicy` |
+| EC2 | `ec2:DescribeSecurityGroups`, `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `ec2:GetEbsEncryptionByDefault`, `ec2:DescribeVpcs`, `ec2:DescribeFlowLogs`, `iam:GetInstanceProfile` |
 | Lambda | `lambda:ListFunctions` |
 | Secrets | `secretsmanager:ListSecrets` |
 | CloudTrail | `cloudtrail:DescribeTrails`, `cloudtrail:GetTrailStatus`, `cloudtrail:GetEventSelectors`; detail reads use the trail home region |
@@ -42,6 +42,13 @@ still block reads. Check selection restricts evaluation, not collection, so
 | DynamoDB (opt-in) | `dynamodb:ListTables`, `dynamodb:DescribeContinuousBackups` |
 | CodeBuild (opt-in) | `codebuild:ListProjects`, `codebuild:BatchGetProjects`, `iam:ListAttachedRolePolicies` |
 | CodePipeline (opt-in) | `codepipeline:ListPipelines`, `codepipeline:GetPipeline`, `iam:ListAttachedRolePolicies` |
+| AWS Config (opt-in) | `config:DescribeConfigurationRecorders`, `config:DescribeConfigurationRecorderStatus` |
+| ECR (opt-in) | `ecr:DescribeRepositories`, `ecr:GetRepositoryPolicy`, `ecr:GetRegistryScanningConfiguration` |
+| ECS (opt-in) | `ecs:ListClusters`, `ecs:ListServices`, `ecs:DescribeServices`, `ecs:DescribeTaskDefinition`, `iam:ListAttachedRolePolicies` |
+| EKS (opt-in) | `eks:ListClusters`, `eks:DescribeCluster` |
+| SQS (opt-in) | `sqs:ListQueues`, `sqs:GetQueueAttributes` |
+| SNS (opt-in) | `sns:ListTopics`, `sns:GetTopicAttributes` |
+| API Gateway (opt-in) | `apigateway:GET` |
 | Governance | IAM bundle; `iam:ListRoleTags`, `iam:ListUserTags` when tags are absent from authorization details; `iam:GetPolicy`, `iam:GetPolicyVersion` for unresolved managed-policy joins; workload context uses `lambda:ListFunctions`, `ec2:DescribeInstances`, `iam:GetInstanceProfile` |
 
 Single-account authentication resolves `sts:GetCallerIdentity`; cross-account
@@ -71,6 +78,8 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-IAM-006 | `key_stale`: active key unused over 90 days; never-used key uses creation age | `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed` | Last use 91 days ago or never-used age 91 / last use or never-used age at most 90 | Metadata review indicator; inactive keys skipped, no proof that retirement is safe |
 | AWSH-IAM-013 | `root_keys`: the root user has access keys | `iam:GetAccountSummary` | Root user with a key / without | The summary counts keys, active or not; their age and use are not read |
 | AWSH-IAM-014 | `root_mfa`: the root user can sign in and has no MFA device | `iam:GetAccountSummary` | Root password without MFA / with MFA, or no root password | The kind of device is not read |
+| AWSH-IAM-015 | `password_policy`: fewer than 14 characters | `iam:GetAccountPasswordPolicy` | No policy, or length 13 / length 14 | Applies to IAM users only; whether any has a password is not considered |
+| AWSH-IAM-016 | `password_policy`: fewer than 24 passwords remembered | `iam:GetAccountPasswordPolicy` | No reuse prevention / 24 | Applies to IAM users only |
 
 ## EC2 — regional configuration
 
@@ -82,6 +91,8 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-EC2-004 | `metadata`: endpoint enabled and tokens optional | `ec2:DescribeInstances` | HttpEndpoint enabled + HttpTokens optional / tokens required or endpoint disabled | Metadata configuration; no SSRF/exploit verification |
 | AWSH-EC2-005 | Nonempty `addresses` with public IPv4/global IPv6 | `ec2:DescribeInstances` | Public IPv4 or global IPv6 / no public addresses | Address assignment does not prove ingress reachability |
 | AWSH-EC2-006 | `encrypted` is false | `ec2:DescribeVolumes` | Unencrypted volume / encrypted volume | Volume configuration; key permissions, snapshots and guest data not inspected |
+| AWSH-EC2-007 | `ebs_default_encryption` is false | `ec2:GetEbsEncryptionByDefault` | Setting off / on | One finding per region; existing volumes are AWSH-EC2-006 |
+| AWSH-EC2-008 | `flow_logs` is false | `ec2:DescribeVpcs`, `ec2:DescribeFlowLogs` | VPC without an active flow log / with one | Logs of subnets and interfaces do not count; delivery and traffic type are not judged |
 
 ## Lambda and Secrets Manager — regional configuration
 

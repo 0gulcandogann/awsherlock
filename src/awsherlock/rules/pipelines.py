@@ -1,63 +1,7 @@
 """CodeBuild and CodePipeline checks over sanitized facts only."""
 
-from collections.abc import Callable
-from dataclasses import dataclass, field
-
-from awsherlock.models import Finding, JSONValue, Resource, Severity
-
-_BROAD = {"policy/AdministratorAccess", "policy/PowerUserAccess"}
-
-
-def broad_managed_policies(policies: list[str]) -> list[str]:
-    """AWS-managed AdministratorAccess and PowerUserAccess, in any partition."""
-    return [
-        arn
-        for arn in policies
-        if len(parts := arn.split(":")) == 6 and parts[4] == "aws" and parts[5] in _BROAD
-    ]
-
-
-@dataclass(frozen=True)
-class PipelineRule:
-    service: str
-    resource_type: str
-    prefix: str
-    number: int
-    severity: Severity
-    required_fact: str
-    title: str
-    description: str
-    risk: str
-    remediation: str
-    reference: str
-    match: Callable[[JSONValue], JSONValue] = field(repr=False)
-
-    def evaluate(self, resource: Resource) -> list[Finding]:
-        if (resource.service, resource.resource_type) != (self.service, self.resource_type):
-            return []
-        if self.required_fact not in resource.data:
-            raise ValueError("Required pipeline facts were not collected")
-        evidence = self.match(resource.data[self.required_fact])
-        if not evidence:
-            return []
-        return [
-            Finding(
-                id=f"AWSH-{self.prefix}-{self.number:03}",
-                title=self.title,
-                description=self.description,
-                severity=self.severity,
-                service=self.service,
-                account_id=resource.account_id,
-                region=resource.region,
-                resource_id=resource.resource_id,
-                resource_arn=resource.resource_arn,
-                evidence={self.required_fact: evidence},
-                risk=self.risk,
-                remediation=self.remediation,
-                references=[self.reference],
-            )
-        ]
-
+from awsherlock.models import Severity
+from awsherlock.rules.fact_rule import FactRule, broad_managed_policies
 
 _GUIDE = "https://docs.aws.amazon.com/codebuild/latest/userguide/"
 _ROLE_RISK = (
@@ -66,7 +10,7 @@ _ROLE_RISK = (
 )
 
 CODEBUILD_RULES = (
-    PipelineRule(
+    FactRule(
         "codebuild",
         "project",
         "CB",
@@ -82,7 +26,7 @@ CODEBUILD_RULES = (
         _GUIDE + "pull-request-build-policy.html",
         lambda value: value if value in {"open", "unfiltered"} else None,
     ),
-    PipelineRule(
+    FactRule(
         "codebuild",
         "project",
         "CB",
@@ -96,7 +40,7 @@ CODEBUILD_RULES = (
         _GUIDE + "change-project.html",
         lambda value: value,
     ),
-    PipelineRule(
+    FactRule(
         "codebuild",
         "project",
         "CB",
@@ -110,7 +54,7 @@ CODEBUILD_RULES = (
         _GUIDE + "public-builds.html",
         lambda value: value,
     ),
-    PipelineRule(
+    FactRule(
         "codebuild",
         "project",
         "CB",
@@ -126,7 +70,7 @@ CODEBUILD_RULES = (
     ),
 )
 CODEPIPELINE_RULES = (
-    PipelineRule(
+    FactRule(
         "codepipeline",
         "pipeline",
         "CP",
@@ -140,7 +84,7 @@ CODEPIPELINE_RULES = (
         "https://docs.aws.amazon.com/codepipeline/latest/userguide/update-github-action-connections.html",
         lambda value: value,
     ),
-    PipelineRule(
+    FactRule(
         "codepipeline",
         "pipeline",
         "CP",
