@@ -738,6 +738,15 @@ def main(
         bool,
         typer.Option("--update-main", help="Install unreleased changes from GitHub main."),
     ] = False,
+    resume: Annotated[
+        bool,
+        typer.Option(
+            "--resume", "-r", help="Choose an earlier session of the screen to go on with."
+        ),
+    ] = False,
+    go_on: Annotated[
+        bool, typer.Option("--continue", "-c", help="Go on with the last session of the screen.")
+    ] = False,
     doctor: Annotated[
         bool,
         typer.Option(
@@ -762,12 +771,21 @@ def main(
 ) -> None:
     """Provide top-level CLI options."""
     actions = sum(
-        (update, update_main, doctor, list_checks, list_services, describe_check_id is not None)
+        (
+            update,
+            update_main,
+            resume,
+            go_on,
+            doctor,
+            list_checks,
+            list_services,
+            describe_check_id is not None,
+        )
     )
     if actions > 1:
         raise typer.BadParameter(
-            "Choose only one of --update, --update-main, --doctor, --list-checks, --list-services "
-            "or --describe-check."
+            "Choose only one of --update, --update-main, --resume, --continue, --doctor, "
+            "--list-checks, --list-services or --describe-check."
         )
     if actions and ctx.invoked_subcommand is not None:
         raise typer.BadParameter("Top-level actions cannot be combined with a command.")
@@ -807,9 +825,12 @@ def main(
         if opens_screen():
             from awsherlock.screen.app import UPDATE, run_screen
 
-            if run_screen() == UPDATE:
+            start = "resume" if resume else "continue" if go_on else None
+            if run_screen(start=start) == UPDATE:
                 update_installation()
             raise typer.Exit()
+        if resume or go_on:
+            raise typer.BadParameter("Sessions open on the screen, which needs a terminal.")
         message(terminal_banner(), style=ORANGE)
         typer.echo(ctx.get_help())
 

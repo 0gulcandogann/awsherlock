@@ -24,6 +24,7 @@ from awsherlock.models import Finding, Severity
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
 from awsherlock.screen.cards import DOTS, Card, meter, stack
+from awsherlock.screen.sessions import Session
 from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ORANGE, PURPLE
 
 COMMANDS = (
@@ -41,8 +42,9 @@ COMMANDS = (
     ("/report", "Save the HTML report"),
     ("/save", "Save this scan to open or compare later"),
     ("/open", "Load a saved snapshot file"),
-    ("/last", "Go on with the last scan of this profile"),
-    ("/keep", "Whether the last scan stays on this computer: on or off"),
+    ("/resume", "Go on with an earlier session"),
+    ("/new", "Start a new session"),
+    ("/keep", "Whether sessions stay on this computer: on or off"),
     ("/profile", "Show or change the AWS profile"),
     ("/region", "Change the regions, for example eu-west-1,us-east-1"),
     ("/model", "Choose who answers, from the AI plans on this computer"),
@@ -200,9 +202,31 @@ def ago(seconds: float) -> str:
     return "just now"
 
 
+def session_line(session: Session, now: float) -> str:
+    """One earlier session in the menu: what it was about, when and where."""
+    title = safe(session.title)
+    title = title if len(title) <= 40 else f"{title[:39].rstrip()}…"
+    where = session.snapshot_name or session.profile or "default profile"
+    return f"{title:<40}  {ago(max(0.0, now - session.saved)):<14}  {where}"
+
+
+def keep_view() -> RenderableType:
+    """Asked once after the first scan, before anything about an account is written."""
+    return section(
+        "Keep your sessions on this computer?",
+        Text(
+            "Then awsherlock --resume goes on where you stopped, as in other AI tools. A session has "
+            "account IDs, resource names, your questions and the answers. Secret values are never "
+            "collected. Everything stays in your home folder, and /keep off deletes it.",
+            style=INK,
+        ),
+        Text("\nType yes or no.", style=f"bold {INK}"),
+    )
+
+
 def keys(*, home: bool, more: bool = False, last: float | None = None) -> Text:
     """Short hints below the prompt: the key is bright, what it does is quiet."""
-    saved = ("/open", "a saved scan") if last is None else ("/last", f"scan, {ago(last)}")
+    saved = ("/open", "a saved scan") if last is None else ("/resume", f"session, {ago(last)}")
     hints = (
         (("/scan", "to begin"), saved, ("/help", "every command"))
         if home

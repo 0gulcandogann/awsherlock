@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sessions: `awsherlock --resume` lists the earlier ones and `awsherlock --continue` opens the last, with its
+  scans, questions, answers and model. `/resume` and `/new` do it on the page. After the first scan the page
+  asks once whether it may keep them; without a yes nothing is written. This replaces the single scan that
+  `/keep on` kept, and `/last` opens the last session of the profile.
 - `/model claude` makes Claude Code the one who answers, after a yes. A question opens Claude Code with
   AWSherlock's tools, and its answer comes back to the page when you leave it with `/exit`.
 - `/model` is remembered, so the next start asks the same model. `/model none` forgets it.

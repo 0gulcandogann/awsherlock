@@ -388,6 +388,8 @@ awsherlock snapshot --help
 | `--version` | Off | Print the installed version and exit without AWS calls. |
 | `--update` | Off | Install the newest release; requires network access. See [updates](#update-or-remove). |
 | `--update-main` | Off | Install unreleased changes from GitHub main; requires Git and network access. |
+| `--resume`, `-r` | Off | Open the screen with the list of earlier sessions. Needs a terminal. |
+| `--continue`, `-c` | Off | Open the screen with the last session. Needs a terminal. |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
 | `--list-checks` | Off | List all 75 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 17 checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
@@ -873,6 +875,8 @@ it shows the account, the model and what is known so far.
 | `/claude` | Open your Claude Code with these scans, then come back |
 | `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
 | `/update` | Install the newest version and leave |
+| `/resume`, `/new` | Go on with an earlier session, or start an empty one |
+| `/keep on` or `/keep off` | Whether sessions stay on this computer |
 | `/help`, `/clear`, `/exit` | |
 
 Type `/` to see the commands. Any part of a name finds one, and so does a word about what it does,
@@ -897,9 +901,19 @@ waited are not sent after a step that stopped or failed.
 The last 300 lines you typed are kept in `~/.awsherlock/history.jsonl` on your computer, questions
 included. `AWSHERLOCK_NO_HISTORY=1` turns that off.
 
-Scans are not kept unless you ask for it. After `/keep on`, the last scan of each profile stays in
-`~/.awsherlock/scans` with account IDs, resource names and policies, without secrets. `/last` opens it
-after a restart, and after a new `/scan`, `/diff` compares the two. `/keep off` deletes what was kept.
+After your first scan AWSherlock asks once whether it may keep your sessions on this computer. After a
+`yes`, or `/keep on`, the last 20 stay in `~/.awsherlock/sessions`: scans, questions and answers, with
+account IDs, resource names and policies, without secrets. Only you can read the files, and `/keep off`
+deletes them.
+
+```bash
+awsherlock --resume    # choose an earlier session
+awsherlock --continue  # go on with the last one
+```
+
+`/resume` does the same on the page. The scans, the conversation and the model come back, and the model
+knows the last answers. Type `/scan` and then `/diff` to see what changed since. `/new` starts an empty
+session. Files opened with `/open` are kept once you ask something about them.
 
 **It works without a model.** Scans, findings, leads and reports need only AWS access. Any
 other text is a question, which needs a model you choose

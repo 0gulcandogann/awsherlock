@@ -6,7 +6,7 @@ it. It gets the question and saves its answer through AWSherlock's tools.
 """
 
 from collections import deque
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 import json
 import os
 from pathlib import Path
@@ -176,6 +176,10 @@ class SubscriptionAgent:
 
     def read(self, lines: Iterator[str]) -> Answer:
         raise NotImplementedError
+
+    def remember(self, past: Iterable[Sequence[str]]) -> None:
+        """Go on with a conversation from an earlier session."""
+        self._past.extend((question, answer) for question, answer in past)
 
     def ask(self, question: str) -> Answer:
         self.session.begin_question()

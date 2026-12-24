@@ -4,7 +4,7 @@ import importlib.util
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, time
@@ -55,7 +55,7 @@ from awsherlock.leads import investigation_leads
 from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
-from awsherlock.screen import cards, complete, kept, night, recall, theme, views
+from awsherlock.screen import cards, complete, night, recall, sessions, theme, views
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
@@ -73,7 +73,7 @@ _FAILURES = (
     BotoCoreError,
     OSError,
 )
-_NEEDS_VALUE = {"/open", "/region"}
+_NEEDS_VALUE = {"/open", "/region", "/resume"}
 _WRITING = "writing the answer"
 _DRAFT_EVERY = 0.08  # Seconds; faster than this only costs time.
 _AT_ONCE = {"/help", "/theme"}  # They change nothing a running step works with.
@@ -161,7 +161,8 @@ class HarnessApp(App[str]):
         Binding("ctrl+c", "interrupt", show=False),
     ]
 
-    def __init__(self, *, profile: str | None = None) -> None:
+    def __init__(self, *, profile: str | None = None, start: str | None = None) -> None:
+        """`start` is "resume" to choose an earlier session, or "continue" for the last one."""
         super().__init__()
         self.profile = profile
         self.regions: list[str] = []
@@ -191,7 +192,12 @@ class HarnessApp(App[str]):
         self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
-        self.agreeing: tuple[str | None] | None = None  # Claude Code waits for a yes, with a model.
+        # What a yes and a no do, while the page waits for one of them.
+        self.agreeing: tuple[Callable[[], None], Callable[[], None]] | None = None
+        self.start = start
+        self.record = sessions.Session()  # This session, as it is kept if somebody said yes.
+        self.kept = False  # Whether it was written.
+        self.asked_to_keep = False
         self.writing: Markdown | None = None  # The answer while it is being written.
         self._drafted, self._drafted_at = "", 0.0
         self.busy: Activity | None = None
@@ -226,6 +232,8 @@ class HarnessApp(App[str]):
             "/report": self.command_report,
             "/open": self.command_open,
             "/last": self.command_last,
+            "/resume": self.command_resume,
+            "/new": self.command_new,
             "/keep": self.command_keep,
             "/profile": self.command_profile,
             "/region": self.command_region,
@@ -404,6 +412,8 @@ class HarnessApp(App[str]):
         self.query_one(Prompt).focus()
         if self.animation_level != "none":
             self.set_interval(1 / FRAMES_PER_SECOND, self.drift)
+        if self.start is not None:
+            self.call_after_refresh(self.command_resume, "1" if self.start == "continue" else "")
         if not self.is_headless:
             # A daemon thread, so a slow network never holds the program when it closes.
             Thread(target=self.look_for_update, daemon=True).start()
@@ -496,7 +506,7 @@ class HarnessApp(App[str]):
     def tell_more(self) -> None:
         """The keys that matter now. In place of a scrollbar they say that a page goes on."""
         more = self._more and not self.at_home
-        last = kept.age(self.profile, time()) if self.at_home and not self.snapshot_name else None
+        last = sessions.newest_age(time()) if self.at_home else None
         shown = (self.at_home, more, None if last is None else views.ago(last))
         self.put("#keys", shown, lambda: views.keys(home=self.at_home, more=more, last=last))
 
@@ -515,13 +525,15 @@ class HarnessApp(App[str]):
             menu.highlighted = 0
 
     def offers(self, value: str) -> tuple[list[complete.Entry], bool]:
-        """Commands, or what the typed command can take. Values are never chosen for somebody."""
+        """Commands, or what the typed command can take, and whether to preselect the first."""
         command, space, rest = value.partition(" ")
         if not value.startswith("/"):
             return [], False
         if not space:
             return complete.commands(value, views.COMMANDS)
-        return complete.values(command.lower(), rest, self.choices(command.lower())), False
+        command = command.lower()
+        # Values are never chosen for somebody, but going on with the last session is the usual way.
+        return complete.values(command, rest, self.choices(command)), command == "/resume"
 
     def choices(self, command: str) -> dict[str, list[tuple[str, str]]]:
         """Values that only this page knows, looked up when their command is typed."""
@@ -533,6 +545,11 @@ class HarnessApp(App[str]):
             found = [*_ANSWERERS.items(), ("none", "commands only")]
         elif command == "/theme":
             found = [("dark", ""), ("light", "")]
+        elif command == "/resume":
+            found = [
+                (str(number), views.session_line(session, time()))
+                for number, session in enumerate(sessions.listed(), start=1)
+            ]
         elif command == "/keep":
             found = [("on", ""), ("off", "delete what was kept")]
         elif command == "/findings":
@@ -722,15 +739,20 @@ class HarnessApp(App[str]):
         self.tell_more_soon()
 
     def agree(self, line: str) -> bool:
-        """Take the answer to whether questions may go to Claude Code. Anything else is no."""
+        """Take the answer to a yes-or-no question of the page. Anything else is neither."""
         if self.agreeing is None:
             return False
-        (model,), self.agreeing = self.agreeing, None
+        (yes, no), self.agreeing = self.agreeing, None
         word = line.lower().rstrip(".!")
-        if word in {"no", "n"}:
-            self.show(views.notice("Nothing was changed."))
-        if word not in {"yes", "y"}:
-            return word in {"no", "n"}
+        if word in {"yes", "y"}:
+            yes()
+        elif word in {"no", "n"}:
+            no()
+        else:
+            return False
+        return True
+
+    def use_claude(self, model: str | None) -> None:
         self.agent, self.provider, self.model = None, "claude", model
         night.write_setting("model", ["claude", model])
         question, self.waiting = self.waiting, None
@@ -742,7 +764,6 @@ class HarnessApp(App[str]):
         )
         if question is not None:
             self.ask(question)
-        return True
 
     def dispatch_line(self, line: str) -> None:
         if self.agree(line):
@@ -929,6 +950,7 @@ class HarnessApp(App[str]):
         self.session, self.agent = session, None
         self.scans, self.items, self.shown = [], [], 0
         self.previous, self.opened, self.commands_to_copy = [], None, ""
+        self.record, self.kept = sessions.Session(), False
         if session is not None:
             session.progress = lambda stage, completed, total: self.step(
                 stage.split()[-1].lower(), (completed, total)
@@ -975,8 +997,8 @@ class HarnessApp(App[str]):
                 self.show(
                     Text("Some checks could not finish. /coverage explains why.", style=theme.MUTED)
                 )
-            if kept.is_on() and not kept.save(self.profile, [scan.snapshot for scan in scans]):
-                self.problem("This scan could not be kept for next time.")
+            self.keep_session(scans=True)
+            self.offer_to_keep()
 
         self.work_on(
             f"Scanning {', '.join(services)}",
@@ -1239,52 +1261,127 @@ class HarnessApp(App[str]):
         self.set_session(session)
         self.show_findings(None)
 
-    def command_last(self, value: str) -> None:
-        """Show the kept scan again. AWS stays reachable, so /scan and then /diff work."""
-        if not kept.is_on():
-            self.problem("No scan is kept. Type /keep on, and the next one is there next time.")
+    # Sessions
+
+    def keep_session(self, *, scans: bool) -> None:
+        """Write this session if somebody said yes to that. The scans only when they are new."""
+        if not sessions.is_on() or not (self.scans or self.record.exchanges):
             return
-        if self.session is None or not self.session.can_scan:
-            self.problem("Type /profile and a name first, so that it is clear which scan to open.")
+        record = self.record
+        record.profile, record.regions = self.profile, list(self.regions)
+        record.snapshot_name = self.snapshot_name
+        record.provider, record.model = self.provider, self.model
+        if self.scans:
+            record.account = self.scans[0].snapshot.metadata.account_id
+            record.findings = len(self.known()[0])
+        snapshots = [scan.snapshot for scan in self.scans] if scans or not self.kept else None
+        self.kept = sessions.save(record, snapshots)
+        if not self.kept:
+            self.problem("This session could not be kept for next time.")
+
+    def offer_to_keep(self) -> None:
+        """Ask once, after the first scan. Without an answer the next start asks again."""
+        if self.asked_to_keep or not sessions.is_undecided():
             return
-        snapshots = kept.load(self.profile)
-        if not snapshots:
-            self.problem("No scan of this profile is kept yet. Type /scan.")
-            return
-        self.previous = []
-        self.scans = [self.session.add_snapshot(snapshot) for snapshot in snapshots]
-        self.show_findings(None)
-        data = snapshots[0].metadata
-        when = views.ago((datetime.now(UTC) - data.started_at).total_seconds())
-        self.show(
-            views.notice(
-                f"This scan of account {data.account_id} is from {when}. Type /scan and then /diff "
-                "to see what changed since."
-            )
-        )
+        self.asked_to_keep = True
+        self.agreeing = (lambda: self.command_keep("on"), lambda: self.command_keep("off"))
+        self.show(views.keep_view())
 
     def command_keep(self, value: str) -> None:
         """Account data goes to the disk only after a clear yes."""
         choice = value.lower()
         if choice not in {"on", "off"}:
-            now = "on" if kept.is_on() else "off"
             self.show(
                 views.notice(
-                    f"Keeping the last scan is {now}. With /keep on, the last scan of each profile "
-                    "stays in your home folder with account IDs and resource names, without "
-                    "secrets. /keep off deletes it."
+                    f"Keeping sessions is {'on' if sessions.is_on() else 'off'}. With /keep on, your "
+                    f"last {sessions.MOST} sessions stay in your home folder with account IDs, "
+                    "resource names, questions and answers, without secrets. /keep off deletes them."
                 )
             )
             return
-        if not kept.turn(choice == "on"):
+        if not sessions.turn(choice == "on"):
             self.problem("That could not be written to your home folder.")
             return
         if choice == "off":
-            self.show(views.notice("Nothing is kept any more, and what was kept is deleted."))
+            self.kept = False
+            self.show(views.notice("No session is kept, and those that were are deleted."))
             return
-        if self.scans and self.session is not None and self.session.can_scan:
-            kept.save(self.profile, [scan.snapshot for scan in self.scans])
-        self.show(views.notice("The last scan of each profile stays here. /last opens it."))
+        self.keep_session(scans=True)
+        self.show(
+            views.notice(
+                "Sessions stay on this computer. /resume or awsherlock --resume lists them."
+            )
+        )
+
+    def command_new(self, value: str) -> None:
+        """Start with an empty page. The session before stays in the list if sessions are kept."""
+        if self.snapshot_name is None:
+            self.use_scope(self.profile, list(self.regions))
+        else:
+            self.use_scope(self.profile, None)
+        self.waiting = None
+        self.command_clear("")
+
+    def command_last(self, value: str) -> None:
+        """The name that /resume had when only one scan was kept."""
+        if any(session.profile == self.profile for session in sessions.listed()):
+            found = enumerate(sessions.listed(), start=1)
+            self.command_resume(
+                next(str(number) for number, session in found if session.profile == self.profile)
+            )
+            return
+        old = sessions.old_scan(self.profile) if self.session and self.session.can_scan else []
+        if not old:
+            self.command_resume("")
+            return
+        self.scans = [self.session.add_snapshot(snapshot) for snapshot in old]
+        self.show_findings(None)
+
+    def command_resume(self, value: str) -> None:
+        """Offer the kept sessions in the menu, or open one of them."""
+        self.finish_scope()
+        found = sessions.listed()
+        if not found:
+            hint = "Type /scan to begin." if sessions.is_on() else "Type /keep on to keep them."
+            self.problem(f"There is no session to go on with. {hint}")
+        elif not value:
+            self.set_prompt("/resume ")
+        elif not value.isdecimal() or not 0 < int(value) <= len(found):
+            self.problem(f"Choose a number from 1 to {len(found)}, or type /resume to see them.")
+        else:
+            self.open_record(found[int(value) - 1])
+
+    def open_record(self, record: sessions.Session) -> None:
+        """Put a session back on the page, with its scans and its conversation."""
+        snapshots = sessions.scans(record)
+        if record.findings and not snapshots:
+            self.problem("The scans of this session cannot be read any more. Type /scan.")
+            return
+        name = record.snapshot_name
+        if name is None:
+            try:
+                self.use_scope(record.profile, record.regions)
+            except (BotoCoreError, SessionError):
+                name = f"profile {record.profile}, not found any more"
+        if name is not None:
+            self.set_session(AgentSession())
+            self.snapshot_name = name
+        if self.session is None:  # It had no region, so it cannot have scans either.
+            self.session = AgentSession()
+        self.scans = [self.session.add_snapshot(snapshot) for snapshot in snapshots]
+        self.record, self.kept = record, True
+        if self.provider is None and record.provider in _ANSWERERS:
+            self.provider, self.model = record.provider, record.model
+        self.query_one("#log").remove_children()
+        when = views.ago(max(0.0, time() - record.saved))
+        scanned = " Type /scan and then /diff to see what changed since." if snapshots else ""
+        self.asked = self.show(views.notice(f"This session is from {when}.{scanned}"))
+        if snapshots:
+            self.show_findings(None)
+        for question, answer in record.exchanges:
+            self.asked = self.show(Static(cards.Asked(terminal_text(question))))
+            self.show(Markdown(terminal_text(answer, multiline=True), open_links=False))
+        self.show_answer()
 
     def command_profile(self, value: str) -> None:
         if value:
@@ -1322,7 +1419,10 @@ class HarnessApp(App[str]):
         if provider == "claude":  # It opens another program, so it needs a yes first.
             if self.has_package("mcp"):
                 find_program("claude")
-                self.agreeing = (model,)
+                self.agreeing = (
+                    lambda: self.use_claude(model),
+                    lambda: self.show(views.notice("Nothing was changed.")),
+                )
                 self.show(views.claude_view(self.waiting is not None))
             return
         question, self.waiting = self.waiting, None
@@ -1429,12 +1529,17 @@ class HarnessApp(App[str]):
 
         def job() -> Any:
             if self.agent is None:
-                self.agent = self.create_agent(session)
+                agent = self.create_agent(session)
+                agent.remember(self.record.exchanges)
+                self.agent = agent
             return self.agent.ask(question)
 
         def done(answer: Any) -> None:
             if answer.text:
                 self.keep_answer(terminal_text(answer.text, multiline=True))
+                if answer.stopped is None:
+                    self.record.exchanges.append([question, answer.text])
+                    self.keep_session(scans=len(session.scans) > len(self.scans))
                 checks = views.checks_view(check_citations(answer.text, session), session.gaps())
                 if checks is not None:
                     self.show(checks)
@@ -1450,6 +1555,7 @@ class HarnessApp(App[str]):
         try:
             if self.agent is None:
                 self.agent = ClaudeCode(session, model=self.model)
+                self.agent.remember(self.record.exchanges)
             with self.suspend():  # Claude Code gets the whole terminal for as long as it is open.
                 print("Claude Code answers your question. When it is done, type /exit there.\n")
                 answer = self.agent.ask(question)
@@ -1484,6 +1590,10 @@ class HarnessApp(App[str]):
         )
 
 
-def run_screen(profile: str | None = None) -> str | None:
+def run_screen(profile: str | None = None, start: str | None = None) -> str | None:
     """Show the screen until the person leaves. Returns UPDATE when they want the new version."""
-    return HarnessApp(profile=profile).run()
+    app = HarnessApp(profile=profile, start=start)
+    result = app.run()
+    if app.kept:
+        print("Go on with this session: awsherlock --continue")
+    return result
