@@ -22,6 +22,8 @@ from textual.strip import Strip
 from typer.testing import CliRunner
 
 from awsherlock.agent.answer import Answer
+from awsherlock.agent.plans import Model, Plan
+from awsherlock.agent.subscription import AGENTS
 from awsherlock.agent.session import AgentError
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
@@ -296,10 +298,26 @@ async def test_expired_sign_in_is_a_short_problem(screen, monkeypatch):
 
 
 @screen()
-async def test_question_without_a_model_costs_nothing(screen):
+async def test_question_without_a_model_costs_nothing(screen, plans):
     await screen.enter("What should I fix first?")
-    page = screen.page()
-    assert "Questions need a model" in " ".join(page.split()) and screen.app.agent is None
+    assert "Choose who answers" in screen.page()
+    assert screen.app.agent is None and screen.app.waiting == "What should I fix first?"
+
+
+@screen(size=(100, 24))
+async def test_a_result_that_comes_later_is_brought_into_view(screen, monkeypatch):
+    await screen.enter("/help")
+    done = threading.Event()
+    monkeypatch.setattr(
+        "awsherlock.screen.app.find_plans", lambda: done.wait(5) and [PLANS[0]] * 20
+    )
+    screen.app.submit("/model")
+    await screen.pilot.pause()
+    done.set()
+    await screen.app.workers.wait_for_complete()
+    await screen.pilot.pause(0.1)
+    log = screen.app.query_one("#log")
+    assert log.scroll_offset.y > 0 and screen.app.asked.region.y == log.region.y
 
 
 @screen()
@@ -487,6 +505,66 @@ def test_menu_opens_above_the_prompt_and_never_covers_it(size, lines):
     globals()["screen"](size)(check)()
 
 
+PLANS = [
+    Plan("codex", "Codex", "ChatGPT plan", "ready", models=(Model("m-1", "M One", "Fast."),)),
+    Plan("claude", "Claude Code", "Claude Pro plan", "opens in Claude Code"),
+    Plan("kiro", "Kiro", "", "kiro-cli was not found.", ready=False),
+    Plan("bedrock", "Amazon Bedrock", "your AWS account", billed=True),
+]
+
+
+@pytest.fixture
+def plans(monkeypatch):
+    asked = []
+
+    class Agent:
+        def __init__(self, session, *, model, on_tool):
+            self.model = model
+
+        def ask(self, question):
+            asked.append((self.model, question))
+            return Answer("Fine.", None, 0, 0, "ChatGPT plan")
+
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+    monkeypatch.setattr("awsherlock.screen.app.find_plans", lambda: PLANS)
+    monkeypatch.setattr("awsherlock.screen.app.codex_plan", lambda: "ChatGPT plan")
+    monkeypatch.setitem(AGENTS, "codex", Agent)
+    return asked
+
+
+@screen()
+async def test_model_page_lists_the_plans_and_a_number_chooses(screen, plans):
+    await screen.enter("/model")
+    page = screen.page()
+    assert re.search(r"1 +Codex +ChatGPT plan  ready", page)
+    assert re.search(r"2 +M One +Fast\.", page) and re.search(r"3 +Claude Code", page)
+    assert re.search(r"4 +Amazon Bedrock +your AWS account", page)
+    assert re.search(r"Not ready\s+Kiro +kiro-cli was not found", page)
+    await screen.enter("2")
+    assert (screen.app.provider, screen.app.model) == ("codex", "m-1") and plans == []
+    await screen.enter("/model")
+    last = views.models_view(PLANS, screen.app.items, ("codex", "m-1"), False)
+    marked = [line for line in at_width(last, 80) if cards.DOTS in line]
+    assert len(marked) == 1 and "M One" in marked[0]
+
+
+@screen()
+async def test_a_question_waits_until_somebody_can_answer(screen, plans):
+    await screen.enter("Which role first?")
+    assert "Your question is sent after that" in screen.page() and plans == []
+    await screen.enter("1")
+    assert plans == [(None, "Which role first?")] and "Fine." in screen.page()
+    assert screen.app.waiting is None
+
+
+@screen()
+async def test_a_waiting_question_is_dropped_when_something_else_comes_first(screen, plans):
+    await screen.enter("Which role first?")
+    await screen.enter("/help")
+    await screen.enter("/model codex")
+    assert plans == [] and screen.app.provider == "codex"
+
+
 @screen()
 async def test_subscriptions_are_offered_and_claude_code_gets_the_terminal(screen, monkeypatch):
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
@@ -500,9 +578,6 @@ async def test_subscriptions_are_offered_and_claude_code_gets_the_terminal(scree
 
     monkeypatch.setattr("awsherlock.screen.app.open_claude", open_claude)
     monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
-    await screen.enter("/model")
-    page = screen.page()
-    assert "Your ChatGPT plan" in page and "Your Kiro plan" in page and "/claude" in page
     await screen.enter("/model codex")
     assert "They use your ChatGPT plan" in screen.page() and screen.app.provider == "codex"
     await screen.enter("/model claude")
@@ -943,7 +1018,7 @@ def test_boxes_have_the_two_colors_of_the_title():
 
 
 @screen()
-async def test_labels_in_the_prompt_do_what_their_command_does(screen):
+async def test_labels_in_the_prompt_do_what_their_command_does(screen, plans):
     app = screen.app
     assert app.screen.styles.background.hex != theme.LENS  # Particles stay out of the boxes.
     where = app.query_one("#scope").region
@@ -952,8 +1027,9 @@ async def test_labels_in_the_prompt_do_what_their_command_does(screen):
     assert app.query_one(Prompt).value == "/region "
     app.set_prompt("")
     await screen.pilot.click(offset=(where.x + text.index("no model") + 2, where.y))
+    await app.workers.wait_for_complete()
     await screen.pilot.pause()
-    assert app.history == ["/model"] and "/model codex" in screen.page()
+    assert app.history == ["/model"] and "Choose who answers" in screen.page()
 
 
 @screen(size=(62, 24))

@@ -52,7 +52,9 @@ scope-local. See the [design](superpowers/specs/2026-12-23-agent-core-design.md)
 `rules.py` turns those into trends and findings without AWS, and saved measurements go through
 the same rules. See the [design](superpowers/specs/2026-12-23-load-design.md).
 
-`subscription.py` asks the user's own Codex or Kiro instead, or opens Claude Code.
+`subscription.py` asks the user's own Codex or Kiro instead, or opens Claude Code. `plans.py` finds
+out which of them are signed in. Codex gets our instructions as its model instructions; if a
+newer version refuses a setting, the question is sent once more without them.
 `exchange.py` shares the scans with the MCP server that program starts, through a private
 temporary folder. See the [design](superpowers/specs/2026-12-23-subscriptions-design.md).
 

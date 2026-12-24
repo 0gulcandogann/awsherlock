@@ -6,6 +6,15 @@
   drawn from the same dots as the particles, orange on the left and purple on the right.
 - The prompt shows profile, region and model as labels; click one to change it.
 - Severity counts and scan progress are dotted bars.
+- `/model` finds the AI plans that are signed in on your computer and lists them with their models. A
+  number chooses. A question asked before that is sent after the choice.
+- Questions through Codex carry far less text: Codex now gets AWSherlock's instructions instead of
+  its own coding instructions, skills and sub-agents. A request with the demo data went from 48,000 to
+  19,000 characters. Needs Codex 0.179 or newer; older versions work as before.
+- Several regions are scanned at the same time in the screen and by the agent, and IAM and S3 only
+  once. S3 buckets are read eight at a time everywhere.
+- The screen opens sooner because the AWS SDK is loaded after it.
+- When a longer step is finished, its result is brought into view.
 
 ## v0.13.0 — 2026-12-24
 
