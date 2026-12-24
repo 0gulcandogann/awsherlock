@@ -21,19 +21,19 @@ Setup is not complete until both publishers are saved, the workflow/scripts are 
 
 ## Validate without publishing
 
-For the v0.18.0 candidate, preserve any historical local artifacts by building
+For the v0.19.0 candidate, preserve any historical local artifacts by building
 into a separate version directory:
 
 ```bash
-python -m build --no-isolation --outdir dist/v0.18.0
-python .github/scripts/release.py artifacts --dist dist/v0.18.0
+python -m build --no-isolation --outdir dist/v0.19.0
+python .github/scripts/release.py artifacts --dist dist/v0.19.0
 ```
 
 Install that wheel in a fresh local environment and run
-`python .github/scripts/release.py smoke --dist dist/v0.18.0` with its Python.
+`python .github/scripts/release.py smoke --dist dist/v0.19.0` with its Python.
 The no-isolation build requires the backend/build tools already installed.
 These commands validate locally and do not upload or publish. Review the
-[v0.18.0 release notes](releases/v0.18.0.md), including the known limitations,
+[v0.19.0 release notes](releases/v0.19.0.md), including the known limitations,
 before release.
 
 Once the workflow is on the default branch, open GitHub Actions, select **Publish Python package**, and use **Run workflow** on `main`. This builds once, checks source version, wheel/source metadata and README rendering, then installs the wheel in fresh environments on Linux/Python 3.11 and 3.13, Windows/Python 3.13 and macOS/Python 3.13. Installed-code equality, CLI discovery and offline JSON/HTML are checked. This branch run cannot upload to either index and does not exercise the OIDC exchange.
@@ -65,6 +65,6 @@ Users install released packages with `pipx install awsherlock` or `python -m pip
 
 `/update` and `awsherlock --update` install the newest PyPI release the way the program was installed, and the screen announces it when it opens, at most four hours late (a day for people who already see a notice). `awsherlock --update-main` installs GitHub `main` for people who test unreleased changes; it requires Git. Up to v0.12.1, `--update` installed `main`.
 
-Published archives embed the README as it stood at tag time. Updating this page after publication does not change tagged archives. Curated release notes are maintained in [`docs/releases/`](releases/); the v0.18.0 preparation notes are [`v0.18.0.md`](releases/v0.18.0.md). Publication still requires explicit owner authorization.
+Published archives embed the README as it stood at tag time. Updating this page after publication does not change tagged archives. Curated release notes are maintained in [`docs/releases/`](releases/); the v0.19.0 preparation notes are [`v0.19.0.md`](releases/v0.19.0.md). Publication still requires explicit owner authorization.
 
 References: [Adding a Trusted Publisher](https://docs.pypi.org/trusted-publishers/adding-a-publisher/), [Publishing with a Trusted Publisher](https://docs.pypi.org/trusted-publishers/using-a-publisher/), [official PyPA publish action](https://github.com/pypa/gh-action-pypi-publish).
