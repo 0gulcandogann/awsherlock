@@ -151,6 +151,16 @@ def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     page.leave()
     yield "shows a lead and its correction with --demo alone"
 
+    nowhere = {name: text for name, text in env.items() if name != "AWS_DEFAULT_REGION"}
+    page = Page([*command, "--demo"], nowhere, cwd=env["HOME"])
+    page.see("Start here", PROMPT)
+    page.enter("/scan iam")
+    page.see("Which region?", "Africa (Cape Town)")
+    page.enter("eu-central-1")  # "/region" stands there already.
+    page.see("Problem", "eu-central-1", PROMPT)  # Nothing answers here, so it ends with a reason.
+    page.leave()
+    yield "leaves the demo for a scan, and asks for the region that is missing"
+
     page = Page(command, env)
     page.see(PROMPT, "no model", "/demo an example account")
     yield "opens"
