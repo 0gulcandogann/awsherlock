@@ -35,6 +35,7 @@ COMMANDS = (
     ("/scan", "Scan the account, read-only"),
     ("/findings", "Findings by severity; add high, medium or a service"),
     ("/leads", "Related findings worth reviewing together"),
+    ("/evidence", "Save the evidence of a lead for somebody else, for example /evidence 1"),
     ("/paths", "How an identity could make itself administrator"),
     ("/fix", "Commands and Terraform for a finding, for example /fix 3"),
     ("/copy", "Copy the commands of the fix you opened"),
@@ -842,6 +843,9 @@ def lead_view(item: LeadItem, investigation: dict) -> RenderableType:
             [
                 *_list("Unknown", texts("unknown")),
                 *_list("What to do", texts("recommended_actions")),
+                Text.assemble(
+                    ("\n/evidence", f"bold {PURPLE}"), (" saves it for somebody else.", MUTED)
+                ),
             ],
         ),
     )

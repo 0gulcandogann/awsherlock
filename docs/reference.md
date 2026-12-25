@@ -181,6 +181,7 @@ it shows the account, the model and what is known so far.
 | `/scan`, or `/scan iam,lambda` | Scan now, read-only |
 | `/findings`, `/findings high`, `/findings s3` | List findings, most severe first |
 | `/leads` | List related findings worth reviewing together |
+| `/evidence 1`, or `/evidence` for the open lead | [Save its evidence](#hand-a-lead-on) in a new folder |
 | `/cis` | Findings by the CIS AWS Foundations Benchmark 5.0.0 |
 | `/paths` | How an IAM identity could make itself an administrator |
 | `/fix 3`, or `/fix` for the open finding | Commands and Terraform that correct it. AWSherlock runs none of them. After `/leads` the number stands for all findings of that lead |
@@ -318,6 +319,19 @@ of it.
 - Where a person has to decide, for example how to narrow a policy, it lists steps instead.
 - A resource name with characters that a shell could act on gets no command.
 - The commands were run with the AWS CLI against a local emulator, not against a live account.
+
+### Hand a lead on
+
+`/evidence 1` after `/leads` puts what supports that lead into a new folder, for a colleague or an auditor:
+
+| File | What it is |
+| --- | --- |
+| `evidence.html` | A page that works offline: what the scan saw, what it does not show, what to check next, and where it comes from |
+| `evidence.json` | The same for programs, see its [format](investigation-evidence-pack.md) |
+| `corrections.md` | The commands of `/fix` for these findings |
+
+Only this lead is in the folder: no other finding, no policy documents, no tags and no secrets. **Account IDs, ARNs and
+names are in there**, so look through it before you share it. A folder that exists is never changed.
 
 ### See how long findings have been there
 
@@ -572,7 +586,8 @@ Up to v0.20 most pages of the screen were commands too. They are gone, and typin
 | `agent` | A question on the screen |
 | `--suppressions-file` | `/accept`. Not possible in CI |
 | `history` | `/history`, from the scans you let AWSherlock keep instead of files |
-| `scan organization`, `--identity-governance`, `identities`, `investigate` | Not possible in this version. They are planned for the screen |
+| `investigate` | `/leads`, then a number, or `/evidence` for the files |
+| `scan organization`, `--identity-governance`, `identities` | Not possible in this version. They are planned for the screen |
 
 `scan` and `cicd` in scripts keep working. Without `--output` they now write JSON.
 
