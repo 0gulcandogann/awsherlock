@@ -14,6 +14,7 @@ from awsherlock.agent.session import (
     coverage_rows,
 )
 from awsherlock.catalog import describe_check as check_details
+from awsherlock.evaluation import Report
 from awsherlock.escalation import escalation_paths, to_dict
 from awsherlock.fixes import fix_for
 from awsherlock.investigation_engine import build_investigations
@@ -48,9 +49,18 @@ def _summary(scan: Scan) -> dict:
         "collected_at": scan.snapshot.metadata.started_at.isoformat(),
         "services": sorted(scan.snapshot.services),
         "findings": {level.value: severity[level] for level in Severity},
+        "accepted_findings": len(scan.report.suppression_matches),
         "coverage": {row["service"]: row["status"] for row in scan.report.coverage},
         "incomplete": scan.report.incomplete,
     }
+
+
+def _accepted(report: Report, index: int) -> dict:
+    """Why the user lives with a finding. Who wrote that is nobody else's business."""
+    entry = report.suppression_matches.get(index)
+    if entry is None:
+        return {}
+    return {"accepted": {"reason": entry["reason"], "until": entry["expires_on"]}}
 
 
 def scan_summaries(session: AgentSession) -> list[dict]:
@@ -88,12 +98,15 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
     ) -> str:
         """List findings from a scan, up to 50 at a time.
 
+        A finding with "accepted" is one the user knows and lives with until that day.
+
         Args:
             scan_id: Scan ID, for example scan-1.
             severity: Only this severity.
             service: Only this service.
             offset: Start position; use next_offset from the previous page.
         """
+        report = session.get(scan_id).report
         rows = [
             {
                 "index": index,
@@ -104,7 +117,8 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
                 "region": finding.region,
                 "resource_id": finding.resource_id,
             }
-            for index, finding in enumerate(session.get(scan_id).report.findings)
+            | _accepted(report, index)
+            for index, finding in enumerate(report.findings)
             if severity in (None, finding.severity.value) and service in (None, finding.service)
         ]
         return _json(_page(rows, offset, "findings"))

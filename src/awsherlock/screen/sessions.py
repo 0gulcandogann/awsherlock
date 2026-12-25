@@ -9,12 +9,12 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import re
 import secrets
 import shutil
 
+from awsherlock.accepted import write_private
 from awsherlock.screen import night
 from awsherlock.snapshot import Snapshot, SnapshotError, snapshot_from_dict
 
@@ -39,6 +39,7 @@ class Session:
     provider: str | None = None
     model: str | None = None
     exchanges: list[list[str]] = field(default_factory=list)  # Questions with their answers.
+    goal: str | None = None  # One that was not met yet.
     session_id: str = field(default_factory=_new_id)
     saved: float = 0.0  # When it was written last. Taken from the file.
 
@@ -81,15 +82,6 @@ def turn(on: bool) -> bool:
     return True
 
 
-def _write(path: Path, content: object) -> None:
-    """Readable only by its owner, and replaced in one step so that no half file is left."""
-    new = path.with_suffix(".new")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    with os.fdopen(os.open(new, flags, 0o600), "w", encoding="utf-8") as output:
-        json.dump(content, output, allow_nan=False)
-    new.replace(path)
-
-
 def _heads() -> list[Path]:
     """The newest first."""
     found = [path for path in _folder().glob("*.json") if _ID.fullmatch(path.stem)]
@@ -102,10 +94,12 @@ def save(session: Session, snapshots: Iterable[Snapshot] | None = None) -> bool:
         _folder().mkdir(parents=True, exist_ok=True)
         head = _folder() / f"{session.session_id}.json"
         if snapshots is not None:
-            _write(head.with_suffix(".scans"), [snapshot.to_dict() for snapshot in snapshots])
+            write_private(
+                head.with_suffix(".scans"), [snapshot.to_dict() for snapshot in snapshots]
+            )
         content = asdict(session)
         del content["saved"]
-        _write(head, content)
+        write_private(head, content)
         for old in _heads()[MOST:]:
             old.with_suffix(".scans").unlink(missing_ok=True)
             old.unlink()
@@ -122,7 +116,13 @@ def _read(path: Path) -> Session:
         *session.regions,
         *(text for pair in session.exchanges for text in pair),
     )
-    optional = (session.profile, session.snapshot_name, session.provider, session.model)
+    optional = (
+        session.profile,
+        session.snapshot_name,
+        session.provider,
+        session.model,
+        session.goal,
+    )
     if (
         session.session_id != path.stem
         or type(session.findings) is not int

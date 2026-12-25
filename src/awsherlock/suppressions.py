@@ -8,6 +8,9 @@ from pathlib import Path
 from awsherlock.catalog import check_catalog
 from awsherlock.evaluation import Report
 
+MOST = 1000
+MOST_TEXT = 200
+
 
 class SuppressionError(ValueError):
     """Safe local suppression-file validation error."""
@@ -39,7 +42,7 @@ def read_suppressions(path: Path) -> list[dict]:
     ):
         raise SuppressionError("Expected suppression schema version 1")
     entries = data["suppressions"]
-    if not isinstance(entries, list) or len(entries) > 1000:
+    if not isinstance(entries, list) or len(entries) > MOST:
         raise SuppressionError("Suppressions must be a list of at most 1000 entries")
     valid_ids = {identifier for identifier, _, _ in check_catalog()}
     seen = set()
@@ -73,7 +76,7 @@ def read_suppressions(path: Path) -> list[dict]:
             raise SuppressionError("Invalid suppression resource")
         for key in ("owner", "reason"):
             value = raw[key]
-            if not isinstance(value, str) or not value.strip() or len(value) > 200:
+            if not isinstance(value, str) or not value.strip() or len(value) > MOST_TEXT:
                 raise SuppressionError(
                     "Owner and reason must be non-empty text of at most 200 characters"
                 )

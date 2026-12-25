@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Event
 
+from awsherlock import accepted
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
 from awsherlock.coverage_intelligence import coverage_issue_rows
@@ -90,7 +91,13 @@ class AgentSession:
     def add_snapshot(self, snapshot: Snapshot) -> Scan:
         scan = Scan(f"scan-{len(self.scans) + 1}", snapshot, evaluate_snapshot(snapshot))
         self.scans[scan.scan_id] = scan
+        self.mark_accepted(scan)
         return scan
+
+    @staticmethod
+    def mark_accepted(scan: Scan) -> None:
+        data = scan.snapshot.metadata
+        accepted.mark(scan.report, data.account_id, data.region)
 
     def go_on(self, **_: object) -> None:
         """Called between steps and before each request to AWS."""

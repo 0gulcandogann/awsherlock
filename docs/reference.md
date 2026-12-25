@@ -185,7 +185,9 @@ it shows the account, the model and what is known so far.
 | `/paths` | How an IAM identity could make itself an administrator |
 | `/fix 3`, or `/fix` for the open finding | Commands and Terraform that correct it. AWSherlock runs none of them. After `/leads` the number stands for all findings of that lead |
 | `/copy` | Put the commands of the open fix on the clipboard, each on one line |
-| `/fix all` | Save the fixes for every finding as Markdown |
+| `/fix all` | Save the fixes for every finding as Markdown, without the accepted ones |
+| `/accept 3 why`, `/accept 3 30d why` | [Live with a finding for now](#live-with-a-finding-for-now) |
+| `/accept`, `/accept undo 1` | List what you accepted, or take it back |
 | `/diff`, or `/diff before.json` | What changed since the scan before, or since a saved one |
 | `/save`, or `/save before.json` | Save this scan for `/open` and `/diff` |
 | A number | Open that item from the last list |
@@ -199,6 +201,7 @@ it shows the account, the model and what is known so far.
 | `/model` | See which AI plans on this computer are ready, with their models; a number chooses |
 | `/model codex`, `claude`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model. The choice is kept in `~/.awsherlock/screen.json` |
 | `/claude` | Open your Claude Code with these scans, then come back |
+| `/goal what you want` | [Let the model work until it is done](#let-the-model-work-towards-a-goal). `/goal` shows how it stands, `/goal pause`, `resume` and `clear` hold it, go on and end it |
 | `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
 | `/update` | Install the newest version and leave |
 | `/resume`, `/new` | Go on with an earlier session, or start an empty one |
@@ -248,6 +251,30 @@ Anthropic API bill each question.
 
 The screen needs a terminal. For scripts there are [two commands](#in-ci).
 
+### Let the model work towards a goal
+
+A question gets one answer. With a goal the model goes on by itself, as in Claude Code and Codex, until it
+has what you asked for. The goal also decides what the result looks like:
+
+```text
+/goal findings as a table by service, with what each correction costs
+/goal every public resource, with its role and the command that closes it
+```
+
+- **It needs a model** (`/model`), and each round costs as much as a question. After five rounds it waits
+  for you, and `/goal resume` gives it five more.
+- **It ends** when the model says that the goal is met or impossible. The model that does the work also
+  decides this, so read the result. AWSherlock checks one thing itself: an answer that names a finding no scan has
+  is not accepted as done.
+- **Esc or `/goal pause` holds it**, and so does an error, such as a used-up plan. What you type meanwhile goes
+  first.
+- **It reads, like every question.** A goal that needs a change in AWS ends with commands for you.
+- One goal at a time: a new one replaces it. `/new`, `/open` and another profile or region end it. In a kept
+  session it waits for `/goal resume`.
+- With Claude Code, which opens in the terminal, each round waits for you.
+
+For one table a question is enough: `Which roles are too powerful? As a table with who uses them.`
+
 ### Compare with the CIS benchmark
 
 `/cis` arranges findings by 28 requirements of the CIS AWS Foundations Benchmark 5.0.0. The numbers follow
@@ -289,6 +316,31 @@ of it.
 - Where a person has to decide, for example how to narrow a policy, it lists steps instead.
 - A resource name with characters that a shell could act on gets no command.
 - The commands were run with the AWS CLI against a local emulator, not against a live account.
+
+### Live with a finding for now
+
+Some findings are meant to be that way, such as the bucket of a public website. `/accept` takes them out of
+the list, with a reason and a last day:
+
+```text
+/accept 3 public on purpose       for 90 days
+/accept 3 30d waiting for the new role
+/accept                           what you accepted, why and until when
+/accept undo 1                    take the first one of that list back
+```
+
+- **It hides nothing but the line in `/findings`, its count and `/fix all`.** Leads, `/cis`, `/paths` and
+  `/diff` still have the finding, and `/report` shows it with your reason.
+- **It covers one check on one resource,** in the same account and region. A second problem that the same check
+  finds on that resource is covered too.
+- **It ends by itself.** After the last day (UTC, at most 365 days) the finding is in the list again.
+- **A model is told** the reason and the last day, so it can put the finding after the others.
+- The scans of CI do not know it: `awsherlock scan --fail-on high` counts every finding.
+
+The entries are in `~/.awsherlock/accepted.json` with the account ID, the resource, your reason and the name you
+are signed in with on this computer. The name and the reason are also in the reports you save. Only you can
+read the file. `/keep off` does not delete it.
+If it cannot be read, every finding is listed, and the page says so.
 
 
 ## Check your pipelines
@@ -493,7 +545,8 @@ Up to v0.20 most pages of the screen were commands too. They are gone, and typin
 | `scan`, `leads`, `paths`, `cis`, `fix`, `diff`, `coverage`, `load`, `claude` | The same word with a slash, on the screen |
 | `snapshot`, `profiles`, `whoami`, `guide` | `/save`, `/profile`, `/profile`, `/scan` |
 | `agent` | A question on the screen |
-| `scan organization`, `--suppressions-file`, `--identity-governance`, `history`, `identities`, `investigate` | Not possible in this version. They are planned for the screen |
+| `--suppressions-file` | `/accept`. Not possible in CI |
+| `scan organization`, `--identity-governance`, `history`, `identities`, `investigate` | Not possible in this version. They are planned for the screen |
 
 `scan` and `cicd` in scripts keep working. Without `--output` they now write JSON.
 

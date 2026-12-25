@@ -1,9 +1,10 @@
 """Turn scan data into styled text. No Textual import; AWS text is never markup."""
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import json
+import re
 from typing import Protocol
 
 from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
@@ -12,6 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from awsherlock.agent.citations import Citations
+from awsherlock.agent.goal import PAUSED, ROUNDS, Goal
 from awsherlock.agent.plans import Model, Plan
 from awsherlock.agent.session import Scan, coverage_gaps, coverage_rows
 from awsherlock.branding import terminal_text
@@ -34,8 +36,13 @@ COMMANDS = (
     ("/paths", "How an identity could make itself administrator"),
     ("/fix", "Commands and Terraform for a finding, for example /fix 3"),
     ("/copy", "Copy the commands of the fix you opened"),
+    ("/accept", "Live with a finding for now, for example /accept 3 public on purpose"),
     ("/diff", "What changed since the scan before, or since a saved file"),
     ("/coverage", "What could not be checked, why, and what to do"),
+    (
+        "/goal",
+        "Let the model go on until it is done, for example /goal findings as a table by team",
+    ),
     ("/cicd", "Who can start your pipelines; add a repository folder"),
     ("/load", "What is growing, near a limit or unable to scale"),
     ("/cis", "Findings by the CIS AWS Foundations Benchmark"),
@@ -80,6 +87,13 @@ WIDE = 124  # From this width on, pages use columns.
 class FindingItem:
     scan: Scan
     finding: Finding
+    accepted: dict | None = None  # Why a person lives with it, and until when.
+
+
+@dataclass(frozen=True)
+class AcceptedItem:
+    entry: dict
+    item: FindingItem | None  # Without one it ran out, or the scan did not find it.
 
 
 @dataclass(frozen=True)
@@ -176,7 +190,8 @@ def took(work: str, seconds: float) -> Text:
         "Measuring": "Measured",
         "Looking": "Looked",
     }
-    return Text(f"✓ {past.get(work, 'Worked')} for {seconds:.0f}s", style=MUTED)
+    word = past.get(work.partition(",")[0], "Worked")
+    return Text(f"✓ {word} for {seconds:.0f}s", style=MUTED)
 
 
 def name() -> Text:
@@ -242,13 +257,23 @@ def keys(*, home: bool, more: bool = False, last: float | None = None) -> Text:
 
 
 def side(
-    scope: list[str], model: str | None, scans: list[Scan], items: list[FindingItem], leads: int
+    scope: list[str],
+    model: str | None,
+    scans: list[Scan],
+    items: list[FindingItem],
+    leads: int,
+    accepted: int = 0,
+    goal: Goal | None = None,
 ) -> RenderableType:
     """The cards beside the conversation: where you are and what is known so far."""
     where = [Text(part, style=INK, overflow="ellipsis", no_wrap=True) for part in scope]
     cards = [Card("Account", *where)]
     if model is not None:
         cards.append(Card("Model", *(Text(part.strip(), style=INK) for part in model.split(","))))
+    if goal is not None:
+        what = safe(goal.text)
+        what = what if len(what) <= 80 else f"{what[:79].rstrip()}…"
+        cards.append(Card("Goal", Text(what, style=INK), Text(goal_state(goal), style=MUTED)))
     if not scans:
         return stack(*cards, Card("Findings", Text("no scan yet", style=MUTED)))
     counts = Counter(item.finding.severity for item in items)
@@ -267,6 +292,9 @@ def side(
         )
     if leads:
         lines.append(Text.assemble(f"\n{leads} to look at first  ", ("/leads", f"bold {PURPLE}")))
+    if accepted:
+        before = "" if leads else "\n"
+        lines.append(Text.assemble(f"{before}{accepted} accepted  ", ("/accept", f"bold {PURPLE}")))
     cards.append(Card("Findings", *lines))
     rows = [row for scan in scans for row in coverage_rows(scan)]
     partial = sorted({row["service"] for row in rows if row["status"] != "COMPLETE"})
@@ -330,17 +358,23 @@ def count(number: int, name: str, many: str | None = None) -> str:
     return f"{number} {name if number == 1 else many or f'{name}s'}"
 
 
-def ordered_findings(scans: list[Scan], word: str | None = None) -> list[FindingItem]:
-    """Most severe first. A global finding repeated in several regions appears once."""
+def ordered_findings(
+    scans: list[Scan], word: str | None = None, *, accepted: bool = False
+) -> list[FindingItem]:
+    """Most severe first, without the accepted ones or only those.
+
+    A global finding repeated in several regions appears once.
+    """
     items, seen = [], set()
     for scan in scans:
-        for finding in scan.report.findings:
+        for index, finding in enumerate(scan.report.findings):
+            entry = scan.report.suppression_matches.get(index)
             key = json.dumps(finding.to_dict(), sort_keys=True)
-            if key in seen:
+            if key in seen or (entry is not None) is not accepted:
                 continue
             seen.add(key)
             if word in (None, finding.severity.value.lower(), finding.service):
-                items.append(FindingItem(scan, finding))
+                items.append(FindingItem(scan, finding, entry))
     return sorted(items, key=lambda item: _ORDER[item.finding.severity])
 
 
@@ -363,11 +397,17 @@ def _stacked() -> Table:
     return table
 
 
-def findings_view(items: list[FindingItem], title: str, *, start: int = 0) -> RenderableType:
+def _accepted_line(number: int) -> Text:
+    line = Text(f"{count(number, 'more finding')} you accepted  ", style=MUTED)
+    return line.append("/accept", style=f"bold {PURPLE}")
+
+
+def findings_view(
+    items: list[FindingItem], title: str, *, start: int = 0, accepted: int = 0
+) -> RenderableType:
     if not items:
-        return section(
-            title, Text("No findings. This does not mean the account is secure.", style=MUTED)
-        )
+        nothing = Text("No findings. This does not mean the account is secure.", style=MUTED)
+        return section(title, nothing, *([_accepted_line(accepted)] if accepted else []))
     table = _stacked()
     wide = listing("Finding", "Resource", "Region", "Check")
     for number, item in enumerate(items[start : start + PAGE], start + 1):
@@ -387,6 +427,8 @@ def findings_view(items: list[FindingItem], title: str, *, start: int = 0) -> Re
             Text(safe(finding.id), style=MUTED),
         )
     parts: list[RenderableType] = [tally(items), Text(), Wide(table, wide)]
+    if accepted:
+        parts += [Text(), _accepted_line(accepted)]
     left = len(items) - start - PAGE
     hint = "Type a number to open a finding."
     if left > 0:
@@ -394,8 +436,54 @@ def findings_view(items: list[FindingItem], title: str, *, start: int = 0) -> Re
     return section(title, *parts, Text(f"\n{hint}", style=MUTED))
 
 
+_STATES = {
+    "accepted": ("accepted", PURPLE),
+    "ran out": ("ran out", ORANGE),
+    "not found": ("not found", MUTED),
+}
+
+
+def accepted_view(items: list[AcceptedItem], ran_out: Callable[[dict], bool]) -> RenderableType:
+    """What a person accepted in this account, with the reason and the last day."""
+    title = "Accepted findings"
+    if not items:
+        how = "Nothing is accepted in this account. Example: /accept 3 public on purpose"
+        return section(title, Text(how, style=MUTED))
+    table = _stacked()
+    wide = listing("Finding", "Reason", "Until", "Check")
+    states = set()
+    for number, accepted in enumerate(items, 1):
+        entry = accepted.entry
+        state = "ran out" if ran_out(entry) else "accepted" if accepted.item else "not found"
+        states.add(state)
+        word, ink = _STATES[state]
+        mark = Text.assemble(("● ", ink), (word, INK if state == "accepted" else MUTED))
+        resource = safe(re.split("[:/]", entry["resource_id"])[-1] or entry["resource_id"])
+        name = safe(accepted.item.finding.title) if accepted.item else resource
+        about = Text(name, style=INK)
+        if accepted.item:
+            about.append(f"\n{resource}", style=MUTED)
+        reason, until = safe(entry["reason"]), entry["expires_on"]
+        body = about.copy().append(f"\n{reason}", style=INK)
+        body.append(f"\nuntil {until}  {entry['check_id']}", style=MUTED)
+        table.add_row(str(number), mark, body)
+        ends = Text(until, style=MUTED)
+        check = Text(entry["check_id"], style=MUTED)
+        wide.add_row(str(number), mark, about, Text(reason, style=INK), "", ends, check)
+    hints = ["Type a number to open one, or /accept undo and its number to take it back."]
+    if "ran out" in states:
+        hints.append("What ran out is in /findings again if it is still there.")
+    if "not found" in states:
+        hints.append("Not found: corrected, or its service or region was not in this scan.")
+    return section(title, Wide(table, wide), Text("\n" + "\n".join(hints), style=MUTED))
+
+
 def finding_view(item: FindingItem) -> RenderableType:
     finding = item.finding
+    lives_with = []
+    if item.accepted is not None:
+        entry = item.accepted
+        lives_with = [("Accepted", f"until {entry['expires_on']}: {entry['reason']}")]
     evidence = json.dumps(finding.evidence, indent=2, sort_keys=True, ensure_ascii=False)
     return detail(
         "Finding",
@@ -410,6 +498,7 @@ def finding_view(item: FindingItem) -> RenderableType:
                         ("Service", finding.service),
                         ("Region", finding.region or "global"),
                         ("Account", finding.account_id),
+                        *lives_with,
                     ]
                 ),
                 *_paragraph("Risk", finding.risk),
@@ -879,6 +968,32 @@ def coverage_view(
 def _some(names: Sequence[str], most: int = 4) -> str:
     left = len(names) - most
     return safe(", ".join(names[:most])) + (f" and {left} more" if left > 0 else "")
+
+
+def goal_state(goal: Goal) -> str:
+    if goal.state == PAUSED:
+        return f"paused after {count(goal.rounds, 'round')}"
+    return f"round {ROUNDS - goal.left + 1} of {ROUNDS}"
+
+
+def goal_view(goal: Goal | None, seconds: float) -> RenderableType:
+    if goal is None:
+        text = Text(
+            "No goal is set. The model works towards one by itself, round after round, until it is "
+            f"met. After {ROUNDS} rounds it asks you.\n\n",
+            style=MUTED,
+        )
+        for example in (
+            "/goal findings as a table by service, with what each correction costs",
+            "/goal every public resource, with its role and the command that closes it",
+        ):
+            text.append(f"{example}\n", style=INK)
+        text.rstrip()
+        return section("Goal", text)
+    rows = [("Goal", goal.text), ("Now", goal_state(goal)), ("Since", f"{seconds:.0f}s")]
+    rows += [("Missing", goal.missing)] if goal.missing else []
+    ways = "/goal resume goes on, " if goal.state == PAUSED else "esc or /goal pause holds it, "
+    return section("Goal", facts(rows), Text(f"\n{ways}/goal clear ends it.", style=MUTED))
 
 
 def checks_view(citations: Citations, gaps: list[str]) -> Text | None:

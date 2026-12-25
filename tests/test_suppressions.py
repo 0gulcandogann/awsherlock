@@ -44,7 +44,7 @@ def test_active_expired_unmatched_and_coverage():
     assert [item["status"] for item in data["suppressions"]] == ["APPLIED", "UNMATCHED", "EXPIRED"]
     assert data["findings"][0]["suppression"]["owner"] == "platform"
     assert data["coverage"] == original_coverage and data["summary"]["incomplete"]
-    assert "Suppression audit" in render_html(report)
+    assert "Accepted findings" in render_html(report)
     assert "Tracked exception" in render_html(report)
 
 

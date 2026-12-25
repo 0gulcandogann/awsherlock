@@ -4,7 +4,9 @@ import importlib.util
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from dataclasses import replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, time
@@ -27,9 +29,11 @@ from textual.widget import Widget
 from textual.widgets import Input, Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
-from awsherlock import __version__, updates
+from awsherlock import __version__, accepted, updates
 from awsherlock.agent.citations import check_citations
 from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
+from awsherlock.agent import goal as goals
+from awsherlock.agent.goal import Goal
 from awsherlock.agent.plans import MODEL_ID, Plan, find_plans
 from awsherlock.agent.session import AgentError, AgentSession, Scan
 from awsherlock.agent.subscription import (
@@ -59,6 +63,7 @@ from awsherlock.screen import cards, complete, night, recall, sessions, theme, v
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
+from awsherlock.suppressions import MOST_TEXT, SuppressionError
 from awsherlock.workflows.links import link_roles
 from awsherlock.workflows.models import WorkflowReport
 from awsherlock.workflows.reader import WorkflowError
@@ -70,6 +75,7 @@ _FAILURES = (
     SnapshotError,
     WorkflowError,
     LoadError,
+    SuppressionError,
     BotoCoreError,
     OSError,
 )
@@ -77,6 +83,8 @@ _NEEDS_VALUE = {"/open", "/region", "/resume"}
 _WRITING = "writing the answer"
 _DRAFT_EVERY = 0.08  # Seconds; faster than this only costs time.
 _AT_ONCE = {"/help", "/theme"}  # They change nothing a running step works with.
+_NO_GOAL = {"clear", "stop", "off", "reset", "none", "cancel"}  # As in other harnesses.
+_GOAL_AT_ONCE = {"/goal", "/goal pause", *(f"/goal {word}" for word in _NO_GOAL)}
 _LONG = 10  # Seconds after which the terminal rings if somebody looked away.
 FRAMES_PER_SECOND = 24
 UPDATE = "update"  # Returned when the person leaves in order to update.
@@ -118,6 +126,7 @@ class Activity(Static):
         self.steps: list[str] = []
         self.progress: tuple[int, int] | None = None
         self.queue: list[str] = []  # Lines typed meanwhile.
+        self.goal: Goal | None = None  # The one that this round is for.
         self.stopping = False
         self.began = monotonic()
         self.turn = 0
@@ -177,6 +186,7 @@ class HarnessApp(App[str]):
         self.scans: list[Scan] = []
         self.items: list[
             views.FindingItem
+            | views.AcceptedItem
             | views.LeadItem
             | views.WorkflowItem
             | views.LoadItem
@@ -197,9 +207,10 @@ class HarnessApp(App[str]):
         self._placed: float | None = None  # Where it put the page. Elsewhere, a person did.
         self._more, self._telling = False, None  # Whether the page goes on below.
         self._shown_parts: dict[str, object] = {}  # What the parts around the log say now.
-        self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
+        self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int, int] = ((), [], 0, 0)
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
+        self.goal: Goal | None = None
         # What a yes and a no do, while the page waits for one of them.
         self.agreeing: tuple[Callable[[], None], Callable[[], None]] | None = None
         self.start = start
@@ -233,6 +244,7 @@ class HarnessApp(App[str]):
             "/cis": self.command_cis,
             "/fix": self.command_fix,
             "/copy": self.command_copy,
+            "/accept": self.command_accept,
             "/diff": self.command_diff,
             "/save": self.command_save,
             "/cicd": self.command_cicd,
@@ -243,6 +255,7 @@ class HarnessApp(App[str]):
             "/resume": self.command_resume,
             "/new": self.command_new,
             "/keep": self.command_keep,
+            "/goal": self.command_goal,
             "/profile": self.command_profile,
             "/region": self.command_region,
             "/model": self.command_model,
@@ -458,14 +471,15 @@ class HarnessApp(App[str]):
             self._shown_parts[part] = says
             self.query_one(part, Static).update(draw())
 
-    def known(self) -> tuple[list[views.FindingItem], int]:
-        """The findings and the number of leads, worked out once for each set of scans."""
-        scans, items, leads = self._known
+    def known(self) -> tuple[list[views.FindingItem], int, int]:
+        """Findings, leads and accepted findings, worked out once for each set of scans."""
+        scans, items, leads, lived_with = self._known
         if len(scans) != len(self.scans) or any(a is not b for a, b in zip(scans, self.scans)):
             items = views.ordered_findings(self.scans)
             leads = sum(len(self.leads(scan)) for scan in self.scans)
-            self._known = tuple(self.scans), items, leads
-        return items, leads
+            lived_with = len(views.ordered_findings(self.scans, accepted=True))
+            self._known = tuple(self.scans), items, leads, lived_with
+        return items, leads, lived_with
 
     def refresh_status(self) -> None:
         if self.snapshot_name is not None:
@@ -478,11 +492,14 @@ class HarnessApp(App[str]):
             scope.append(self.scans[0].snapshot.metadata.account_id)
         scope = [views.safe(part) for part in scope if part]
         model = "no model" if self.provider is None else views.safe(self.model_name())
-        items, leads = self.known()
+        items, leads, lived_with = self.known()
         wide = self.query_one("#page").has_class("wide")
         totals = ""
         if self.scans and not (wide and not self.at_home):  # The cards show them.
             totals = f"{views.count(len(items), 'finding')}   {views.count(leads, 'lead')}"
+        if self.goal is not None and not wide:
+            paused = " paused" if self.goal.state == goals.PAUSED else ""
+            totals = f"goal{paused}   {totals.partition('   ')[0]}".rstrip()  # Room is short.
         beside = wide and not self.at_home  # The cards say more there.
         first = "type_command('/open ')" if self.snapshot_name else "submit_line('/profile')"
         labels = [(scope[0], first)]
@@ -498,8 +515,10 @@ class HarnessApp(App[str]):
         self.put("#totals", totals, lambda: totals)
         self.tell_more()
         name = self.model_name() if self.provider else None
-        says = scope, name, [id(scan) for scan in self.scans]
-        self.put("#facts", says, lambda: views.side(scope, name, self.scans, items, leads))
+        says = scope, name, [id(scan) for scan in self.scans], len(items), lived_with
+        says += (self.goal and (self.goal.text, views.goal_state(self.goal)),)
+        draw = partial(views.side, scope, name, self.scans, items, leads, lived_with, self.goal)
+        self.put("#facts", says, draw)
 
     def tell_more_soon(self) -> None:
         """Wait until the page stands still, or the line would change several times in a row."""
@@ -579,6 +598,13 @@ class HarnessApp(App[str]):
                 if isinstance(item, views.FindingItem)
             ]
             found += [("all", "every finding, saved as Markdown")] if self.scans else []
+        elif command == "/accept":
+            for number, item in enumerate(self.items, start=1):
+                if isinstance(item, views.FindingItem) and item.accepted is None:
+                    about = f"{item.finding.title}, {item.finding.resource_id}"
+                    found.append((f"{number} ", about))
+                elif isinstance(item, views.AcceptedItem):
+                    found.append((f"undo {number}", item.entry["reason"]))
         return {command: [(name, views.safe(about)) for name, about in found]}
 
     def open_menu(self, show: bool) -> None:
@@ -716,7 +742,8 @@ class HarnessApp(App[str]):
             self.history.append(line)
             recall.add(line)
         self.position = len(self.history)
-        if self.busy is not None and line.partition(" ")[0].lower() not in _AT_ONCE:
+        at_once = line.partition(" ")[0].lower() in _AT_ONCE or line.lower() in _GOAL_AT_ONCE
+        if self.busy is not None and not at_once:
             self.busy.queue.append(line)
             self.busy.draw()
             self._following = 0.0
@@ -736,6 +763,7 @@ class HarnessApp(App[str]):
         if queue and self.busy is not None:
             self.busy.queue = [*queue, *self.busy.queue]
             self.busy.draw()
+        self.go_on_with_goal()
 
     def show_answer(self) -> None:
         """Bring the last typed line to the top, with what came of it below."""
@@ -773,8 +801,7 @@ class HarnessApp(App[str]):
                 "This stays your choice until you change it with /model."
             )
         )
-        if question is not None:
-            self.ask(question)
+        self.send(question)
 
     def dispatch_line(self, line: str) -> None:
         if self.agree(line):
@@ -827,12 +854,14 @@ class HarnessApp(App[str]):
             self.set_mood()
             if self.session is not None:
                 self.session.stopping.clear()
+            mine = busy.goal is not None and self.goal is busy.goal
+            held = mine or (busy.stopping and self.goal is not None)  # Stopping holds it too.
+            if held and (busy.stopping or failure is not None):
+                self.goal.state = goals.PAUSED
             if busy.stopping:
                 self.show(views.notice(f"Stopped after {busy.seconds:.0f}s. Nothing was kept."))
             elif busy.seconds >= 1:
                 self.show(views.took(busy.work, busy.seconds), before=self.writing)
-            if busy.seconds >= _LONG and not self.app_focus:
-                self.bell()
             if busy.stopping:
                 pass  # Whatever still arrived is not wanted any more.
             elif failure is None:
@@ -844,8 +873,13 @@ class HarnessApp(App[str]):
             if busy.queue and (busy.stopping or failure is not None):
                 lines = views.count(len(busy.queue), "waiting line")
                 self.show(Text(f"{lines} not sent. ↑ brings them back.", style=theme.MUTED))
-            elif busy.queue:
+            else:
                 self.call_after_refresh(self.run_next, busy.queue)
+            goes_on = self.goal is not None and self.goal.state == goals.DUE
+            if busy.seconds >= _LONG and not self.app_focus and not goes_on:
+                self.bell()
+            if held and self.goal is not None and self.goal.state == goals.PAUSED:
+                self.show(Text("The goal is paused. /goal resume goes on.", style=theme.MUTED))
 
         def run() -> None:
             result, failure = None, None
@@ -886,6 +920,8 @@ class HarnessApp(App[str]):
         """Show from the worker thread what has been written so far, a few times a second."""
         if monotonic() - self._drafted_at < _DRAFT_EVERY or not self.is_running:
             return
+        if self.goal is not None:
+            text = goals.draft(text)
 
         async def update() -> None:
             if self.busy is None or self.busy.stopping:
@@ -961,7 +997,7 @@ class HarnessApp(App[str]):
         self.session, self.agent = session, None
         self.scans, self.items, self.shown = [], [], 0
         self.previous, self.opened, self.commands_to_copy = [], None, ""
-        self.record, self.kept = sessions.Session(), False
+        self.record, self.kept, self.goal = sessions.Session(), False, None
         if session is not None:
             session.progress = lambda stage, completed, total: self.step(
                 stage.split()[-1].lower(), (completed, total)
@@ -1020,14 +1056,20 @@ class HarnessApp(App[str]):
     def show_findings(self, word: str | None) -> None:
         self.items, self.shown = views.ordered_findings(self.scans, word), views.PAGE
         title = f"Findings, {word}" if word else "Findings"
-        self.show(views.findings_view(self.items, title))
+        lived_with = len(views.ordered_findings(self.scans, word, accepted=True))
+        self.show(views.findings_view(self.items, title, accepted=lived_with))
+        try:
+            accepted.entries()
+        except SuppressionError as error:
+            self.problem(f"{error}: ~/.awsherlock/accepted.json. So every finding is listed.")
 
     def command_findings(self, value: str) -> None:
         if self.need_scans():
             self.show_findings(value.lower() or None)
 
     def command_more(self, value: str) -> None:
-        whole = views.LeadItem | views.PathItem | views.PlanItem  # These lists have no next page.
+        # These lists have no next page.
+        whole = views.LeadItem | views.PathItem | views.PlanItem | views.AcceptedItem
         if not self.items or isinstance(self.items[0], whole):
             self.problem("There is no longer list to continue. Type /findings.")
         elif self.shown >= len(self.items):
@@ -1054,6 +1096,11 @@ class HarnessApp(App[str]):
             self.problem("No item has that number. Type /findings or /leads first.")
             return
         item = self.items[number - 1]
+        if isinstance(item, views.AcceptedItem):
+            if item.item is None:
+                self.problem("This scan has no such finding. /accept undo takes the entry back.")
+                return
+            item = item.item
         if isinstance(item, views.FindingItem):
             self.opened = item
             self.show(views.finding_view(item))
@@ -1119,6 +1166,8 @@ class HarnessApp(App[str]):
         if value.isdecimal():
             number = int(value)
             item = self.items[number - 1] if 1 <= number <= len(self.items) else None
+            if isinstance(item, views.AcceptedItem) and item.item is not None:
+                item = item.item
             if item is not None and not isinstance(item, views.FindingItem | views.LeadItem):
                 self.open_item(number)  # It says what to do, but there are no commands for it.
                 return
@@ -1143,6 +1192,93 @@ class HarnessApp(App[str]):
         self.copy_to_clipboard(self.commands_to_copy)
         lines = self.commands_to_copy.count("\n") + 1
         self.show(views.notice(f"{views.count(lines, 'command')} on the clipboard."))
+
+    def command_accept(self, value: str) -> None:
+        """Take a finding out of the list for some time, with the reason, or put it back."""
+        if not self.need_scans():
+            return
+        first, _, rest = value.partition(" ")
+        rest = rest.strip()
+        undo = first.lower() == "undo"
+        number = rest if undo else first
+        if not value:
+            self.show_accepted()
+            return
+        if not number.isdecimal() or not 1 <= int(number) <= len(self.items):
+            self.problem(
+                "Name a number from /accept, for example /accept undo 1."
+                if undo
+                else "Name a number from /findings and the reason: /accept 3 public on purpose"
+            )
+            return
+        place = int(number) - 1
+        item = self.items[place]
+        if undo:
+            self.take_back(place)
+        elif not isinstance(item, views.FindingItem):
+            self.problem("Only findings of a scan can be accepted. Type /findings first.")
+        else:
+            days, _, reason = rest.partition(" ")
+            if not (days[:-1].isdecimal() and days[-1:].lower() == "d"):
+                days, reason = f"{accepted.DAYS}d", rest
+            self.live_with(place, reason.strip(), int(days[:-1]))
+
+    def live_with(self, place: int, reason: str, days: int) -> None:
+        item = self.items[place]
+        if not reason:
+            self.problem(f"Say why, for example /accept {place + 1} public on purpose")
+            return
+        if len(reason) > MOST_TEXT:
+            self.problem(f"The reason can have {MOST_TEXT} letters at most.")
+            return
+        if not 1 <= days <= accepted.MOST_DAYS:
+            self.problem(f"Choose 1 to {accepted.MOST_DAYS} days, for example /accept 3 30d why")
+            return
+        entry = accepted.accept(item.finding, reason, days)
+        self.mark_again()
+        self.items[place] = replace(item, accepted=entry)
+        what = f"{item.finding.id} on {item.finding.resource_id}"
+        self.show(
+            views.notice(
+                f"You accepted {what} until {entry['expires_on']}. /findings leaves it out until "
+                "then; reports, /leads and /cis still show it. The account ID, the resource and "
+                "your reason are in ~/.awsherlock/accepted.json."
+            )
+        )
+
+    def take_back(self, place: int) -> None:
+        item = self.items[place]
+        entry = item.entry if isinstance(item, views.AcceptedItem) else None
+        if isinstance(item, views.FindingItem) and item.accepted is not None:
+            entry = next((e for e in accepted.entries() if accepted.covers(e, item.finding)), None)
+        if entry is None:
+            self.problem("That one is not accepted. /accept shows the ones that are.")
+            return
+        accepted.take_back(entry)
+        self.mark_again()
+        if isinstance(item, views.FindingItem):
+            self.items[place] = replace(item, accepted=None)
+            self.show(views.notice("It is in /findings again."))
+        else:
+            self.show(views.notice("Taken back. /findings lists it if it is still there."))
+            self.show_accepted()
+
+    def mark_again(self) -> None:
+        for scan in [*self.scans, *self.previous]:
+            AgentSession.mark_accepted(scan)
+        self._known = (), [], 0, 0
+
+    def show_accepted(self) -> None:
+        account = {scan.snapshot.metadata.account_id for scan in self.scans}
+        found = views.ordered_findings(self.scans, accepted=True)
+        self.items = [
+            views.AcceptedItem(
+                entry, next((i for i in found if accepted.covers(entry, i.finding)), None)
+            )
+            for entry in accepted.entries()
+            if entry["account_id"] in account
+        ]
+        self.show(views.accepted_view(self.items, accepted.ran_out))
 
     def command_diff(self, value: str) -> None:
         """Compare with the scan before, or with a snapshot file."""
@@ -1282,6 +1418,7 @@ class HarnessApp(App[str]):
         record.profile, record.regions = self.profile, list(self.regions)
         record.snapshot_name = self.snapshot_name
         record.provider, record.model = self.provider, self.model
+        record.goal = None if self.goal is None else self.goal.text
         if self.scans:
             record.account = self.scans[0].snapshot.metadata.account_id
             record.findings = len(self.known()[0])
@@ -1381,6 +1518,8 @@ class HarnessApp(App[str]):
             self.session = AgentSession()
         self.scans = [self.session.add_snapshot(snapshot) for snapshot in snapshots]
         self.record, self.kept = record, True
+        if record.goal is not None:
+            self.goal = Goal(record.goal, goals.PAUSED)
         if self.provider is None and record.provider in _ANSWERERS:
             self.provider, self.model = record.provider, record.model
         self.query_one("#log").remove_children()
@@ -1392,6 +1531,9 @@ class HarnessApp(App[str]):
         for question, answer in record.exchanges:
             self.asked = self.show(Static(Text(terminal_text(question)), classes="asked"))
             self.show(Markdown(terminal_text(answer, multiline=True), open_links=False))
+        if self.goal is not None:
+            what = f"Its goal was not met yet: {self.goal.text}\n/goal resume goes on with it."
+            self.show(views.notice(what))
         self.show_answer()
 
     def command_profile(self, value: str) -> None:
@@ -1462,8 +1604,7 @@ class HarnessApp(App[str]):
                 "This stays your choice until you change it with /model."
             )
         )
-        if question is not None:
-            self.ask(question)
+        self.send(question)
 
     def has_package(self, name: str) -> bool:
         if importlib.util.find_spec(name) is not None:
@@ -1528,9 +1669,96 @@ class HarnessApp(App[str]):
 
     # Questions
 
-    def ask(self, question: str) -> None:
+    # A goal
+
+    def command_goal(self, value: str) -> None:
+        """Set a goal and start at once, or say how it is, hold it, go on, or end it."""
+        word = value.lower()
+        if not value:
+            began = monotonic() if self.goal is None else self.goal.began
+            self.show(views.goal_view(self.goal, monotonic() - began))
+        elif word in _NO_GOAL:
+            done = "No goal was set." if self.goal is None else f"Goal ended: {self.goal.text}"
+            self.goal = None
+            self.show(views.notice(done))
+            self.keep_session(scans=False)
+        elif word in {"pause", "resume"} and self.goal is None:
+            self.problem("No goal is set. Example: /goal findings as a table by service")
+        elif word == "pause":
+            self.goal.state = goals.PAUSED
+            self.show(views.notice("The goal is paused. /goal resume goes on."))
+        elif word == "resume":
+            self.goal.left = goals.ROUNDS
+            self.start_round()
+        elif len(value) > goals.LONGEST:
+            self.problem(f"A goal can have {goals.LONGEST} letters at most.")
+        else:
+            self.goal = Goal(value)
+            if self.provider not in (None, "claude") and self.session is not None:
+                self.show(
+                    Text(
+                        f"{_ANSWERERS[self.provider]} works on it for up to {goals.ROUNDS} rounds. Each one "
+                        "costs as much as a question.",
+                        style=theme.MUTED,
+                    )
+                )
+            self.start_round()
+        self.refresh_status()
+
+    def start_round(self) -> None:
+        goal = self.goal
+        goal.state = goals.RUNNING
+        if self.provider is None or self.session is None:  # Asking says what is missing.
+            self.goal = None
+        self.ask(goal.question(), goal)
+
+    def go_on_with_goal(self) -> None:
+        """The next round, once nothing else runs or waits."""
+        if self.goal is not None and self.goal.state == goals.DUE and self.busy is None:
+            self.start_round()
+            self.refresh_status()
+
+    def judge(self, goal: Goal, stopped: str | None, verdict: str | None, reason: str) -> None:
+        """Say how the goal stands after a round, and whether another one follows."""
+        goal.rounds, goal.left, goal.missing = goal.rounds + 1, goal.left - 1, reason
+        if self.goal is not goal:  # Somebody ended it or set another one meanwhile.
+            return
+        rounds = views.count(goal.rounds, "round")
+        if verdict == goals.MET:
+            self.goal = None
+            self.show(views.notice(f"Goal met after {rounds}, {monotonic() - goal.began:.0f}s."))
+        elif verdict == goals.IMPOSSIBLE:
+            self.goal = None
+            self.problem(f"This goal cannot be met. {reason}")
+        else:
+            if verdict is not None:
+                self.show(
+                    Text(
+                        f"Not yet: {terminal_text(reason) or 'not said what is missing'}",
+                        style=theme.MUTED,
+                    )
+                )
+            elif stopped is None:
+                self.problem("The answer does not say whether the goal is met.")
+            goes_on = goal.state == goals.RUNNING and verdict is not None and goal.left > 0
+            # Claude Code opens in front of this page, so a person decides about each round.
+            goal.state = goals.DUE if goes_on and self.provider != "claude" else goals.PAUSED
+            if goal.state == goals.PAUSED and self.provider == "claude":
+                self.show(Text("The goal is paused. /goal resume goes on.", style=theme.MUTED))
+
+    # Questions
+
+    def send(self, question: str | None) -> None:
+        """What waited for somebody who can answer it."""
+        if question is not None and question.startswith("/goal "):
+            self.command_goal(question.removeprefix("/goal "))
+        elif question is not None:
+            self.ask(question)
+
+    def ask(self, question: str, goal: Goal | None = None) -> None:
+        asked = question if goal is None else goal.line
         if self.provider is None:
-            self.waiting = question
+            self.waiting = asked
             self.command_model("")
             return
         session = self.session
@@ -1546,22 +1774,39 @@ class HarnessApp(App[str]):
             return self.agent.ask(question)
 
         def done(answer: Any) -> None:
-            if answer.text:
-                self.keep_answer(terminal_text(answer.text, multiline=True))
+            text, verdict, reason = answer.text, None, ""
+            if goal is not None:
+                text, verdict, reason = goals.read(answer.text)
+            if text:
+                self.keep_answer(terminal_text(text, multiline=True))
                 if answer.stopped is None:
-                    self.record.exchanges.append([question, answer.text])
-                    self.keep_session(scans=len(session.scans) > len(self.scans))
-                checks = views.checks_view(check_citations(answer.text, session), session.gaps())
+                    past = self.record.exchanges
+                    if goal is not None and goal.rounds and past and past[-1][0] == asked:
+                        past.pop()  # Each round has the whole result.
+                    past.append([asked, text])
+                citations = check_citations(text, session)
+                checks = views.checks_view(citations, session.gaps())
                 if checks is not None:
                     self.show(checks)
+                if verdict == goals.MET and citations.unbacked:
+                    names = ", ".join(citations.unbacked)
+                    verdict, reason = goals.NOT_YET, f"No scan has {names}, but the answer does."
             if answer.stopped is not None:
                 self.problem(answer.stopped)
             self.show(Text(answer.usage, style=theme.MUTED))
+            if goal is not None:
+                self.judge(goal, answer.stopped, verdict, reason)
+            if text and answer.stopped is None:
+                self.keep_session(scans=len(session.scans) > len(self.scans))
             self.scans = self.scans or list(session.scans.values())
             self.refresh_status()
 
         if self.provider != "claude":
             self.work_on("Thinking", job, done)
+            if goal is not None:
+                self.busy.goal = goal
+                self.busy.work += f", {views.goal_state(goal)}"
+                self.busy.draw()
             return
         try:
             if self.agent is None:

@@ -95,7 +95,7 @@ def values(command: str, value: str, known: dict[str, list[tuple[str, str]]]) ->
     if command == "/region":
         return _listed(command, value, [(name, "") for name in regions()])
     return [
-        Entry(f"{command} {name}", name, about)
+        Entry(f"{command} {name}", name.rstrip(), about, name.endswith(" "))  # More is to follow.
         for name, about in known.get(command, [])
         if name.lower().startswith(value.lower()) and name.lower() != value.lower()
     ][:MOST]
