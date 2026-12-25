@@ -179,13 +179,13 @@ def test_invalid_credentials(sessions: tuple[Mock, Mock, Mock], response: object
             ClientError(
                 {"Error": {"Code": "ExpiredToken", "Message": "secret-marker"}}, "AssumeRole"
             ),
-            "expired or invalid",
+            "has ended or is not valid",
         ),
         (
             ClientError({"Error": {"Code": "Unknown", "Message": "secret-marker"}}, "AssumeRole"),
             "AWS rejected",
         ),
-        (NoCredentialsError(), "missing or incomplete"),
+        (NoCredentialsError(), "No AWS sign-in"),
         (
             CredentialRetrievalError(provider="test", error_msg="secret-marker"),
             "AWS session failed",

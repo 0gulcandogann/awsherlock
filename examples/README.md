@@ -10,7 +10,7 @@ code 1 because coverage is incomplete, while producing useful findings.
 ```bash
 awsherlock scan examples/demo-snapshot.json
 awsherlock scan examples/demo-snapshot.json --output json
-awsherlock scan examples/demo-snapshot.json --output html --report-file demo.html
+awsherlock scan examples/demo-snapshot.json --output sarif
 ```
 
 `demo-report.json` and `demo-report.html` are generated examples. Open the HTML
@@ -23,10 +23,7 @@ Function URL and a public EC2 instance, each running as a broad IAM role. It
 produces two Leads and a populated Investigation Graph. Leads are review hints,
 not verified attack paths.
 
-```bash
-awsherlock leads examples/demo-investigation-snapshot.json
-awsherlock scan examples/demo-investigation-snapshot.json --output html --report-file demo.html
-```
+The program comes with it, and with the two demos below: type `/demo` on the screen.
 
 `demo-investigation-report.html` is the generated example. Rebuild the snapshot
 with `python scripts/build_investigation_demo.py examples/demo-investigation-snapshot.json`.
@@ -51,5 +48,6 @@ awsherlock
 `demo-investigation-snapshot.json`, so the report can mark it as busy and risky:
 
 ```text
-awsherlock load --from examples/demo-load.json --snapshot examples/demo-investigation-snapshot.json
+/open examples/demo-investigation-snapshot.json
+/load examples/demo-load.json
 ```

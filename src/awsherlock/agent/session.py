@@ -28,6 +28,14 @@ class AgentError(Exception):
     """An expected failure whose message is safe for the model and the user."""
 
 
+class SignInError(AgentError):
+    """AWS did not let anybody in. `recovery` says what kind of help there is."""
+
+    def __init__(self, message: str, recovery: str | None) -> None:
+        super().__init__(message)
+        self.recovery = recovery
+
+
 class Stopped(Exception):
     """The person does not want the rest. Not an error, and nothing half done is kept."""
 
@@ -115,7 +123,7 @@ class AgentSession:
             try:
                 self._context = self._connect()
             except SessionError as error:
-                raise AgentError(str(error)) from None
+                raise SignInError(str(error), error.recovery) from None
             if self._context.session is not None:
                 self._context.session.events.register("before-call", self.go_on)
         self.go_on()

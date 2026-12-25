@@ -172,13 +172,21 @@ awsherlock
 
 ![The AWSherlock screen with a list of findings from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-findings.png)
 
+`awsherlock --demo` begins in an invented account. `/leads`, `/cicd`, `/load` and `/fix 3` work there without a path,
+AWS is not asked, and nothing of it is kept unless you ask a model about it. `/scan` leaves it for your own account.
+
+**Start here** stands above the findings of a scan. It names one thing in one sentence: something critical if there is
+any, else the first lead, else the worst finding. What you accepted is left out. The sentence says what was read
+and not that somebody can get in. `/fix` without a number then stands for it.
+
 The first command turns the opening page into a conversation. Set `TEXTUAL_ANIMATIONS=none` to
 keep the particles still. On a wide terminal a column beside
 it shows the account, the model and what is known so far.
 
 | Type | To |
 | --- | --- |
-| `/scan`, or `/scan iam,lambda` | Scan now, read-only |
+| `/demo` | Look around in an example account, without AWS and without cost |
+| `/scan`, or `/scan iam,lambda` | Scan now, read-only. Without a region it asks for one |
 | `/findings`, `/findings high`, `/findings s3` | List findings, most severe first |
 | `/leads` | List related findings worth reviewing together |
 | `/evidence 1`, or `/evidence` for the open lead | [Save its evidence](#hand-a-lead-on) in a new folder |

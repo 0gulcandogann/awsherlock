@@ -6,31 +6,34 @@ different places meet in the same role.
 
 ![In the demo account, a workflow that runs a pull request's code and a function with a public URL both run as example-webhook-role, which has AdministratorAccess. The function also refused 16,060 requests in 7 days.](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/chain.png)
 
-This is the demo account in this repository. Its deploy workflow runs the code of any pull request and
+This is the account of `awsherlock --demo`. Its deploy workflow runs the code of any pull request and
 enters `example-webhook-role`, which is an administrator. A Lambda function with a public URL runs as the
 same role, and it has started to turn requests away. In a list of findings these are separate lines.
 Together they say that the role is the first thing to fix.
 
-## Try it on the demo account
+## Try it, without an AWS account
 
-You need Python 3.11 or newer and [pipx](https://pipx.pypa.io), but no AWS account.
+```bash
+uvx awsherlock --demo
+```
+
+This needs only [uv](https://docs.astral.sh/uv/getting-started/installation/) and installs nothing for good. To
+keep it, use [pipx](https://pipx.pypa.io) with Python 3.11 or newer:
 
 ```bash
 pipx install awsherlock
-git clone https://github.com/0gulcandogann/awsherlock
-cd awsherlock
-awsherlock
+awsherlock --demo
 ```
 
-![Five commands on the demo account: /open lists eight findings, /leads joins those that belong together, /cicd shows a workflow that enters an administrator role, and /fix 3 writes the commands that correct it](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/demo.gif)
+![The demo account: /demo says where to begin and lists eight findings, /leads joins those that belong together, /cicd shows a workflow that enters an administrator role, and /fix 3 writes the commands that correct it](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/demo.gif)
 
-Type these in the screen that opens:
+The account is invented. Look around in it with these:
 
 ```text
-/open examples/demo-investigation-snapshot.json
-/cicd examples/insecure-pipeline
-/load examples/demo-load.json
+/fix
 /leads
+/cicd
+/load
 ```
 
 Type the number of a line to open it. You get the evidence, the risk, and what AWSherlock could not check.
@@ -41,7 +44,8 @@ story in ten minutes. It costs nothing, because the demo reaches neither AWS nor
 
 AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS managed policies
 `SecurityAudit` and `CloudWatchReadOnlyAccess`, open it, choose the profile with `/profile` and type
-`/scan`. If a permission is missing, the result says that this part was not checked.
+`/scan`. Above the findings it says where to begin. If a permission is missing, the result says that this part was
+not checked.
 
 | Type | To see |
 | --- | --- |

@@ -53,7 +53,7 @@ async def test_only_leads_can_be_saved(screen):
     await screen.enter("/evidence 1")
     assert "Nothing scanned yet" in screen.page()
     await screen.enter(f"/open {DEMO}")
-    for line in ("/evidence", "/evidence 1", "/evidence 99", "/evidence all"):
+    for line in ("/evidence 1", "/evidence 99", "/evidence all"):
         await screen.enter("/clear")
         await screen.enter(line)
         assert "Name a lead from /leads" in screen.page()

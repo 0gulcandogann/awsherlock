@@ -32,6 +32,7 @@ from awsherlock.screen.timeline import ABSENT, GONE, OPEN, SEEN, UNCLEAR, Story
 from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ORANGE, PURPLE
 
 COMMANDS = (
+    ("/demo", "Look around in an example account, without AWS and without cost"),
     ("/scan", "Scan the account, read-only"),
     ("/findings", "Findings by severity; add high, medium or a service"),
     ("/leads", "Related findings worth reviewing together"),
@@ -251,9 +252,9 @@ def keep_view() -> RenderableType:
 
 def keys(*, home: bool, more: bool = False, last: float | None = None) -> Text:
     """Short hints below the prompt: the key is bright, what it does is quiet."""
-    saved = ("/open", "a saved scan") if last is None else ("/resume", f"session, {ago(last)}")
+    third = ("/help", "every command") if last is None else ("/resume", f"session, {ago(last)}")
     hints = (
-        (("/scan", "to begin"), saved, ("/help", "every command"))
+        (("/demo", "an example account"), ("/scan", "your own"), third)
         if home
         else (("/", "commands"), ("tab", "complete"), ("↑", "history"), ("ctrl+c", "leave"))
     )
@@ -409,6 +410,45 @@ def _stacked() -> Table:
     table.add_column(width=10)
     table.add_column(ratio=1, overflow="fold")
     return table
+
+
+def start_view(text: str, *ways: tuple[str, str]) -> Card:
+    """The one thing to look at first, and what to type for it."""
+    line = Text("\n")
+    for command, meaning in ways:
+        line.append(command, style=f"bold {PURPLE}").append(f" {meaning}     ", style=MUTED)
+    line.rstrip()
+    return Card("Start here", Text(safe(text), style=INK), line)
+
+
+_AWS_CLI = "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
+
+
+def sign_in_view(recovery: str | None, profile: str | None, *, has_cli: bool) -> RenderableType:
+    """What to type in another terminal to get into AWS, for the profile that is chosen."""
+    named = f" --profile {profile}" if re.fullmatch(r"[\w.@+-]+", profile or "") else ""
+    again = "Then type /scan again."
+    if recovery == "profiles":
+        rows, again = [("/profile", "shows the profiles of this computer")], "Then type /scan."
+    elif recovery == "sso":
+        rows = [(f"aws sso login{named}", "signs in again")]
+    else:
+        rows = [
+            (f"aws login{named}", "signs in with your browser, as in the AWS console"),
+            (f"aws configure sso{named}", "if your company has a sign-in page of its own"),
+        ]
+    table = Table.grid(padding=(0, 3, 0, 0))
+    table.add_column(style=f"bold {PURPLE}", overflow="fold")
+    table.add_column(style=MUTED, overflow="fold")
+    for command, meaning in rows:
+        table.add_row(Text(command), Text(meaning))
+    parts: list[RenderableType] = []
+    if recovery != "profiles":
+        parts.append(Text("In another terminal:", style=INK))
+        if not has_cli:
+            parts[0] = Text(f"This needs the AWS CLI: {_AWS_CLI}\nIn another terminal:", style=INK)
+    end = Text(f"\n{again} Or look around first with ", style=INK)
+    return Group(*parts, table, end.append("/demo", style=f"bold {PURPLE}"))
 
 
 def _accepted_line(number: int) -> Text:
