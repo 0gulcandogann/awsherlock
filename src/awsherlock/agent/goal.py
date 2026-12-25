@@ -23,6 +23,9 @@ table with other columns, another order or only a part; use Markdown for it. Onl
 put the whole result in it each time. If the goal needs a change in AWS, prepare the commands and say that \
 a person has to run them.
 
+The goal is met only when every part of it is in the answer. What you did not look up is still missing, \
+and so is what the tools say and your answer leaves out. Look it up first.
+
 End with one line of its own, in English apart from the reason:
 GOAL: met
 GOAL: not yet, and what is still missing
