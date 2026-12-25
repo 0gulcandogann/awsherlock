@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.21.0 — 2026-12-25
 
 - **Everything happens on the screen now.** `leads`, `paths`, `cis`, `fix`, `diff`, `coverage`, `load`, `agent`,
   `claude`, `snapshot`, `profiles`, `whoami` and `guide` are no commands any more. Typing one says where it is on
