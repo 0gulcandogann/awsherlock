@@ -575,6 +575,9 @@ class HarnessApp(App[str]):
         menu.clear_options()
         menu.add_options(Option(self.menu_label(entry), id=entry.line) for entry in entries)
         self.query_one("#menu-box").styles.height = min(10, len(entries)) + 2
+        # On a long page the question itself is behind the menu.
+        waits = self.after_region is not None and event.value.lower().startswith("/region")
+        self.query_one("#menu-box > Rim", Rim).name_it("Which region?" if waits else "")
         self.open_menu(bool(entries))
         if entries and sure:
             menu.highlighted = 0
@@ -1776,6 +1779,7 @@ class HarnessApp(App[str]):
         if not value:
             self.problem("Name one or more regions, for example /region eu-west-1,us-east-1")
             return
+        value = value.replace("/region", "")  # Typed again, although it stood there already.
         self.use_scope(self.profile, parse_regions(value.replace(" ", "")))
         then, self.after_region = self.after_region, None
         if then is not None:

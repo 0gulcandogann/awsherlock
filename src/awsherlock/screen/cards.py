@@ -44,13 +44,19 @@ class Rim(Static):
 
     def __init__(self, side: str, **options: str) -> None:
         super().__init__(**options)
-        self.side = side
+        self.side, self.title = side, ""
+
+    def name_it(self, title: str) -> None:
+        if title != self.title:
+            self.title = title
+            self.refresh()
 
     def render(self) -> Text:
         width, height = self.size
         if self.side in ("top", "bottom"):
-            draw = lid if self.side == "top" else base
-            return draw(width) if width > 2 else Text()
+            if width <= 2:
+                return Text()
+            return lid(width, self.title) if self.side == "top" else base(width)
         dot, ink = ("⡇", ORANGE) if self.side == "left" else ("⢸", PURPLE)
         return Text("\n".join(dot * height), style=ink)
 

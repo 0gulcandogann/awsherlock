@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On a long page the question "Which region?" stood behind the menu. Now the menu has it as its title.
+
 ## v0.24.0 — 2026-12-26
 
 - `/demo`, or `awsherlock --demo`, opens an example account that comes with the program: findings, workflow files and

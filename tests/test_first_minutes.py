@@ -73,7 +73,10 @@ async def test_a_missing_region_is_asked_for_and_the_scan_goes_on(screen, no_reg
     prompt = screen.app.query_one("#prompt")
     assert prompt.value == "/region " and len(screen.app.entries) == min(60, len(regions()))
     assert ("eu-central-1", "Europe (Frankfurt)") in regions()
-    await screen.enter("/region eu-north-1")
+    lid = screen.app.query_one("#menu-box > Rim")
+    assert "Which region?" in lid.render().plain
+    await screen.enter("/region /region eu-north-1")  # The first one stood there already.
+    assert "Which region?" not in lid.render().plain
     assert no_region.scans == [("eu-north-1", ["iam"])]
 
 
