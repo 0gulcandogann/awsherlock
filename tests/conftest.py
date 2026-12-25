@@ -4,6 +4,8 @@ import socket
 
 import pytest
 
+from awsherlock import accepted
+
 # Register shared fixtures centrally, with distinct names for service-specific
 # contexts. Their original function scopes and owning module state are retained.
 # Explicit exports are intentional pytest registrations, not unused imports.
@@ -40,3 +42,9 @@ def block_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket.socket, "connect", fail_connection)
     monkeypatch.setattr(socket.socket, "connect_ex", fail_connection)
     monkeypatch.setattr(socket, "create_connection", fail_connection)
+
+
+@pytest.fixture(autouse=True)
+def nothing_accepted(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory):
+    """What the person at this computer accepted must not change a test, nor be changed by one."""
+    monkeypatch.setattr(accepted, "FILE", tmp_path_factory.mktemp("home") / "accepted.json")

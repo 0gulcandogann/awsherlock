@@ -4,7 +4,9 @@ import importlib.util
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from dataclasses import replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, time
@@ -27,7 +29,7 @@ from textual.widget import Widget
 from textual.widgets import Input, Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
-from awsherlock import __version__, updates
+from awsherlock import __version__, accepted, updates
 from awsherlock.agent.citations import check_citations
 from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
 from awsherlock.agent.plans import MODEL_ID, Plan, find_plans
@@ -59,6 +61,7 @@ from awsherlock.screen import cards, complete, night, recall, sessions, theme, v
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
+from awsherlock.suppressions import MOST_TEXT, SuppressionError
 from awsherlock.workflows.links import link_roles
 from awsherlock.workflows.models import WorkflowReport
 from awsherlock.workflows.reader import WorkflowError
@@ -70,6 +73,7 @@ _FAILURES = (
     SnapshotError,
     WorkflowError,
     LoadError,
+    SuppressionError,
     BotoCoreError,
     OSError,
 )
@@ -177,6 +181,7 @@ class HarnessApp(App[str]):
         self.scans: list[Scan] = []
         self.items: list[
             views.FindingItem
+            | views.AcceptedItem
             | views.LeadItem
             | views.WorkflowItem
             | views.LoadItem
@@ -197,7 +202,7 @@ class HarnessApp(App[str]):
         self._placed: float | None = None  # Where it put the page. Elsewhere, a person did.
         self._more, self._telling = False, None  # Whether the page goes on below.
         self._shown_parts: dict[str, object] = {}  # What the parts around the log say now.
-        self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
+        self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int, int] = ((), [], 0, 0)
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
         # What a yes and a no do, while the page waits for one of them.
@@ -233,6 +238,7 @@ class HarnessApp(App[str]):
             "/cis": self.command_cis,
             "/fix": self.command_fix,
             "/copy": self.command_copy,
+            "/accept": self.command_accept,
             "/diff": self.command_diff,
             "/save": self.command_save,
             "/cicd": self.command_cicd,
@@ -458,14 +464,15 @@ class HarnessApp(App[str]):
             self._shown_parts[part] = says
             self.query_one(part, Static).update(draw())
 
-    def known(self) -> tuple[list[views.FindingItem], int]:
-        """The findings and the number of leads, worked out once for each set of scans."""
-        scans, items, leads = self._known
+    def known(self) -> tuple[list[views.FindingItem], int, int]:
+        """Findings, leads and accepted findings, worked out once for each set of scans."""
+        scans, items, leads, lived_with = self._known
         if len(scans) != len(self.scans) or any(a is not b for a, b in zip(scans, self.scans)):
             items = views.ordered_findings(self.scans)
             leads = sum(len(self.leads(scan)) for scan in self.scans)
-            self._known = tuple(self.scans), items, leads
-        return items, leads
+            lived_with = len(views.ordered_findings(self.scans, accepted=True))
+            self._known = tuple(self.scans), items, leads, lived_with
+        return items, leads, lived_with
 
     def refresh_status(self) -> None:
         if self.snapshot_name is not None:
@@ -478,7 +485,7 @@ class HarnessApp(App[str]):
             scope.append(self.scans[0].snapshot.metadata.account_id)
         scope = [views.safe(part) for part in scope if part]
         model = "no model" if self.provider is None else views.safe(self.model_name())
-        items, leads = self.known()
+        items, leads, lived_with = self.known()
         wide = self.query_one("#page").has_class("wide")
         totals = ""
         if self.scans and not (wide and not self.at_home):  # The cards show them.
@@ -498,8 +505,9 @@ class HarnessApp(App[str]):
         self.put("#totals", totals, lambda: totals)
         self.tell_more()
         name = self.model_name() if self.provider else None
-        says = scope, name, [id(scan) for scan in self.scans]
-        self.put("#facts", says, lambda: views.side(scope, name, self.scans, items, leads))
+        says = scope, name, [id(scan) for scan in self.scans], len(items), lived_with
+        draw = partial(views.side, scope, name, self.scans, items, leads, lived_with)
+        self.put("#facts", says, draw)
 
     def tell_more_soon(self) -> None:
         """Wait until the page stands still, or the line would change several times in a row."""
@@ -579,6 +587,13 @@ class HarnessApp(App[str]):
                 if isinstance(item, views.FindingItem)
             ]
             found += [("all", "every finding, saved as Markdown")] if self.scans else []
+        elif command == "/accept":
+            for number, item in enumerate(self.items, start=1):
+                if isinstance(item, views.FindingItem) and item.accepted is None:
+                    about = f"{item.finding.title}, {item.finding.resource_id}"
+                    found.append((f"{number} ", about))
+                elif isinstance(item, views.AcceptedItem):
+                    found.append((f"undo {number}", item.entry["reason"]))
         return {command: [(name, views.safe(about)) for name, about in found]}
 
     def open_menu(self, show: bool) -> None:
@@ -1020,14 +1035,20 @@ class HarnessApp(App[str]):
     def show_findings(self, word: str | None) -> None:
         self.items, self.shown = views.ordered_findings(self.scans, word), views.PAGE
         title = f"Findings, {word}" if word else "Findings"
-        self.show(views.findings_view(self.items, title))
+        lived_with = len(views.ordered_findings(self.scans, word, accepted=True))
+        self.show(views.findings_view(self.items, title, accepted=lived_with))
+        try:
+            accepted.entries()
+        except SuppressionError as error:
+            self.problem(f"{error}: ~/.awsherlock/accepted.json. So every finding is listed.")
 
     def command_findings(self, value: str) -> None:
         if self.need_scans():
             self.show_findings(value.lower() or None)
 
     def command_more(self, value: str) -> None:
-        whole = views.LeadItem | views.PathItem | views.PlanItem  # These lists have no next page.
+        # These lists have no next page.
+        whole = views.LeadItem | views.PathItem | views.PlanItem | views.AcceptedItem
         if not self.items or isinstance(self.items[0], whole):
             self.problem("There is no longer list to continue. Type /findings.")
         elif self.shown >= len(self.items):
@@ -1054,6 +1075,11 @@ class HarnessApp(App[str]):
             self.problem("No item has that number. Type /findings or /leads first.")
             return
         item = self.items[number - 1]
+        if isinstance(item, views.AcceptedItem):
+            if item.item is None:
+                self.problem("This scan has no such finding. /accept undo takes the entry back.")
+                return
+            item = item.item
         if isinstance(item, views.FindingItem):
             self.opened = item
             self.show(views.finding_view(item))
@@ -1119,6 +1145,8 @@ class HarnessApp(App[str]):
         if value.isdecimal():
             number = int(value)
             item = self.items[number - 1] if 1 <= number <= len(self.items) else None
+            if isinstance(item, views.AcceptedItem) and item.item is not None:
+                item = item.item
             if item is not None and not isinstance(item, views.FindingItem | views.LeadItem):
                 self.open_item(number)  # It says what to do, but there are no commands for it.
                 return
@@ -1143,6 +1171,93 @@ class HarnessApp(App[str]):
         self.copy_to_clipboard(self.commands_to_copy)
         lines = self.commands_to_copy.count("\n") + 1
         self.show(views.notice(f"{views.count(lines, 'command')} on the clipboard."))
+
+    def command_accept(self, value: str) -> None:
+        """Take a finding out of the list for some time, with the reason, or put it back."""
+        if not self.need_scans():
+            return
+        first, _, rest = value.partition(" ")
+        rest = rest.strip()
+        undo = first.lower() == "undo"
+        number = rest if undo else first
+        if not value:
+            self.show_accepted()
+            return
+        if not number.isdecimal() or not 1 <= int(number) <= len(self.items):
+            self.problem(
+                "Name a number from /accept, for example /accept undo 1."
+                if undo
+                else "Name a number from /findings and the reason: /accept 3 public on purpose"
+            )
+            return
+        place = int(number) - 1
+        item = self.items[place]
+        if undo:
+            self.take_back(place)
+        elif not isinstance(item, views.FindingItem):
+            self.problem("Only findings of a scan can be accepted. Type /findings first.")
+        else:
+            days, _, reason = rest.partition(" ")
+            if not (days[:-1].isdecimal() and days[-1:].lower() == "d"):
+                days, reason = f"{accepted.DAYS}d", rest
+            self.live_with(place, reason.strip(), int(days[:-1]))
+
+    def live_with(self, place: int, reason: str, days: int) -> None:
+        item = self.items[place]
+        if not reason:
+            self.problem(f"Say why, for example /accept {place + 1} public on purpose")
+            return
+        if len(reason) > MOST_TEXT:
+            self.problem(f"The reason can have {MOST_TEXT} letters at most.")
+            return
+        if not 1 <= days <= accepted.MOST_DAYS:
+            self.problem(f"Choose 1 to {accepted.MOST_DAYS} days, for example /accept 3 30d why")
+            return
+        entry = accepted.accept(item.finding, reason, days)
+        self.mark_again()
+        self.items[place] = replace(item, accepted=entry)
+        what = f"{item.finding.id} on {item.finding.resource_id}"
+        self.show(
+            views.notice(
+                f"You accepted {what} until {entry['expires_on']}. /findings leaves it out until "
+                "then; reports, /leads and /cis still show it. The account ID, the resource and "
+                "your reason are in ~/.awsherlock/accepted.json."
+            )
+        )
+
+    def take_back(self, place: int) -> None:
+        item = self.items[place]
+        entry = item.entry if isinstance(item, views.AcceptedItem) else None
+        if isinstance(item, views.FindingItem) and item.accepted is not None:
+            entry = next((e for e in accepted.entries() if accepted.covers(e, item.finding)), None)
+        if entry is None:
+            self.problem("That one is not accepted. /accept shows the ones that are.")
+            return
+        accepted.take_back(entry)
+        self.mark_again()
+        if isinstance(item, views.FindingItem):
+            self.items[place] = replace(item, accepted=None)
+            self.show(views.notice("It is in /findings again."))
+        else:
+            self.show(views.notice("Taken back. /findings lists it if it is still there."))
+            self.show_accepted()
+
+    def mark_again(self) -> None:
+        for scan in [*self.scans, *self.previous]:
+            AgentSession.mark_accepted(scan)
+        self._known = (), [], 0, 0
+
+    def show_accepted(self) -> None:
+        account = {scan.snapshot.metadata.account_id for scan in self.scans}
+        found = views.ordered_findings(self.scans, accepted=True)
+        self.items = [
+            views.AcceptedItem(
+                entry, next((i for i in found if accepted.covers(entry, i.finding)), None)
+            )
+            for entry in accepted.entries()
+            if entry["account_id"] in account
+        ]
+        self.show(views.accepted_view(self.items, accepted.ran_out))
 
     def command_diff(self, value: str) -> None:
         """Compare with the scan before, or with a snapshot file."""

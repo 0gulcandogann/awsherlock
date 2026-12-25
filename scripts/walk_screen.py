@@ -156,6 +156,14 @@ def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     page.see("not a certification", PROMPT)
     yield "shows findings, a correction and the benchmark"
 
+    page.enter("/findings")
+    page.see("8 findings", PROMPT)
+    page.enter("/accept 1 public on purpose")
+    page.see("You accepted AWSH-LAMBDA-001", "7 findings")
+    page.enter("/findings")
+    page.see("1 more finding you accepted", PROMPT)
+    yield "leaves an accepted finding out of the list"
+
     # A question that is typed before a model is chosen must survive every step until the answer.
     page.enter("Which role first?")
     page.see("Choose who answers", "Codex", "Claude Code", "Kiro")
@@ -205,6 +213,12 @@ def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     page = Page([*command, "--continue"], env)
     page.see("And now?", "Answer from codex after 5 earlier", PROMPT)
     yield "goes on with the session, and the model still knows it"
+
+    page.enter("/accept")
+    page.see("public on purpose", "Accepted findings")
+    page.enter("/accept undo 1")
+    page.see("Nothing is accepted in this account", "8 findings")
+    yield "still knows what was accepted, and takes it back"
 
     page.enter("/keep off")
     page.see("those that were are deleted")

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `/accept 3 public on purpose` takes a finding you live with out of the list for 90 days, or for as many as you
+  say. Reports, leads and `/cis` keep it, `/accept` lists what you accepted, and `/accept undo` takes it back. This is
+  what `--suppressions-file` did on the command line, now on the screen.
+
 ## v0.21.0 — 2026-12-25
 
 - **Everything happens on the screen now.** `leads`, `paths`, `cis`, `fix`, `diff`, `coverage`, `load`, `agent`,

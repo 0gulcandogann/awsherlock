@@ -25,7 +25,8 @@ A denied request or a missing fact never counts as passed.
 | Comparison of two scans | Used by `/diff` | `1`, or `2` with a [comparison of leads](lead-delta.md) |
 | Leads | Used by `/leads` | `2`, `kind: investigation-leads` |
 | Contextual investigations | Used by the page of a lead and the HTML report | `1`, see its [schema](contextual-investigations.md) |
-| Evidence pack, history, identity view, suppressions | Functions without a page yet | `1`, see the [evidence pack](investigation-evidence-pack.md) |
+| Accepted findings | `~/.awsherlock/accepted.json`, written by `/accept` | `1` |
+| Evidence pack, history, identity view | Functions without a page yet | `1`, see the [evidence pack](investigation-evidence-pack.md) |
 
 The normal finding report JSON currently has `metadata`, `coverage`,
 `findings` and `summary`, with optional `identities` and `suppressions`; it

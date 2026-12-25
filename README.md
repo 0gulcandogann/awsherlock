@@ -51,6 +51,7 @@ AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS
 | `/cicd` | Who can start your GitHub workflows, and the AWS role each one enters |
 | `/load` | Refused requests, limits that are close, and resources that cannot scale |
 | `/fix 3` | Commands that correct finding 3 |
+| `/accept 3 public on purpose` | The list without a finding you live with for now. It comes back after 90 days |
 | `/diff` | What is new and what is gone since the last scan |
 | `/resume` | Go on with an earlier session, as with `awsherlock --resume`. Kept only after you say yes |
 | `/cis` | 28 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
@@ -129,7 +130,8 @@ in use there agreed with the AWS CLI: IAM, S3, EC2, Lambda, KMS and API Gateway.
 DynamoDB, ECS and SQS, answered with empty lists there. Their checks are tested with an
 [AWS emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md) or scripted answers.
 
-The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data. Kiro is
+`/accept` was tried on the same live account: accepted findings stayed out of the list after a new scan, and
+the report and `/cis` still had them. The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data. Kiro is
 untested.
 
 If you use one of those services, a scan of yours is worth more than another test of ours. Is a result
