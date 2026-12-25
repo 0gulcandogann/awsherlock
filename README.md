@@ -132,8 +132,8 @@ DynamoDB, ECS and SQS, answered with empty lists there. Their checks are tested 
 [AWS emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md) or scripted answers.
 
 `/accept` was tried on the same live account: accepted findings stayed out of the list after a new scan, and
-the report and `/cis` still had them. The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data. Kiro is
-untested, and `/goal` was tried with stand-ins for the models only.
+the report and `/cis` still had them. The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data
+and met a `/goal` there in one round; going on for more rounds was tried with stand-ins. Kiro is untested.
 
 If you use one of those services, a scan of yours is worth more than another test of ours. Is a result
 wrong or missing? [Tell us](https://github.com/0gulcandogann/awsherlock/issues/new?template=wrong-result.yml),

@@ -104,6 +104,11 @@ def test_a_model_learns_the_reason_but_not_who_wrote_it():
     tools = {tool.__name__: tool for tool in build_tools(session)}
     rows = json.loads(tools["list_findings"]("scan-1"))["findings"]
     assert rows[0]["accepted"] == {"reason": "for now", "until": entry["expires_on"]}
+    costs = {row["check_id"]: row["correction_cost"] for row in rows}
+    assert (
+        "NAT gateway costs" in costs["AWSH-EC2-005"]
+        and costs["AWSH-IAM-001"] == "no charge is known"
+    )
     assert "owner" not in json.dumps(rows) and all("accepted" not in row for row in rows[1:])
 
 
