@@ -182,7 +182,9 @@ def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     page.enter("/leads")
     page.see("related", PROMPT)
     for size in (SMALLER, SIZE):
+        sleep(1.5)  # Longer than the page follows a new result by itself.
         page.resize(size)
+        sleep(1.5)  # Until it is drawn again. What was there before must not count.
         page.see("related", PROMPT, "OpenAI Codex")
     yield "keeps its text when the window changes"
 
