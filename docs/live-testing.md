@@ -26,6 +26,17 @@ assumed either, so `--role` and organization scans do not work with it.
 - The snapshot has account IDs, ARNs and resource names. Keep it out of the repository and out of
   issues, and delete it afterwards.
 
+## Use the screen from start to end
+
+`scripts/walk_screen.py` opens the program in a real terminal and uses it as a person would: a scan, all five
+kinds of models, a new window size, Esc, leaving and going on. The models are stand-ins on your computer and
+AWS is never asked, so it costs nothing. It runs for every pull request on Linux, macOS and Windows.
+
+```bash
+pip install pyte ptyprocess  # pywinpty on Windows
+python scripts/walk_screen.py .venv/bin/awsherlock
+```
+
 ## Try an update
 
 `scripts/try_update.py` installs the release before the newest one from PyPI into a new folder, opens the

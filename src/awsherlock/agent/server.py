@@ -6,6 +6,7 @@ protocol, so nothing here may print to it.
 
 from collections.abc import Callable
 import functools
+from pathlib import Path
 from threading import Lock
 from typing import Any
 
@@ -14,6 +15,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from awsherlock import __version__
+from awsherlock.agent import exchange
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.agent.tools import build_tools
 
@@ -47,7 +49,41 @@ def _one_at_a_time(
     return run
 
 
-def build_server(session: AgentSession, after: Callable[[], None] = lambda: None) -> MCPServer:
+def _add_question(server: MCPServer, folder: Path) -> None:
+    """For a program that AWSherlock opened with a question: read it, and bring the answer back."""
+
+    def read_question() -> str:
+        """Return the person's question and how to answer it. Call this first."""
+        return exchange.read_question(folder) or "There is no question."
+
+    def save_answer(answer: str) -> str:
+        """Show the finished answer in AWSherlock, where the question was asked.
+
+        Call it again if the person asks more and the answer changes.
+
+        Args:
+            answer: The complete answer as Markdown, with its check IDs.
+        """
+        if not answer.strip():
+            raise ToolError("The answer is empty.")
+        exchange.write_answer(folder, answer)
+        return "Saved. AWSherlock shows it as soon as the person leaves this program."
+
+    server.tool(annotations=ToolAnnotations(read_only_hint=True), structured_output=False)(
+        read_question
+    )
+    # It writes one file in AWSherlock's own temporary folder and nothing in AWS.
+    server.tool(
+        annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False),
+        structured_output=False,
+    )(save_answer)
+
+
+def build_server(
+    session: AgentSession,
+    after: Callable[[], None] = lambda: None,
+    folder: Path | None = None,
+) -> MCPServer:
     start = (
         "Start with run_scan."
         if session.can_scan
@@ -66,8 +102,14 @@ def build_server(session: AgentSession, after: Callable[[], None] = lambda: None
         server.tool(annotations=ToolAnnotations(read_only_hint=True), structured_output=False)(
             _one_at_a_time(tool, lock, after)
         )
+    if folder is not None and exchange.read_question(folder) is not None:
+        _add_question(server, folder)
     return server
 
 
-def serve(session: AgentSession, after: Callable[[], None] = lambda: None) -> None:
-    build_server(session, after).run("stdio")
+def serve(
+    session: AgentSession,
+    after: Callable[[], None] = lambda: None,
+    folder: Path | None = None,
+) -> None:
+    build_server(session, after, folder).run("stdio")

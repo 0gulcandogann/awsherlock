@@ -3,7 +3,7 @@
 This is the only module that imports the optional Anthropic SDK.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 import functools
 import json
 import logging
@@ -35,6 +35,7 @@ _FALLBACK_MODEL = "claude-opus-4-8"
 _JP_REGIONS = {"ap-northeast-1", "ap-northeast-3"}
 _AU_REGIONS = {"ap-southeast-2", "ap-southeast-4"}
 _REPLY_TOKENS = 16_000
+_REMEMBERED = 6  # Answers of an earlier session.
 
 # Without a handler, Python prints the SDK's tool tracebacks to the user's terminal.
 logging.getLogger("anthropic").addHandler(logging.NullHandler())
@@ -162,6 +163,12 @@ class AgentLoop:
         self._history: list[dict] = []
         self._cached_block: dict | None = None
         self._fallback = BetaFallbackState()
+
+    def remember(self, past: Iterable[Sequence[str]]) -> None:
+        """Go on with a conversation from an earlier session."""
+        for question, answer in list(past)[-_REMEMBERED:]:
+            told = {"role": "assistant", "content": answer}
+            self._history = [*self._history, self._question(question), told]
 
     def ask(self, question: str) -> Answer:
         """Answer one question. A question that fails or stops leaves no history."""

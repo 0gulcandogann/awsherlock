@@ -388,6 +388,8 @@ awsherlock snapshot --help
 | `--version` | Off | Print the installed version and exit without AWS calls. |
 | `--update` | Off | Install the newest release; requires network access. See [updates](#update-or-remove). |
 | `--update-main` | Off | Install unreleased changes from GitHub main; requires Git and network access. |
+| `--resume`, `-r` | Off | Open the screen with the list of earlier sessions. Needs a terminal. |
+| `--continue`, `-c` | Off | Open the screen with the last session. Needs a terminal. |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
 | `--list-checks` | Off | List all 75 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 17 checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
@@ -869,10 +871,12 @@ it shows the account, the model and what is known so far.
 | `/profile`, `/profile production` | List or change AWS profiles |
 | `/region eu-west-1,us-east-1` | Change regions |
 | `/model` | See which AI plans on this computer are ready, with their models; a number chooses |
-| `/model codex`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model |
+| `/model codex`, `claude`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model. The choice is kept in `~/.awsherlock/screen.json` |
 | `/claude` | Open your Claude Code with these scans, then come back |
 | `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
 | `/update` | Install the newest version and leave |
+| `/resume`, `/new` | Go on with an earlier session, or start an empty one |
+| `/keep on` or `/keep off` | Whether sessions stay on this computer |
 | `/help`, `/clear`, `/exit` | |
 
 Type `/` to see the commands. Any part of a name finds one, and so does a word about what it does,
@@ -897,9 +901,19 @@ waited are not sent after a step that stopped or failed.
 The last 300 lines you typed are kept in `~/.awsherlock/history.jsonl` on your computer, questions
 included. `AWSHERLOCK_NO_HISTORY=1` turns that off.
 
-Scans are not kept unless you ask for it. After `/keep on`, the last scan of each profile stays in
-`~/.awsherlock/scans` with account IDs, resource names and policies, without secrets. `/last` opens it
-after a restart, and after a new `/scan`, `/diff` compares the two. `/keep off` deletes what was kept.
+After your first scan AWSherlock asks once whether it may keep your sessions on this computer. After a
+`yes`, or `/keep on`, the last 20 stay in `~/.awsherlock/sessions`: scans, questions and answers, with
+account IDs, resource names and policies, without secrets. Only you can read the files, and `/keep off`
+deletes them.
+
+```bash
+awsherlock --resume    # choose an earlier session
+awsherlock --continue  # go on with the last one
+```
+
+`/resume` does the same on the page. The scans, the conversation and the model come back, and the model
+knows the last answers. Type `/scan` and then `/diff` to see what changed since. `/new` starts an empty
+session. Files opened with `/open` are kept once you ask something about them.
 
 **It works without a model.** Scans, findings, leads and reports need only AWS access. Any
 other text is a question, which needs a model you choose
@@ -1019,14 +1033,16 @@ choose. If you ask a question first, it is sent after you choose.
 - **ChatGPT:** install [Codex](https://developers.openai.com/codex/cli) and run `codex login`.
   If Codex is signed in with an API key instead, AWSherlock says that use is billed.
 - **Kiro:** install [Kiro CLI](https://kiro.dev/docs/cli/), 3.3 or later, and sign in.
-- **Claude:** Choosing Claude Code in `/model` only explains this and keeps your question. Anthropic
-  does not let other products send requests through a Claude plan, so
-  `awsherlock claude` opens your own Claude Code with the scan tools attached. Ask there, and
-  close it to come back. AWSherlock cannot check citations in those answers.
+- **Claude:** choose Claude Code in `/model` and type `yes`. From then on every question opens your own
+  Claude Code, which reads the question and saves its answer through AWSherlock's tools. Type `/exit`
+  there, and the answer is on AWSherlock's page with its citations checked. It opens a window and does not
+  run in the background, because Anthropic does not clearly allow other products to use a Claude plan that
+  way. `/claude` and `awsherlock claude` open it without a question; those answers are not checked.
 - AWSherlock never reads or stores your sign-in. Codex runs without your own Codex settings
   and with its shell, file, browser and web tools off; Kiro sees only AWSherlock's tools.
 - **Lightly tested:** one real question through Codex on a ChatGPT plan, with demo data. Kiro
-  was written from its documentation only.
+  was written from its documentation only. The way to Claude Code and back was tried with a
+  stand-in, not with a real answer.
 
 ### In the terminal
 

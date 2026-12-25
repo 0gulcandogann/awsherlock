@@ -466,6 +466,57 @@ async def test_a_result_that_comes_later_is_brought_into_view(screen, monkeypatc
     assert log.scroll_offset.y == before  # Whoever scrolls is not pulled back.
 
 
+def hint(app):
+    return " ".join(str(app.query_one("#keys").render()).split())
+
+
+@pytest.mark.parametrize("size", [(100, 34), (232, 43)])
+def test_a_line_and_no_scrollbar_says_that_the_page_goes_on(size):
+    async def check(screen):
+        app = screen.app
+        await screen.enter("/keep")
+        await screen.pilot.pause(0.4)
+        assert "more below" not in hint(app) and "/ commands" in hint(app)
+        await screen.enter(f"/open {DEMO}")
+        await screen.enter("/help")
+        await screen.pilot.pause(0.4)
+        log = app.query_one("#log")
+        assert log.scrollbar_size_vertical == 0
+        assert ("page down more below" in hint(app)) == (log.scroll_y < log.max_scroll_y)
+        await screen.pilot.press(*["pageup"] * 9)
+        await screen.pilot.pause(0.4)
+        assert log.scroll_y == 0 and hint(app).startswith("page down more below")
+        await screen.pilot.press(*["pagedown"] * 19)
+        await screen.pilot.pause(0.4)
+        assert round(log.scroll_y) == log.max_scroll_y > 0 and "more below" not in hint(app)
+
+    globals()["screen"](size)(check)()
+
+
+@screen()
+async def test_the_model_stays_chosen_for_the_next_start(screen, plans, monkeypatch):
+    assert HarnessApp().provider is None
+    await screen.enter("/model codex m-1")
+    assert "stays your choice" in " ".join(screen.page().split())
+    again = HarnessApp()
+    assert (again.provider, again.model) == ("codex", "m-1")
+    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    await screen.enter("/model claude")  # Without a yes it changes nothing.
+    assert HarnessApp().provider == "codex"
+    await screen.enter("/model codex")
+    assert (HarnessApp().provider, HarnessApp().model) == ("codex", None)
+    await screen.enter("/model none")
+    assert HarnessApp().provider is None
+
+
+@pytest.mark.parametrize(
+    "kept", ["x", 3, [], ["codex"], ["other", None], ["codex", 3], ["codex", "a b"], ["codex", ""]]
+)
+def test_a_remembered_model_that_makes_no_sense_is_nobody(kept):
+    night.write_setting("model", kept)
+    assert (HarnessApp().provider, HarnessApp().model) == (None, None)
+
+
 @screen()
 async def test_model_choice_needs_its_package(screen, monkeypatch):
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
@@ -478,6 +529,9 @@ async def test_chosen_model_answers_and_the_answer_is_checked(screen, monkeypatc
     asked = []
 
     class Agent:
+        def remember(self, past):
+            pass
+
         def ask(self, question):
             asked.append(question)
             screen.app.session.begin_question()
@@ -667,6 +721,9 @@ def plans(monkeypatch):
         def __init__(self, session, *, model, on_tool, on_text):
             self.model = model
 
+        def remember(self, past):
+            pass
+
         def ask(self, question):
             asked.append((self.model, question))
             return Answer("Fine.", None, 0, 0, "ChatGPT plan")
@@ -703,17 +760,71 @@ async def test_a_question_waits_until_somebody_can_answer(screen, plans):
     assert screen.app.waiting is None
 
 
+@pytest.fixture
+def claude(plans, monkeypatch):
+    """Claude Code answers each question; the terminal is not really handed over."""
+    asked = []
+
+    class Stand:
+        def __init__(self, session, *, model=None):
+            self.model = model
+
+        def remember(self, past):
+            pass
+
+        def ask(self, question):
+            asked.append((self.model, question))
+            if question == "Fail?":
+                raise AgentError("Claude Code could not be started.")
+            if question == "Nothing?":
+                return Answer("", "Claude Code was closed before it saved an answer.", 0, 0, "x")
+            return Answer("The hook role [AWSH-LAMBDA-002].", None, 0, 0, "Claude Code")
+
+    monkeypatch.setattr("awsherlock.screen.app.ClaudeCode", Stand)
+    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
+    return asked
+
+
 @screen()
 @pytest.mark.parametrize("choice", ["3", "/model claude", "/model Claude opus"])
-async def test_choosing_claude_keeps_the_page_and_the_question(screen, plans, monkeypatch, choice):
-    monkeypatch.setattr("awsherlock.screen.app.open_claude", lambda session: pytest.fail("opened"))
+async def test_claude_code_asks_for_a_yes_and_answers_on_the_page(screen, claude, choice):
+    await screen.enter(f"/open {DEMO}")
     await screen.enter("Which role first?")
     await screen.enter(choice)
     page = " ".join(screen.page().split())
-    assert "answers in Claude Code itself" in page and "Your question is kept" in page
-    assert plans == [] and screen.app.provider is None
-    await screen.enter("1")
-    assert plans == [(None, "Which role first?")]
+    assert "Type yes or no" in page and "Never secret values" in page
+    assert claude == [] and screen.app.provider is None and HarnessApp().provider is None
+    await screen.enter("Yes")
+    model = "opus" if "opus" in choice else None
+    assert claude == [(model, "Which role first?")] and screen.app.provider == "claude"
+    assert "The hook role" in screen.page() and "Claude Code" in screen.page()
+    assert (HarnessApp().provider, HarnessApp().model) == ("claude", model)
+    await screen.enter("And then?")  # A yes is enough once.
+    assert claude[-1] == (model, "And then?") and len(claude) == 2
+
+
+@screen()
+async def test_without_a_yes_nothing_goes_to_claude_code(screen, claude, plans):
+    await screen.enter("/model codex")
+    await screen.enter("/model claude")
+    await screen.enter("no")
+    assert screen.app.provider == "codex" and "Nothing was changed" in screen.page()
+    await screen.enter("/model claude")
+    await screen.enter("Which role first?")  # A question is no yes; it goes where it went before.
+    assert claude == [] and plans == [(None, "Which role first?")]
+    await screen.enter("yes")  # Too late: now it is only a word.
+    assert claude == [] and screen.app.provider == "codex"
+
+
+@screen()
+async def test_claude_code_that_fails_or_says_nothing(screen, claude):
+    await screen.enter("/model claude")
+    await screen.enter("yes")
+    await screen.enter("Fail?")
+    assert "could not be started" in screen.page()
+    await screen.enter("Nothing?")
+    assert "before it saved an answer" in " ".join(screen.page().split())
 
 
 @screen()
@@ -739,8 +850,6 @@ async def test_subscriptions_are_offered_and_claude_code_gets_the_terminal(scree
     monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
     await screen.enter("/model codex")
     assert "They use your ChatGPT plan" in screen.page() and screen.app.provider == "codex"
-    await screen.enter("/model claude")
-    assert opened == [] and "/claude" in screen.page() and screen.app.provider == "codex"
     await screen.enter("/claude")
     assert len(opened) == 1 and len(screen.app.scans) == 1
     assert "were not checked" in " ".join(screen.page().split())
@@ -978,7 +1087,6 @@ def test_particles_never_touch_text_or_the_prompt(size):
         await settled(app)
         await screen.pilot.pause()
         entry, dots = app.query_one("#entry").region, 0
-        bar = app.query_one("#log").region.right - 1  # The scrollbar is not text.
 
         def particle(y, x):  # The boxes have dots too, but those are drawn by the page.
             return app.backdrop._open[y][x] and app.backdrop._rows[y][x]
@@ -992,7 +1100,7 @@ def test_particles_never_touch_text_or_the_prompt(size):
                 near = [
                     line[n]
                     for n in range(x - CLEAR, x + CLEAR + 1)
-                    if 0 <= n < size[0] and n != bar and not particle(y, n)
+                    if 0 <= n < size[0] and not particle(y, n)
                 ]
                 assert not [other for other, back in near if other != " " and back == theme.PAPER]
         assert dots > 50
@@ -1270,11 +1378,14 @@ def test_only_a_person_at_a_terminal_gets_the_screen(monkeypatch):
 
 def test_bare_command_opens_the_screen_or_prints_help(monkeypatch):
     opened = []
-    monkeypatch.setattr("awsherlock.screen.app.run_screen", lambda: opened.append(True))
+    monkeypatch.setattr("awsherlock.screen.app.run_screen", lambda start: opened.append(start))
     assert "Usage" in CliRunner().invoke(cli, []).output and opened == []
     monkeypatch.setattr("awsherlock.cli.opens_screen", lambda: True)
-    result = CliRunner().invoke(cli, [])
-    assert result.exit_code == 0 and opened == [True] and result.output == ""
+    for options in ([], ["--resume"], ["-c"]):
+        result = CliRunner().invoke(cli, options)
+        assert result.exit_code == 0 and result.output == ""
+    assert opened == [None, "resume", "continue"]
+    assert CliRunner().invoke(cli, ["--resume", "--continue"]).exit_code == 2
 
 
 def test_other_commands_do_not_load_the_screen():
@@ -1297,9 +1408,12 @@ async def test_the_cards_are_drawn_again_only_when_they_change(screen, monkeypat
         return update(self, *args, **options)
 
     monkeypatch.setattr(Static, "update", watched)
-    for line in ("/help", "3", "/leads", "/nothing"):
+    lines = ("/help", "3", "/leads", "/nothing")
+    for line in lines:
         await screen.enter(line)
-    assert not {"facts", "scope", "totals", "keys"} & set(drawn)
+        await screen.pilot.pause(0.3)
+    assert not {"facts", "scope", "totals"} & set(drawn)
+    assert drawn.count("keys") <= len(lines)  # It may say something new once for each.
     await screen.enter("/region us-east-1")
     assert "facts" in drawn and "scope" in drawn
 
@@ -1317,3 +1431,50 @@ async def test_particles_never_cover_text_that_was_not_part_of_an_update(screen)
         await screen.enter(line)
         after = [bytes(row[facts.x : facts.right]) for row in screen.app.backdrop._open]
         assert after == before
+
+
+@screen(size=(110, 40))
+async def test_an_answer_stays_in_view_when_the_window_changes_later(screen):
+    app = screen.app
+
+    async def resize(*size):
+        await screen.pilot.resize_terminal(*size)
+        await screen.pilot.pause(0.1)
+        await screen.pilot.pause()
+
+    await screen.enter("/help")  # So that there is a page to scroll.
+    await screen.enter("/scan")
+    await screen.enter("/profile")
+    asked = app.asked
+    app._following = 0.0  # As a second later.
+    log = app.query_one("#log")
+    assert round(log.scroll_y) == log.max_scroll_y
+    await resize(90, 24)
+    assert round(log.scroll_y) == min(log.max_scroll_y, round(asked.virtual_region.y))
+    await resize(110, 40)
+    assert round(log.scroll_y) == min(log.max_scroll_y, round(asked.virtual_region.y))
+
+    app.action_scroll_log(-1)  # Somebody reads further up: the page stays there.
+    await screen.pilot.pause()
+    place = round(log.scroll_y)
+    assert place < log.max_scroll_y
+    await resize(110, 30)
+    assert round(log.scroll_y) == place
+
+
+@screen(size=(110, 30))
+async def test_a_smaller_window_shortens_the_profile_and_not_the_model(screen):
+    app = screen.app
+    app.profile = "a-very-long-profile-name-of-some-account-in-an-organization"
+    app.refresh_status()
+    await screen.enter("/help")
+
+    def line():
+        lines = ["".join(letter for letter, _ in row) for row in cells(app)]
+        return next(line for line in lines if "a-very-long" in line)
+
+    assert app.profile in line() and "no model" in line()
+    await screen.pilot.resize_terminal(70, 30)
+    await screen.pilot.pause(0.1)
+    await screen.pilot.pause()
+    assert "…" in line() and "no model" in line(), line()

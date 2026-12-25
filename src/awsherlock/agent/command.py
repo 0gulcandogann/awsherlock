@@ -301,7 +301,7 @@ def run_server(
             server.serve(session)
         else:
             load(session, session_dir)
-            server.serve(session, after=lambda: save(session, session_dir))
+            server.serve(session, lambda: save(session, session_dir), session_dir)
     except KeyboardInterrupt:
         return 130
     except (AgentError, SessionError, SnapshotError, BotoCoreError, OSError) as error:

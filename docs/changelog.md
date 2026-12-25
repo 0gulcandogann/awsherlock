@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- Making the window smaller keeps the last result in view. Before, this only worked within a second of
+  the command. The name of the model is no longer cut off either.
+- The README shows the demo as a short clip, and the [walkthrough](walkthrough.md) covers sessions and
+  Claude Code. `scripts/draw_demo.py` records the clip again when the screen changes.
+
+## v0.20.0 — 2026-12-25
+
+- Sessions: `awsherlock --resume` lists the earlier ones and `awsherlock --continue` opens the last, with its
+  scans, questions, answers and model. `/resume` and `/new` do it on the page. After the first scan the page
+  asks once whether it may keep them; without a yes nothing is written. This replaces the single scan that
+  `/keep on` kept, and `/last` opens the last session of the profile.
+- `/model claude` makes Claude Code the one who answers, after a yes. A question opens Claude Code with
+  AWSherlock's tools, and its answer comes back to the page when you leave it with `/exit`.
+- `/model` is remembered, so the next start asks the same model. `/model none` forgets it.
+- The page has no scrollbar any more. The line below the prompt says when there is more, and the mouse
+  wheel and page up and down work as before.
+
 ## v0.19.0 — 2026-12-24
 
 - Choosing Claude Code in `/model` no longer leaves the screen for Claude Code, and no longer drops the

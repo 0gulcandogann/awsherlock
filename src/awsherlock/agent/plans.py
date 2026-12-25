@@ -16,7 +16,7 @@ from awsherlock.agent.session import AgentError
 from awsherlock.agent.subscription import codex_plan, find_program
 
 _TIMEOUT = 15
-_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")
 _MOST_MODELS = 8
 
 
@@ -57,7 +57,7 @@ def codex_models() -> tuple[Model, ...]:
         return tuple(
             Model(row["slug"], str(row["display_name"]), str(row.get("description") or ""))
             for row in rows
-            if row.get("visibility") == "list" and _MODEL_ID.fullmatch(row["slug"])
+            if row.get("visibility") == "list" and MODEL_ID.fullmatch(row["slug"])
         )[:_MOST_MODELS]
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
         return ()
@@ -80,7 +80,7 @@ def claude() -> Plan:
     kind = status.get("subscriptionType")
     known = isinstance(kind, str) and re.fullmatch(r"[a-z_ ]{2,20}", kind)
     plan = f"Claude {kind.replace('_', ' ').title()} plan" if known else "your Claude sign-in"
-    return Plan("claude", "Claude Code", plan, "answers in Claude Code, type /claude")
+    return Plan("claude", "Claude Code", plan, "answers in Claude Code and brings it back")
 
 
 def kiro() -> Plan:

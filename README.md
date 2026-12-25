@@ -22,7 +22,9 @@ cd awsherlock
 awsherlock
 ```
 
-Then type these in the screen that opens:
+![Five commands on the demo account: /open lists eight findings, /leads joins those that belong together, /cicd shows a workflow that enters an administrator role, and /fix 3 writes the commands that correct it](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/demo.gif)
+
+Type these in the screen that opens:
 
 ```text
 /open examples/demo-investigation-snapshot.json
@@ -32,8 +34,8 @@ Then type these in the screen that opens:
 ```
 
 Type the number of a line to open it. You get the evidence, the risk, and what AWSherlock could not check.
-
-![The /cicd page: two of the three workflow findings enter example-webhook-role, which has AdministratorAccess](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-cicd.png)
+The [walkthrough](https://github.com/0gulcandogann/awsherlock/blob/main/docs/walkthrough.md) tells the whole
+story in ten minutes. It costs nothing, because the demo reaches neither AWS nor a model.
 
 ## Scan your own account
 
@@ -49,7 +51,8 @@ AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS
 | `/cicd` | Who can start your GitHub workflows, and the AWS role each one enters |
 | `/load` | Refused requests, limits that are close, and resources that cannot scale |
 | `/fix 3` | Commands that correct finding 3 |
-| `/diff` | What is new and what is gone since the last scan. `/keep on` remembers it after you leave |
+| `/diff` | What is new and what is gone since the last scan |
+| `/resume` | Go on with an earlier session, as with `awsherlock --resume`. Kept only after you say yes |
 | `/cis` | 25 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
 | `/report` | Everything in one HTML file that works offline |
 
@@ -90,12 +93,11 @@ This one is shortened. `/copy` puts the commands on your clipboard.
 
 You can ask things like "which role should I fix first?" in the screen. That is optional, and everything
 above works without AI. `/model` lists what is signed in on your computer: a ChatGPT plan through Codex,
-Kiro, or your own access to Amazon Bedrock or the Anthropic API. With a Claude plan, `/claude` opens
-Claude Code with AWSherlock's tools. Other MCP clients can [use them too](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#in-kiro-and-codex).
+Kiro, or your own access to Amazon Bedrock or the Anthropic API. With a Claude plan, a question opens
+Claude Code, and its answer comes back to the screen when you leave it. Other MCP clients can [use them too](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#in-kiro-and-codex).
 
 The model looks at the findings but does not make them; those come from fixed checks. If an answer in
-the screen cites a check that no scan reported, AWSherlock tells you. In Claude Code and other MCP
-clients it cannot.
+the screen cites a check that no scan reported, AWSherlock tells you. In other MCP clients it cannot.
 
 When you ask, account IDs, resource names and evidence go to the model you chose. Without a question
 nothing about your account is sent to anyone but AWS. Secret values are never collected.
