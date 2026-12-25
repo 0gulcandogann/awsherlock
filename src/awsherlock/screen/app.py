@@ -59,7 +59,7 @@ from awsherlock.leads import investigation_leads
 from awsherlock.regional import parse_regions
 from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
-from awsherlock.screen import cards, complete, night, recall, sessions, theme, views
+from awsherlock.screen import cards, complete, night, recall, sessions, theme, timeline, views
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
@@ -187,6 +187,7 @@ class HarnessApp(App[str]):
         self.items: list[
             views.FindingItem
             | views.AcceptedItem
+            | views.HistoryItem
             | views.LeadItem
             | views.WorkflowItem
             | views.LoadItem
@@ -246,6 +247,7 @@ class HarnessApp(App[str]):
             "/copy": self.command_copy,
             "/accept": self.command_accept,
             "/diff": self.command_diff,
+            "/history": self.command_history,
             "/save": self.command_save,
             "/cicd": self.command_cicd,
             "/load": self.command_load,
@@ -1077,6 +1079,8 @@ class HarnessApp(App[str]):
         else:
             if isinstance(self.items[0], views.LoadItem):
                 body = views.load_view(self.loads, self.items, start=self.shown)
+            elif isinstance(self.items[0], views.HistoryItem):
+                body = self.history_page(self.shown)
             elif isinstance(self.items[0], views.WorkflowItem):
                 body = views.workflows_view(self.workflows, self.items, start=self.shown)
             else:
@@ -1101,9 +1105,16 @@ class HarnessApp(App[str]):
                 self.problem("This scan has no such finding. /accept undo takes the entry back.")
                 return
             item = item.item
+        if isinstance(item, views.HistoryItem):
+            if item.item is None:
+                self.problem(
+                    "The scan on the page does not have this finding, so it has no details."
+                )
+                return
+            item = item.item
         if isinstance(item, views.FindingItem):
             self.opened = item
-            self.show(views.finding_view(item))
+            self.show(views.finding_view(item, self.known_since(item)))
             return
         if isinstance(item, views.WorkflowItem):
             self.show(views.workflow_view(item))
@@ -1166,7 +1177,7 @@ class HarnessApp(App[str]):
         if value.isdecimal():
             number = int(value)
             item = self.items[number - 1] if 1 <= number <= len(self.items) else None
-            if isinstance(item, views.AcceptedItem) and item.item is not None:
+            if isinstance(item, views.AcceptedItem | views.HistoryItem) and item.item is not None:
                 item = item.item
             if item is not None and not isinstance(item, views.FindingItem | views.LeadItem):
                 self.open_item(number)  # It says what to do, but there are no commands for it.
@@ -1311,6 +1322,73 @@ class HarnessApp(App[str]):
             return
         self.show(views.changes_view(list(changes.values()), since))
 
+    def command_history(self, value: str) -> None:
+        """Since when findings have been there, and which are gone, from the notes of all scans."""
+        if not self.need_scans():
+            return
+        if not sessions.is_on():
+            self.problem("The history needs a note of each scan. /keep on begins with this one.")
+            return
+        account_id = self.scans[0].snapshot.metadata.account_id
+        if not timeline.wants_sessions(account_id):
+            self.show_history(account_id)
+            return
+
+        def read_sessions() -> None:
+            for session in reversed(sessions.listed()):
+                if session.account == account_id and session.snapshot_name is None:
+                    reader = AgentSession()
+                    timeline.add(
+                        [reader.add_snapshot(snapshot) for snapshot in sessions.scans(session)]
+                    )
+            timeline.has_sessions(account_id)
+
+        self.work_on(
+            "Looking at earlier sessions", read_sessions, lambda _: self.show_history(account_id)
+        )
+
+    def show_history(self, account_id: str) -> None:
+        """Open ones first, the worst and then the oldest; then what is gone, the last one first."""
+        if not timeline.notes(account_id):
+            self.problem(
+                "No scan of this account is noted yet. Type /scan. Opened files are not noted."
+            )
+            return
+        here = {
+            (item.finding.id, item.finding.region or "", item.finding.resource_id): item
+            for lived_with in (False, True)
+            for item in views.ordered_findings(self.scans, accepted=lived_with)
+        }
+        states = (timeline.OPEN, timeline.UNCLEAR, timeline.GONE)
+
+        def place(story: timeline.Story) -> tuple:
+            if story.gone is not None:
+                return states.index(story.state), -story.gone.timestamp()
+            return states.index(story.state), views.rank(story.severity), story.since.timestamp()
+
+        found = sorted(timeline.stories(account_id), key=place)
+        self.items = [views.HistoryItem(story, here.get(story.key)) for story in found]
+        self.shown = views.PAGE
+        self.show(self.history_page(0))
+
+    def history_page(self, start: int) -> RenderableType:
+        notes = timeline.notes(self.scans[0].snapshot.metadata.account_id)
+        moments = {note["at"] for note in notes}
+        first = datetime.fromisoformat(notes[0]["at"])
+        now = datetime.now().astimezone()
+        return views.history_view(self.items, len(moments), first, now, start=start)
+
+    def known_since(self, item: views.FindingItem) -> str | None:
+        """For the page of one finding, if scans are noted."""
+        if not sessions.is_on():
+            return None
+        finding = item.finding
+        key = finding.id, finding.region or "", finding.resource_id
+        for story in timeline.stories(finding.account_id):
+            if story.key == key and story.state == timeline.OPEN:
+                return views.since_text(story, datetime.now().astimezone())
+        return None
+
     def command_save(self, value: str) -> None:
         """Keep the normalized facts, without secrets, for /open and /diff."""
         if not self.need_scans():
@@ -1422,6 +1500,8 @@ class HarnessApp(App[str]):
         if self.scans:
             record.account = self.scans[0].snapshot.metadata.account_id
             record.findings = len(self.known()[0])
+        if self.snapshot_name is None and self.session is not None:
+            timeline.add(self.session.scans.values())
         snapshots = [scan.snapshot for scan in self.scans] if scans or not self.kept else None
         self.kept = sessions.save(record, snapshots)
         if not self.kept:
@@ -1443,7 +1523,8 @@ class HarnessApp(App[str]):
                 views.notice(
                     f"Keeping sessions is {'on' if sessions.is_on() else 'off'}. With /keep on, your "
                     f"last {sessions.MOST} sessions stay in your home folder with account IDs, "
-                    "resource names, questions and answers, without secrets. /keep off deletes them."
+                    "resource names, questions and answers, and each scan leaves a note for /history. "
+                    "No secrets are in them. /keep off deletes everything."
                 )
             )
             return

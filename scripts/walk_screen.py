@@ -226,8 +226,9 @@ def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
 
     page.enter("/keep off")
     page.see("those that were are deleted")
-    if (Path(env["HOME"]) / ".awsherlock" / "sessions").exists():
-        raise SystemExit("/keep off left sessions behind.")
+    home = Path(env["HOME"]) / ".awsherlock"
+    if any((home / name).exists() for name in ("sessions", "timeline")):
+        raise SystemExit("/keep off left something behind.")
     page.leave()
     yield "deletes the sessions"
 

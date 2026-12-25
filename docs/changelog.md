@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `/history` shows how long each finding has been there, what is gone and what came back. With `/keep on` every
+  scan of AWS leaves a short note for it, without evidence, and `/keep off` deletes the notes too. This replaces
+  the `history` command of v0.20.0, which compared files.
+
 ## v0.22.0 — 2026-12-25
 
 - `/goal findings as a table by service` lets the model go on by itself, round after round, until it has what you asked

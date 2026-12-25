@@ -3,6 +3,7 @@
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 import json
 import re
 from typing import Protocol
@@ -27,6 +28,7 @@ from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
 from awsherlock.screen.cards import DOTS, Card, meter, stack
 from awsherlock.screen.sessions import Session
+from awsherlock.screen.timeline import ABSENT, GONE, OPEN, SEEN, UNCLEAR, Story
 from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ORANGE, PURPLE
 
 COMMANDS = (
@@ -38,6 +40,7 @@ COMMANDS = (
     ("/copy", "Copy the commands of the fix you opened"),
     ("/accept", "Live with a finding for now, for example /accept 3 public on purpose"),
     ("/diff", "What changed since the scan before, or since a saved file"),
+    ("/history", "Since when each finding has been there, and what is gone"),
     ("/coverage", "What could not be checked, why, and what to do"),
     (
         "/goal",
@@ -94,6 +97,12 @@ class FindingItem:
 class AcceptedItem:
     entry: dict
     item: FindingItem | None  # Without one it ran out, or the scan did not find it.
+
+
+@dataclass(frozen=True)
+class HistoryItem:
+    story: Story
+    item: FindingItem | None  # Only if the scan on the page has it.
 
 
 @dataclass(frozen=True)
@@ -231,8 +240,8 @@ def keep_view() -> RenderableType:
         "Keep your sessions on this computer?",
         Text(
             "Then awsherlock --resume goes on where you stopped, as in other AI tools. A session has "
-            "account IDs, resource names, your questions and the answers. Secret values are never "
-            "collected. Everything stays in your home folder, and /keep off deletes it.",
+            "account IDs, resource names, your questions and the answers. Each scan also leaves a note "
+            "for /history. Secret values are never collected. Everything stays in your home folder, and /keep off deletes it.",
             style=INK,
         ),
         Text("\nType yes or no.", style=f"bold {INK}"),
@@ -358,6 +367,10 @@ def count(number: int, name: str, many: str | None = None) -> str:
     return f"{number} {name if number == 1 else many or f'{name}s'}"
 
 
+def rank(severity: str) -> int:
+    return _ORDER[Severity(severity)]
+
+
 def ordered_findings(
     scans: list[Scan], word: str | None = None, *, accepted: bool = False
 ) -> list[FindingItem]:
@@ -478,12 +491,12 @@ def accepted_view(items: list[AcceptedItem], ran_out: Callable[[dict], bool]) ->
     return section(title, Wide(table, wide), Text("\n" + "\n".join(hints), style=MUTED))
 
 
-def finding_view(item: FindingItem) -> RenderableType:
+def finding_view(item: FindingItem, since: str | None = None) -> RenderableType:
     finding = item.finding
-    lives_with = []
+    lives_with = [] if since is None else [("Since", since)]
     if item.accepted is not None:
         entry = item.accepted
-        lives_with = [("Accepted", f"until {entry['expires_on']}: {entry['reason']}")]
+        lives_with += [("Accepted", f"until {entry['expires_on']}: {entry['reason']}")]
     evidence = json.dumps(finding.evidence, indent=2, sort_keys=True, ensure_ascii=False)
     return detail(
         "Finding",
@@ -670,6 +683,86 @@ def changes_view(changes: list[dict], since: str) -> RenderableType:
         why = "A service was not read completely in one of the scans. /coverage explains why."
         parts.append(Text(f"\n{why}", style=MUTED))
     return section("Changes", *parts)
+
+
+def _days(earlier: datetime, later: datetime) -> str:
+    """Whole days on the calendar of this computer. Hours would say more than scans can."""
+    days = (later.astimezone().date() - earlier.astimezone().date()).days
+    return "today" if days <= 0 else count(days, "day")
+
+
+def since_text(story: Story, now: datetime) -> str:
+    """How long a finding has been there, as far as the scans can tell."""
+    day = story.since.astimezone().date()
+    length = _days(story.since, story.last if story.state == GONE else now)
+    if length == "today":
+        length = "less than a day" if story.state == GONE else "first seen today"
+    elif not story.exact:
+        length = f"at least {length}"
+    return f"{day}, {length}"
+
+
+_MARKS = {SEEN: "⠶", ABSENT: "⠤"}
+
+
+def _marks(story: Story) -> Text:
+    """The last scans, the newest at the right."""
+    text = Text()
+    for mark in story.marks[-12:]:
+        ink = _STYLES[Severity(story.severity)] if mark == SEEN else MUTED
+        text.append(_MARKS.get(mark, "⠄"), style=ink if mark in _MARKS else HAIRLINE)
+    return text
+
+
+def history_view(
+    items: list[HistoryItem], scans: int, first: datetime, now: datetime, *, start: int = 0
+) -> RenderableType:
+    """Open findings with their age, then what is gone. Both only as far as scans looked."""
+    begun = f"{count(scans, 'scan')} since {first.astimezone().date()}"
+    counts = Counter(item.story.state for item in items)
+    line = Text(f"{begun}     ", style=MUTED)
+    for state, word in ((OPEN, "open"), (GONE, "gone"), (UNCLEAR, "not checked last time")):
+        if counts[state] or state != UNCLEAR:
+            line.append(f"{counts[state]}", style=f"bold {INK}").append(
+                f" {word}     ", style=MUTED
+            )
+    parts: list[RenderableType] = [line]
+    for state, title in ((OPEN, "Open"), (UNCLEAR, "Not checked last time"), (GONE, "Gone")):
+        rows = [
+            (number, item)
+            for number, item in enumerate(items[start : start + PAGE], start + 1)
+            if item.story.state == state
+        ]
+        if not rows:
+            continue
+        table = _stacked()
+        wide = listing("Finding", "Resource", "Since", "Scans")
+        for number, item in rows:
+            story = item.story
+            since = Text(since_text(story, now), style=MUTED)
+            if story.before:
+                since.append(", ").append("came back", style=ORANGE)
+            if story.gone is not None:
+                ended = _days(story.gone, now)
+                ended = "today" if ended == "today" else f"{ended} ago"
+                since.append(", ").append(f"gone {ended}", style=PURPLE)
+            name, resource = safe(story.title), safe(story.resource_id)
+            body = Text(name, style=INK).append(f"\n{resource}  {story.check_id}\n", style=MUTED)
+            body.append_text(since).append("  ").append_text(_marks(story))
+            severity = label(Severity(story.severity))
+            table.add_row(str(number), severity, body)
+            names = Text(name, style=INK), Text(resource, style=INK)
+            wide.add_row(str(number), severity, *names, "", since, _marks(story))
+        parts += [Text(f"\n{title}", style=f"bold {INK}"), Wide(table, wide)]
+    left = len(items) - start - PAGE
+    hint = "⠶ found   ⠤ not found   ⠄ not checked, the newest scan at the right\n"
+    hint += f"{left} more. Type /more to continue, or " if left > 0 else "Type "
+    hint += "a number to open a finding."
+    if scans < 2:
+        hint += (
+            "\nThis is the first scan that is noted. The next ones tell what stays and what goes."
+        )
+    return section("History", *parts, Text(f"\n{hint}", style=MUTED))
 
 
 def _paragraph(title: str, body: str) -> list[RenderableType]:

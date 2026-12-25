@@ -15,7 +15,7 @@ import secrets
 import shutil
 
 from awsherlock.accepted import write_private
-from awsherlock.screen import night
+from awsherlock.screen import night, timeline
 from awsherlock.snapshot import Snapshot, SnapshotError, snapshot_from_dict
 
 MOST = 20
@@ -77,6 +77,7 @@ def turn(on: bool) -> bool:
         for folder in (_folder(), _old_folder()):
             if folder.is_dir():
                 shutil.rmtree(folder)
+        timeline.forget()
     except OSError:
         return False
     return True

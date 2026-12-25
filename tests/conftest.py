@@ -5,6 +5,7 @@ import socket
 import pytest
 
 from awsherlock import accepted
+from awsherlock.screen import night
 
 # Register shared fixtures centrally, with distinct names for service-specific
 # contexts. Their original function scopes and owning module state are retained.
@@ -45,6 +46,8 @@ def block_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def nothing_accepted(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory):
-    """What the person at this computer accepted must not change a test, nor be changed by one."""
-    monkeypatch.setattr(accepted, "FILE", tmp_path_factory.mktemp("home") / "accepted.json")
+def own_home(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory):
+    """What the person at this computer chose must not change a test, nor be changed by one."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setattr(accepted, "FILE", home / "accepted.json")
+    monkeypatch.setattr(night, "SETTINGS", home / "screen.json")
