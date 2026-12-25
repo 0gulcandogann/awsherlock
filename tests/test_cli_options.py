@@ -33,7 +33,7 @@ def test_doctor_needs_no_aws_and_does_not_leak_environment(no_aws, monkeypatch):
 def test_catalog_ids_are_unique_and_match_supported_check_families():
     catalog = check_catalog()
     ids = {entry[0] for entry in catalog}
-    assert len(ids) == len(catalog) == 75
+    assert len(ids) == len(catalog) == 78
     expected = {
         f"AWSH-{prefix}-{number:03}"
         for prefix, count in (
@@ -42,9 +42,9 @@ def test_catalog_ids_are_unique_and_match_supported_check_families():
             ("EC2", 10),
             ("LAMBDA", 3),
             ("SECRET", 3),
-            ("CT", 4),
+            ("CT", 5),
             ("KMS", 2),
-            ("RDS", 3),
+            ("RDS", 5),
             ("GD", 1),
             ("DDB", 1),
             ("BEDROCK", 2),

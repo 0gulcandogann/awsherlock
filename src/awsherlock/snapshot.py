@@ -306,9 +306,13 @@ def snapshot_from_dict(data: object) -> Snapshot:
                 raise ValueError()
             result = CollectionResult()
             if "completed_operations" in collection:
-                if collection["completed_operations"] != list(registered_operations):
+                completed = collection["completed_operations"]
+                # A scan from before an operation was added, or one that was denied, lacks it.
+                if not completed or completed != [
+                    operation for operation in registered_operations if operation in completed
+                ]:
                     raise ValueError()
-                result.completed_operations = list(registered_operations)
+                result.completed_operations = completed
             for raw in collection["resources"]:
                 resource = Resource(**raw)
                 if resource.service != service or resource.account_id != metadata.account_id:

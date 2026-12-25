@@ -53,7 +53,7 @@ AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS
 | `/fix 3` | Commands that correct finding 3 |
 | `/diff` | What is new and what is gone since the last scan |
 | `/resume` | Go on with an earlier session, as with `awsherlock --resume`. Kept only after you say yes |
-| `/cis` | 25 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
+| `/cis` | 28 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
 | `/report` | Everything in one HTML file that works offline |
 
 Everything happens on the screen. Only for CI, two commands write JSON or SARIF. They exit with 3 if there is a
@@ -114,7 +114,7 @@ AWS's price page. Questions to a model count against your plan, or are billed by
 
 ## When another tool is the better choice
 
-AWSherlock has 75 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
+AWSherlock has 78 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
 audit, use [Prowler](https://github.com/prowler-cloud/prowler), which listed 662 checks and 50 frameworks
 for AWS in December 2026. AWSherlock is for the question after that: which of these belong together, and
 where do I start?

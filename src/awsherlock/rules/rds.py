@@ -1,8 +1,9 @@
-"""Rules for normalized RDS snapshot sharing facts."""
+"""Rules for RDS snapshots, DB instances and DB clusters."""
 
 from dataclasses import dataclass
 
 from awsherlock.models import Finding, Resource, Severity
+from awsherlock.rules.fact_rule import FactRule
 
 
 @dataclass(frozen=True)
@@ -50,13 +51,13 @@ class PublicManualSnapshotRule:
 class UnencryptedDBInstanceRule:
     number: int = 2
     required_fact: str = "storage_encrypted"
-    title: str = "RDS DB instance storage encryption is disabled"
+    title: str = "RDS database storage encryption is disabled"
     remediation: str = (
-        "Review encryption requirements and plan an encrypted replacement or restore path for this DB instance."
+        "Review encryption requirements and plan an encrypted replacement or restore path for this database."
     )
 
     def evaluate(self, resource: Resource) -> list[Finding]:
-        if resource.service != "rds" or resource.resource_type != "db-instance":
+        if resource.service != "rds" or resource.resource_type not in {"db-instance", "db-cluster"}:
             return []
         if self.required_fact not in resource.data:
             raise ValueError("RDS DB instance encryption fact was not collected")
@@ -66,7 +67,7 @@ class UnencryptedDBInstanceRule:
             Finding(
                 id="AWSH-RDS-002",
                 title=self.title,
-                description="This non-cluster RDS DB instance reports storage encryption disabled.",
+                description="This DB instance or DB cluster reports that its storage is not encrypted, not even with a key that AWS owns.",
                 severity=Severity.MEDIUM,
                 service="rds",
                 account_id=resource.account_id,
@@ -74,7 +75,7 @@ class UnencryptedDBInstanceRule:
                 resource_id=resource.resource_id,
                 resource_arn=resource.resource_arn,
                 evidence={"storage_encrypted": False},
-                risk="Data stored by this DB instance lacks RDS storage encryption at rest.",
+                risk="Data stored by this database lacks RDS storage encryption at rest.",
                 remediation=self.remediation,
                 references=[
                     "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.html"
@@ -93,7 +94,10 @@ class PubliclyAccessibleDBInstanceRule:
     )
 
     def evaluate(self, resource: Resource) -> list[Finding]:
-        if resource.service != "rds" or resource.resource_type != "db-instance":
+        if resource.service != "rds" or resource.resource_type not in {
+            "db-instance",
+            "db-cluster-member",
+        }:
             return []
         if self.required_fact not in resource.data:
             raise ValueError("RDS DB instance public-access fact was not collected")
@@ -124,4 +128,37 @@ RDS_RULES = (
     PublicManualSnapshotRule(),
     UnencryptedDBInstanceRule(),
     PubliclyAccessibleDBInstanceRule(),
+    FactRule(
+        "rds",
+        "db-instance",
+        "RDS",
+        4,
+        Severity.MEDIUM,
+        "minor_upgrades",
+        "Database does not install minor upgrades by itself",
+        "Automatic minor version upgrades are off for this DB instance. For Aurora every instance "
+        "and the cluster have this setting, and only the one of the instance is read.",
+        "Corrections of security holes in the database engine wait until somebody installs them.",
+        "Turn on automatic minor version upgrades and choose a maintenance window that suits you.",
+        "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/"
+        "USER_UpgradeDBInstance.Upgrading.html",
+        lambda value: {"automatic": False} if value == "manual" else None,
+        also=("db-cluster-member",),
+    ),
+    FactRule(
+        "rds",
+        "db-instance",
+        "RDS",
+        5,
+        Severity.LOW,
+        "zones",
+        "Database runs in one Availability Zone",
+        "AWS reports no standby or reader in another Availability Zone.",
+        "If this zone fails, the database is gone until the zone is back or a backup is "
+        "restored. For a test database this can be fine.",
+        "Use a Multi-AZ deployment for databases that must stay available.",
+        "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZ.html",
+        lambda value: {"zones": value} if value == "one" else None,
+        also=("db-cluster",),
+    ),
 )

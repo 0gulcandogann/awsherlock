@@ -213,6 +213,7 @@ class DirectPolicyRule:
 
     number: int = 17
     resource_type: str = "user"
+    kinds: tuple[str, ...] = ("user",)
     required_fact: str = "statements"
     title: str = "Policies are attached to a user"
     remediation: str = "Give the permissions to a group or a role and let the user join it."

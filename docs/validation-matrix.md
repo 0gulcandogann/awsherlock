@@ -3,7 +3,7 @@
 [README](../README.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 75 registered checks: 39 default, six opt-in
+evaluation pipeline. There are 78 registered checks: 40 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
 one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks,
 two opt-in CodePipeline checks and 17 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer. A bounded v0.3.0 live pilot exercised empty RDS and
@@ -37,7 +37,7 @@ still block reads. Check selection restricts evaluation, not collection, so
 | Secrets | `secretsmanager:ListSecrets` |
 | CloudTrail | `cloudtrail:DescribeTrails`, `cloudtrail:GetTrailStatus`, `cloudtrail:GetEventSelectors`; detail reads use the trail home region |
 | KMS | `kms:ListKeys`, `kms:DescribeKey` |
-| RDS (opt-in) | `rds:DescribeDBSnapshots`, `rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshots`, `rds:DescribeDBClusterSnapshotAttributes`, `rds:DescribeDBInstances` |
+| RDS (opt-in) | `rds:DescribeDBSnapshots`, `rds:DescribeDBSnapshotAttributes`, `rds:DescribeDBClusterSnapshots`, `rds:DescribeDBClusterSnapshotAttributes`, `rds:DescribeDBInstances`, `rds:DescribeDBClusters` |
 | GuardDuty (opt-in) | `guardduty:ListDetectors`, `guardduty:GetDetector` |
 | DynamoDB (opt-in) | `dynamodb:ListTables`, `dynamodb:DescribeContinuousBackups` |
 | CodeBuild (opt-in) | `codebuild:ListProjects`, `codebuild:BatchGetProjects`, `iam:ListAttachedRolePolicies` |
@@ -119,6 +119,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-CT-002 | `trail_settings`: multi-region or global-service-event flag false | CloudTrail bundle | Either flag false / both true | Configuration per trail, not complete coverage of all regions |
 | AWSH-CT-003 | `trail_settings`: LogFileValidationEnabled false | CloudTrail bundle | Validation disabled / enabled | No delivered-log integrity verification |
 | AWSH-CT-004 | `management_events` false or known `management_excluded_sources` nonempty | CloudTrail bundle | Management events excluded, or supported KMS/RDS Data API source exclusions / management included with known empty source exclusions | Basic and supported advanced selectors only; read/write restrictions can remain. Unknown restrictive shapes remain partial; old positive facts without source context cannot complete evaluation |
+| AWSH-CT-005 | `kms_encrypted` is false | `cloudtrail:DescribeTrails` | Trail without / with a KMS key | Only whether there is a key; its policy is not checked |
 | AWSH-KMS-001 | Eligible `rotation` has enabled false | `kms:GetKeyRotationStatus` + KMS bundle | Enabled customer-managed symmetric AWS_KMS encryption key with rotation off / rotation on | AWS-managed/imported/asymmetric/disabled keys outside automatic-rotation scope; absence of finding on excluded keys is not a tested negative |
 | AWSH-KMS-002 | Customer-key Allow `policy` contains broad principal | `kms:GetKeyPolicy` + KMS bundle | Broad Allow principal / restricted principal or standard account-root delegation | Resource * alone does not trigger. Conditions/denies not simulated; AWS-managed policies skipped |
 
@@ -129,8 +130,10 @@ Select `--services rds` and a region. The first check reads account-owned manual
 | Check ID | Positive | Reads | Positive / negative fixture | Limits |
 | --- | --- | --- | --- | --- |
 | AWSH-RDS-001 | `restore` attribute includes `all` | RDS bundle | Manual DB and cluster snapshot with `all` / each with private restore values | Missing attributes and denied reads are incomplete coverage, never PASS; automated/shared snapshots and general DB public access are outside scope |
-| AWSH-RDS-002 | `StorageEncrypted` is false | `rds:DescribeDBInstances` plus RDS bundle | Non-cluster PostgreSQL/MySQL instance with false / true | Aurora and Multi-AZ cluster members, Neptune and DocumentDB excluded; missing/denied flags and old snapshots without instance enumeration are incomplete, never PASS; key policies and in-transit encryption unverified |
-| AWSH-RDS-003 | `PubliclyAccessible` is true | `rds:DescribeDBInstances` plus RDS bundle | Non-cluster PostgreSQL/MySQL instance with true / false | Public setting is an indicator, not proven internet reachability; security groups, routes, subnet gateways and DNS unverified; missing flag and old facts remain incomplete |
+| AWSH-RDS-002 | `StorageEncrypted` is false and `StorageEncryptionType` is not `sse-rds` | `rds:DescribeDBInstances`, `rds:DescribeDBClusters` plus RDS bundle | Unencrypted instance and cluster / encrypted, also with a key AWS owns | Key policies, transit and backups are not checked; never tried on a live database |
+| AWSH-RDS-003 | `PubliclyAccessible` is true | `rds:DescribeDBInstances` plus RDS bundle | PostgreSQL/MySQL instance with true / false | Public setting is an indicator, not proven internet reachability; security groups, routes, subnet gateways and DNS unverified; missing flag and old facts remain incomplete |
+| AWSH-RDS-004 | `AutoMinorVersionUpgrade` is false | `rds:DescribeDBInstances` | Setting off / on, RDS Custom | The setting of an Aurora cluster is not read; never tried on a live database |
+| AWSH-RDS-005 | `MultiAZ` is false | `rds:DescribeDBInstances`, `rds:DescribeDBClusters` | One zone / several, RDS Custom | One zone can be fine for a test database; never tried on a live database |
 
 ## GuardDuty — opt-in regional detector posture
 

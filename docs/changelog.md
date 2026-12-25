@@ -13,6 +13,15 @@
   `--describe-check`, `--measurements-file`, `--stats` and `--verbose` are gone.
 - What you typed stands on a raised block with a purple edge, so it is easy to find between the answers.
 - `scan` refuses an existing `--report-file` before it asks AWS, with exit code 2.
+- Trails without a KMS key for their log files (`AWSH-CT-005`, LOW, in every scan). On request with `rds`:
+  databases that do not install minor upgrades by themselves (`AWSH-RDS-004`, MEDIUM) and databases in one
+  Availability Zone (`AWSH-RDS-005`, LOW).
+- The RDS scan reads Aurora and Multi-AZ DB clusters. Before, they were left out, and `/cis` could say that all
+  databases are encrypted without a word about them. This needs `rds:DescribeDBClusters`, which `SecurityAudit`
+  includes.
+- A database that is encrypted with a key AWS owns is no longer reported as unencrypted.
+- `/cis` answers 28 requirements instead of 25. New are 2.2.2, 2.2.4 and 3.5. For 2.2.1 and 2.2.3 it asks for a
+  new scan when a saved one is from before clusters were read.
 - Making the window smaller keeps the last result in view. Before, this only worked within a second of
   the command. The name of the model is no longer cut off either.
 - The README shows the demo as a short clip, and the [walkthrough](walkthrough.md) covers sessions and

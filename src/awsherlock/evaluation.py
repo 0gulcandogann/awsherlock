@@ -19,7 +19,8 @@ class Report:
     identities: list[dict] = field(default_factory=list)
     suppression_audit: list[dict] | None = None
     suppression_matches: dict[int, dict] = field(default_factory=dict)
-    judged: set[str] = field(default_factory=set)  # Checks that had something to look at.
+    # Checks that had something to look at, and lists that were read to the end.
+    judged: set[str] = field(default_factory=set)
 
     @property
     def incomplete(self) -> bool:
@@ -66,6 +67,7 @@ def cloudtrail_missing_fact_issue(
         "management_events": "GetEventSelectors",
         "management_excluded_sources": "GetEventSelectors",
         "trail_settings": "TrailSettings",
+        "kms_encrypted": "TrailEncryption",
     }.get(fact)
     failed = (
         any(
@@ -219,15 +221,12 @@ def ec2_missing_fact_issue(
 def rds_missing_fact_issue(
     resource: Resource, identifier: str, fact: str, collection_issues: list[CollectionIssue]
 ) -> dict:
-    operation = (
-        "DescribeDBInstances"
-        if resource.resource_type == "db-instance"
-        else (
-            "DescribeDBSnapshotAttributes"
-            if resource.resource_type == "db-snapshot"
-            else "DescribeDBClusterSnapshotAttributes"
-        )
-    )
+    operation = {
+        "db-instance": "DescribeDBInstances",
+        "db-cluster-member": "DescribeDBInstances",
+        "db-cluster": "DescribeDBClusters",
+        "db-snapshot": "DescribeDBSnapshotAttributes",
+    }.get(resource.resource_type, "DescribeDBClusterSnapshotAttributes")
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
         for issue in collection_issues
@@ -426,7 +425,12 @@ def finalize_resource_selection(report: Report) -> None:
 
 # Facts that a kind of resource got after a release, and what reads them. A failed read always
 # leaves an issue, so without one the scan is from before, and stays as complete as it was.
-_ADDED_LATER = {("s3", "tls_only"): "GetBucketPolicy"}
+_ADDED_LATER = {
+    ("s3", "bucket", "tls_only"): "GetBucketPolicy",
+    ("cloudtrail", "trail", "kms_encrypted"): "TrailEncryption",
+    ("rds", "db-instance", "minor_upgrades"): "DescribeDBInstances",
+    ("rds", "db-instance", "zones"): "DescribeDBInstances",
+}
 
 
 def evaluate_snapshot(
@@ -462,6 +466,7 @@ def evaluate_snapshot(
     identities = []
     for service, collection in snapshot.services.items():
         checks = specifications[service].checks
+        judged.update(collection.completed_operations)
         isolated_bedrock_check = None
         relevant_collection_issues = collection.issues
         if service == "bedrock" and selected_checks is not None:
@@ -603,7 +608,7 @@ def evaluate_snapshot(
                 fact = check.required_fact
                 if fact not in allowed:
                     continue
-                if getattr(rule, "resource_type", resource.resource_type) != resource.resource_type:
+                if resource.resource_type not in getattr(rule, "kinds", (resource.resource_type,)):
                     continue  # Another kind of resource has a fact of this name too.
                 if (
                     service == "iam"
@@ -621,7 +626,7 @@ def evaluate_snapshot(
                     if resource_excluded or isolated_bedrock_check is None:
                         missing += 1
                     continue
-                added = _ADDED_LATER.get((service, fact))
+                added = _ADDED_LATER.get((service, resource.resource_type, fact))
                 if (
                     added is not None
                     and fact not in resource.data

@@ -51,6 +51,14 @@ COSTS = {
         "The first copy of management events is free. S3 stores it for $0.0245 a month for each GB.",
         "cloudtrail/pricing",
     ),
+    "AWSH-CT-005": Cost(
+        "A key costs $1 a month, and 10,000 requests to it cost $0.03.", "kms/pricing"
+    ),
+    "AWSH-RDS-005": Cost(
+        "The second database costs as much as the first. For a db.t4g.micro with PostgreSQL that "
+        f"is $0.037 instead of $0.019 an hour, {_month(0.037)}. Storage counts twice as well.",
+        "rds/pricing",
+    ),
     "AWSH-KMS-001": Cost(
         "A key costs $1 a month. Its first and its second rotation add $1 a month each, later "
         "ones nothing.",

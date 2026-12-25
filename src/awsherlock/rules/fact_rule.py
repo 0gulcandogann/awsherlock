@@ -33,9 +33,14 @@ class FactRule:
     remediation: str
     reference: str
     match: Callable[[JSONValue], JSONValue] = field(repr=False)
+    also: tuple[str, ...] = ()  # Other kinds of resources with the same fact.
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        return self.resource_type, *self.also
 
     def evaluate(self, resource: Resource) -> list[Finding]:
-        if (resource.service, resource.resource_type) != (self.service, self.resource_type):
+        if resource.service != self.service or resource.resource_type not in self.kinds:
             return []
         if self.required_fact not in resource.data:
             raise ValueError("Required facts were not collected")

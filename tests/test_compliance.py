@@ -16,7 +16,7 @@ def report(*findings, **states):
     coverage = {service: "COMPLETE" for service in SERVICES} | states
     return SimpleNamespace(
         findings=list(findings),
-        judged=set(CHECKS),
+        judged={*CHECKS, "DescribeDBClusters"},
         coverage=[{"service": name, "status": state} for name, state in coverage.items() if state],
     )
 
@@ -31,7 +31,7 @@ def status(number, *reports):
 
 
 def test_requirements_use_real_checks_of_their_service():
-    assert len({item.number for item in REQUIREMENTS}) == len(REQUIREMENTS) == 25
+    assert len({item.number for item in REQUIREMENTS}) == len(REQUIREMENTS) == 28
     for item in REQUIREMENTS:
         assert {CHECKS[check] for check in item.checks} == {item.service}
     assert {item.service for item in REQUIREMENTS} == set(SERVICES)
