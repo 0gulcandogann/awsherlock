@@ -711,7 +711,8 @@ class HarnessApp(App[str]):
     def action_scroll_log(self, direction: int) -> None:
         self._following = 0.0  # The person decides from here on.
         log = self.query_one("#log")
-        log.scroll_relative(y=direction * max(1, log.size.height - 2), animate=False)
+        step = direction * max(1, log.size.height - 2)
+        log.scroll_relative(y=step, animate=False, immediate=True)
 
     def on_unmount(self) -> None:
         close = getattr(self.agent, "close", None)
