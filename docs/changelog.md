@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.24.0 — 2026-12-26
 
 - `/demo`, or `awsherlock --demo`, opens an example account that comes with the program: findings, workflow files and
   load, without AWS, the repository or a model. `uvx awsherlock --demo` shows it without installing anything.
