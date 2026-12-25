@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Scans are faster. On a live account a scan of the seven default services took 3.7 seconds instead of 6.9, and all
-  22 services 5.2 instead of 14.1, with the same result:
+- Scans are faster. On a live account `awsherlock scan` took 5.7 seconds instead of 10.0, and 6.0 instead of 12.1 for
+  all 22 services, from the command to the result, which was the same:
   - The managed policies of AWS are read in their current version only. Before, IAM sent every old version too. Without
     `iam:ListPolicies` and `iam:GetPolicyVersion` the scan does it as before.
   - The list of trusted certificates is read once and not again for each connection. That used up to 17 seconds of
