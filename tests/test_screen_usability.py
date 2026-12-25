@@ -261,7 +261,7 @@ async def test_lines_wait_for_their_turn_in_order(screen):
     await until(lambda: app.busy is None)
     await screen.pilot.pause(0.2)
     page = screen.page()
-    assert page.index("scan is done") < page.index("/leads") < page.index("/coverage")
+    assert page.index("scan is done") < page.index("\n/leads\n") < page.index("\n/coverage\n")
 
 
 @screen((100, 24))
@@ -335,7 +335,7 @@ async def test_help_does_not_wait(screen):
 @pytest.mark.parametrize(
     "typed, first, sure",
     [
-        ("/", "/scan", True),
+        ("/", "/demo", True),
         ("/fin", "/findings", True),
         ("/LEA", "/leads", True),
         ("/verage", "/coverage", True),

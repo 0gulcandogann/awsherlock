@@ -102,6 +102,9 @@ def main(
         bool, typer.Option("--resume", "-r", help="Choose an earlier session to go on with")
     ] = False,
     go_on: Annotated[bool, typer.Option("--continue", "-c", help="Open the last session")] = False,
+    demo: Annotated[
+        bool, typer.Option("--demo", help="Look around in an example account, without AWS")
+    ] = False,
     update: Annotated[bool, typer.Option("--update", help="Install the newest release")] = False,
     update_main: Annotated[bool, typer.Option("--update-main", hidden=True)] = False,
     doctor: Annotated[
@@ -112,7 +115,7 @@ def main(
         typer.Option("--version", callback=show_version, is_eager=True, help="Show the version"),
     ] = False,
 ) -> None:
-    chosen = sum((resume, go_on, update, update_main, doctor))
+    chosen = sum((resume, go_on, demo, update, update_main, doctor))
     if chosen > 1:
         raise typer.BadParameter("Choose only one of these options.")
     if chosen and ctx.invoked_subcommand is not None:
@@ -127,12 +130,13 @@ def main(
         if opens_screen():
             from awsherlock.screen.app import UPDATE, run_screen
 
-            start = "resume" if resume else "continue" if go_on else None
+            starts = {"resume": resume, "continue": go_on, "demo": demo}
+            start = next((name for name, wanted in starts.items() if wanted), None)
             if run_screen(start=start) == UPDATE:
                 update_installation()
             raise typer.Exit()
-        if resume or go_on:
-            raise typer.BadParameter("Sessions open on the screen, which needs a terminal.")
+        if resume or go_on or demo:
+            raise typer.BadParameter("This opens the screen, which needs a terminal.")
         ctx.get_help()  # It prints the page itself.
 
 

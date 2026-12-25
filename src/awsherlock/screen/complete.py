@@ -6,7 +6,7 @@ import difflib
 from functools import lru_cache
 from pathlib import Path
 
-from awsherlock.aws.sdk import boto3
+from awsherlock.aws.sdk import boto3, botocore_session
 from awsherlock.scanner import DEFAULT_SERVICES, SERVICES
 
 MOST = 60
@@ -47,8 +47,15 @@ def closest(name: str, known: Iterable[str]) -> str | None:
 
 
 @lru_cache(maxsize=1)
-def regions() -> tuple[str, ...]:
-    return tuple(sorted(boto3.Session().get_available_regions("ec2")))
+def regions() -> tuple[tuple[str, str], ...]:
+    """Regions with the places they are in, both from the AWS SDK."""
+    places = {
+        name: entry.get("description", "")
+        for partition in botocore_session.Session().get_data("endpoints")["partitions"]
+        for name, entry in partition["regions"].items()
+    }
+    names = sorted(boto3.Session().get_available_regions("ec2"))
+    return tuple((name, places.get(name, "")) for name in names)
 
 
 def _listed(command: str, value: str, choices: Iterable[tuple[str, str]]) -> list[Entry]:
@@ -93,7 +100,7 @@ def values(command: str, value: str, known: dict[str, list[tuple[str, str]]]) ->
         kinds = {name: "in a plain /scan" for name in DEFAULT_SERVICES}
         return _listed(command, value, [(name, kinds.get(name, "on request")) for name in SERVICES])
     if command == "/region":
-        return _listed(command, value, [(name, "") for name in regions()])
+        return _listed(command, value, regions())
     return [
         Entry(f"{command} {name}", name.rstrip(), about, name.endswith(" "))  # More is to follow.
         for name, about in known.get(command, [])

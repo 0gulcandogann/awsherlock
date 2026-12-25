@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `/demo`, or `awsherlock --demo`, opens an example account that comes with the program: findings, workflow files and
+  load, without AWS, the repository or a model. `uvx awsherlock --demo` shows it without installing anything.
+- Every scan begins with **Start here**, one sentence about what to look at first. `/fix` without a number corrects it.
+- `/scan` without a region asks for one and then goes on. Without a sign-in it says which command to type.
+- If AWS refuses requests, the page names the managed policies that allow them.
+
 ## v0.23.0 — 2026-12-25
 
 - `/evidence 1` saves the evidence of a lead in a folder of its own, to hand it on: a page that works offline, the same

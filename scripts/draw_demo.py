@@ -21,9 +21,9 @@ COLUMNS, ROWS, WIDTH, HEIGHT = 100, 31, 11, 22
 PAPER = "#ECEDE7"
 # What is typed, and how long somebody needs to read what comes of it.
 SCRIPT = (
-    ("/open examples/demo-investigation-snapshot.json", 2600),
+    ("/demo", 3400),
     ("/leads", 2600),
-    ("/cicd examples/insecure-pipeline", 3600),
+    ("/cicd", 3600),
     ("/findings", 900),
     ("/fix 3", 4200),
 )

@@ -1,6 +1,7 @@
 """The harness screen: one page, one prompt, read-only scans and optional questions."""
 
 import importlib.util
+import shutil
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
@@ -29,13 +30,19 @@ from textual.widget import Widget
 from textual.widgets import Input, Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
-from awsherlock import __version__, accepted, updates
+from awsherlock import __version__, accepted, demo, updates
 from awsherlock.agent.citations import check_citations
 from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
 from awsherlock.agent import goal as goals
 from awsherlock.agent.goal import Goal
 from awsherlock.agent.plans import MODEL_ID, Plan, find_plans
-from awsherlock.agent.session import AgentError, AgentSession, Scan
+from awsherlock.agent.session import (
+    AgentError,
+    AgentSession,
+    Scan,
+    SignInError,
+    coverage_rows,
+)
 from awsherlock.agent.subscription import (
     AGENTS,
     ClaudeCode,
@@ -67,6 +74,7 @@ from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import cards, complete, night, recall, sessions, theme, timeline, views
 from awsherlock.screen.cards import Rim
+from awsherlock.screen.first import first_step, sentence
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
 from awsherlock.suppressions import MOST_TEXT, SuppressionError
@@ -219,6 +227,7 @@ class HarnessApp(App[str]):
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
         self.goal: Goal | None = None
+        self.after_region: Callable[[], None] | None = None  # What waits for a region.
         # What a yes and a no do, while the page waits for one of them.
         self.agreeing: tuple[Callable[[], None], Callable[[], None]] | None = None
         self.start = start
@@ -243,6 +252,7 @@ class HarnessApp(App[str]):
         self.night = night.remembered()
         self._night = night.Night()
         self.commands: dict[str, Callable[[str], None]] = {
+            "/demo": self.command_demo,
             "/scan": self.command_scan,
             "/findings": self.command_findings,
             "/more": self.command_more,
@@ -445,11 +455,17 @@ class HarnessApp(App[str]):
         self.query_one(Prompt).focus()
         if self.animation_level != "none":
             self.set_interval(1 / FRAMES_PER_SECOND, self.drift)
-        if self.start is not None:
+        if self.start == "demo":
+            self.call_after_refresh(self.begin_with_demo)
+        elif self.start is not None:
             self.call_after_refresh(self.command_resume, "1" if self.start == "continue" else "")
         if not self.is_headless:
             # A daemon thread, so a slow network never holds the program when it closes.
             Thread(target=self.look_for_update, daemon=True).start()
+
+    def begin_with_demo(self) -> None:
+        self.finish_scope()  # Or it would come later and close the demo.
+        self.run_line("/demo")
 
     def look_for_update(self) -> None:
         newer = updates.available()
@@ -822,6 +838,8 @@ class HarnessApp(App[str]):
     def dispatch_line(self, line: str) -> None:
         if self.agree(line):
             return
+        if not line.lower().startswith("/region"):
+            self.after_region = None
         if not line.isdecimal() and not line.lower().startswith("/model"):
             self.waiting = None  # Something else came first, so an old question is not sent.
         if line.isdecimal():
@@ -884,6 +902,9 @@ class HarnessApp(App[str]):
                 done(result)
             else:
                 self.problem(self.explain(failure))
+                if isinstance(failure, SignInError):
+                    has_cli = shutil.which("aws") is not None
+                    self.show(views.sign_in_view(failure.recovery, self.profile, has_cli=has_cli))
             self.drop_answer()
             self.show_answer()
             if busy.queue and (busy.stopping or failure is not None):
@@ -1015,6 +1036,8 @@ class HarnessApp(App[str]):
         self.previous, self.opened, self.commands_to_copy = [], None, ""
         self.opened_lead = None
         self.record, self.kept, self.goal = sessions.Session(), False, None
+        if not self.in_demo and self.workflow_root == demo.pipeline().resolve():
+            self.workflow_root, self.workflows, self.loads = None, None, []  # They were the demo's.
         if session is not None:
             session.progress = lambda stage, completed, total: self.step(
                 stage.split()[-1].lower(), (completed, total)
@@ -1023,10 +1046,23 @@ class HarnessApp(App[str]):
             session.workflow_root = self.workflow_root
         self.refresh_status()
 
+    @property
+    def in_demo(self) -> bool:
+        return self.snapshot_name == demo.NAME
+
+    def ask_region(self, then: Callable[[], None]) -> None:
+        """Open the menu with the regions. Choosing one goes on with what needed it."""
+        self.show(
+            Text("Which region? Choose one below, or type several with commas.", style=theme.INK)
+        )
+        self.after_region = then
+        self.set_prompt("/region ")
+        self.query_one(Prompt).focus()
+
     def need_scans(self) -> bool:
         if self.scans:
             return True
-        self.problem("Nothing scanned yet. Type /scan, or /open a saved snapshot.")
+        self.problem("Nothing scanned yet. Type /scan, or /demo for an example account.")
         return False
 
     @staticmethod
@@ -1035,12 +1071,46 @@ class HarnessApp(App[str]):
 
     # Commands
 
+    def command_demo(self, value: str) -> None:
+        """Findings, workflow files and load of the example account in one step."""
+        session = open_session(
+            profile=None, regions=None, snapshot_path=demo.snapshot(), expect_account=None
+        )
+        self.workflow_root = demo.pipeline().resolve()
+        self.workflows = scan_repository(self.workflow_root)
+        self.loads = read_measurements(demo.load())
+        session.loads = {entry.region: entry for entry in self.loads}
+        self.snapshot_name = demo.NAME
+        self.set_session(session)
+        about = (
+            "An invented account. Nothing here asks AWS or costs anything. /scan reads your own."
+        )
+        self.show(Text(about, style=theme.MUTED))
+        self.show_first_step()
+        self.show_findings(None)
+
+    def show_first_step(self) -> None:
+        """Where to begin. What it names is open, so /fix needs no number."""
+        item = first_step(self.scans)
+        self.opened = self.opened_lead = None
+        if isinstance(item, views.LeadItem):
+            self.opened_lead = item
+            ways = ("/leads", "shows why"), ("/fix", "shows how to correct it")
+            self.show(views.start_view(sentence(item.lead), *ways))
+        elif item is not None:
+            self.opened = item
+            ways = ("1", "shows why"), ("/fix", "shows how to correct it")
+            text = f"{item.finding.title}: {item.finding.resource_id}"
+            self.show(views.start_view(text, *ways))
+
     def command_scan(self, value: str) -> None:
+        if self.in_demo:  # Whoever types this has seen enough of the example.
+            self.use_scope(self.profile, list(self.regions) or None)
         if self.session is None:
-            self.problem("No region is set. Type /region eu-west-1, or another region.")
+            self.ask_region(lambda: self.command_scan(value))
             return
         if not self.session.can_scan:
-            self.problem("A saved snapshot is open. Type /profile to return to AWS.")
+            self.problem("A saved snapshot is open. Type /new to leave it, then /scan.")
             return
         try:
             services = parse_services(value) if value else list(DEFAULT_SERVICES)
@@ -1052,15 +1122,26 @@ class HarnessApp(App[str]):
 
         def done(scans: list[Scan]) -> None:
             self.previous, self.scans = self.scans, scans
+            self.show_first_step()
             self.show_findings(None)
             if self.previous:
                 self.show(
                     Text("/diff shows what changed since the scan before.", style=theme.MUTED)
                 )
             if any(scan.report.incomplete for scan in scans):
-                self.show(
-                    Text("Some checks could not finish. /coverage explains why.", style=theme.MUTED)
+                refused = any(
+                    issue["reason"] == "ACCESS_DENIED"
+                    for scan in scans
+                    for row in coverage_rows(scan)
+                    for issue in row["issues"]
                 )
+                why = "Some checks could not finish. /coverage explains why."
+                if refused:
+                    why = (
+                        "AWS refused some requests. The managed policies SecurityAudit and "
+                        "CloudWatchReadOnlyAccess allow them. /coverage lists what is missing."
+                    )
+                self.show(Text(why, style=theme.MUTED))
             self.keep_session(scans=True)
             self.offer_to_keep()
 
@@ -1146,7 +1227,7 @@ class HarnessApp(App[str]):
         result = build_investigations(item.scan.snapshot, report=item.scan.report)
         lead_id = item.lead["lead_id"]
         match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
-        self.opened_lead = item
+        self.opened, self.opened_lead = None, item
         self.show(views.lead_view(item, match.to_dict()))
 
     def command_evidence(self, value: str) -> None:
@@ -1230,7 +1311,7 @@ class HarnessApp(App[str]):
             what = f"Fixes for {views.count(len(findings), 'finding')} saved: {path}"
             self.show(views.notice(what))
             return
-        item = self.opened
+        item = self.opened or self.opened_lead
         if value.isdecimal():
             number = int(value)
             item = self.items[number - 1] if 1 <= number <= len(self.items) else None
@@ -1478,6 +1559,8 @@ class HarnessApp(App[str]):
     def command_cicd(self, value: str) -> None:
         """Read workflow files only. AWS roles come from scans already on the page."""
         folder = Path(value.strip("\"'") or ".").expanduser()
+        if self.in_demo and not value:
+            folder = demo.pipeline()
         self.workflows = scan_repository(folder)
         links = tuple(link_roles(self.workflows, self.scans))
         self.items = [views.WorkflowItem(item, links) for item in self.workflows.findings]
@@ -1491,6 +1574,9 @@ class HarnessApp(App[str]):
     def command_load(self, value: str) -> None:
         """Measure AWS, or read a file with measurements."""
         session = self.session
+        if self.in_demo and not value:
+            self.show_load(read_measurements(demo.load()))
+            return
         if value:
             measurements = read_measurements(Path(value.strip("\"'")).expanduser())
             if session is not None:
@@ -1499,11 +1585,11 @@ class HarnessApp(App[str]):
             self.show_load(measurements)
             return
         if session is None:
-            self.problem("No region is set. Type /region eu-west-1, or another region.")
+            self.ask_region(lambda: self.command_load(value))
             return
         if not session.can_scan:
             self.problem(
-                "A saved snapshot is open. Add a saved load file, or type /profile to return to AWS."
+                "A saved snapshot is open. Add a saved load file, or type /new to leave it."
             )
             return
         session.begin_question()
@@ -1541,6 +1627,7 @@ class HarnessApp(App[str]):
         session = open_session(profile=None, regions=None, snapshot_path=path, expect_account=None)
         self.snapshot_name = path.name
         self.set_session(session)
+        self.show_first_step()
         self.show_findings(None)
 
     # Sessions
@@ -1689,6 +1776,10 @@ class HarnessApp(App[str]):
             self.problem("Name one or more regions, for example /region eu-west-1,us-east-1")
             return
         self.use_scope(self.profile, parse_regions(value.replace(" ", "")))
+        then, self.after_region = self.after_region, None
+        if then is not None:
+            then()
+            return
         self.show(views.notice(f"Using {', '.join(self.regions)}. Type /scan to begin."))
 
     def command_model(self, value: str) -> None:
@@ -1756,7 +1847,7 @@ class HarnessApp(App[str]):
             return
         session = self.session
         if session is None:
-            self.problem("No region is set. Type /region eu-west-1, or another region.")
+            self.ask_region(lambda: self.command_claude(value))
             return
         find_program("claude")
         with self.suspend():
@@ -1901,7 +1992,7 @@ class HarnessApp(App[str]):
             return
         session = self.session
         if session is None:
-            self.problem("No region is set. Type /region eu-west-1, or another region.")
+            self.ask_region(lambda: self.ask(question, goal))
             return
 
         def job() -> Any:

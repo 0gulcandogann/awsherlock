@@ -2,7 +2,7 @@
 
     python scripts/walk_screen.py path/to/awsherlock
 
-Opens the demo scan, asks all five kinds of models, changes the window size, stops a question,
+Looks around with --demo, opens the demo scan, asks all five kinds of models, changes the window size, stops a question,
 leaves and goes on with the session. Models are stand-ins on this computer, AWS is never asked, and
 the home folder is a temporary one. Needs pyte and ptyprocess, or pywinpty on Windows.
 """
@@ -82,10 +82,10 @@ class Models(BaseHTTPRequestHandler):
 class Page:
     """The program in a terminal, and what a person sees of it."""
 
-    def __init__(self, command: list[str], env: dict[str, str]) -> None:
+    def __init__(self, command: list[str], env: dict[str, str], cwd: str | None = None) -> None:
         self.screen = pyte.Screen(*SIZE)
         self.stream, self.lock, self.written = pyte.Stream(self.screen), Lock(), []
-        self.process = PtyProcess.spawn(command, env=env, dimensions=SIZE[::-1])
+        self.process = PtyProcess.spawn(command, cwd=cwd, env=env, dimensions=SIZE[::-1])
         self.reader = Thread(target=self.read, daemon=True)
         self.reader.start()
 
@@ -142,8 +142,17 @@ class Page:
 
 def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     """Each part ends with its name. Wherever something is missing, the page is printed."""
+    page = Page([*command, "--demo"], env, cwd=env["HOME"])  # Far away from the repository.
+    page.see("Start here", "example-webhook-handler", "example account", PROMPT)
+    page.enter("/fix")
+    page.see("update-function-url-config", PROMPT)
+    page.enter("/cicd")
+    page.see("example-webhook-role", PROMPT)
+    page.leave()
+    yield "shows a lead and its correction with --demo alone"
+
     page = Page(command, env)
-    page.see(PROMPT, "no model")
+    page.see(PROMPT, "no model", "/demo an example account")
     yield "opens"
 
     page.enter(f"/open {DEMO}")

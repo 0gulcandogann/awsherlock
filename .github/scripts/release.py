@@ -50,6 +50,9 @@ def check_tag(source: Path, tag: str | None) -> str:
     return version
 
 
+_DEMO_WORKFLOW = "/insecure-pipeline/.github/workflows/deploy.yml"
+
+
 def artifacts(dist: Path) -> tuple[str, dict[str, str]]:
     wheels = list(dist.glob("*.whl"))
     sources = list(dist.glob("*.tar.gz"))
@@ -105,12 +108,18 @@ def artifacts(dist: Path) -> tuple[str, dict[str, str]]:
         "/workflows/rules.py",
         "/collectors/codebuild.py",
         "/LICENSE",
+        "/demo.py",
+        "/demo-investigation-snapshot.json",
+        "/demo-load.json",
+        _DEMO_WORKFLOW,
     }
     for members in (names, source_names):
         if any(not any(n.endswith(required) for n in members) for required in required_members):
             raise ValueError("Missing required runtime module/template/license")
         for name in members:
             path = Path(name)
+            if name.endswith(_DEMO_WORKFLOW):
+                continue  # The one workflow file that belongs in there. Nothing runs it.
             if set(path.parts) & {
                 "tests",
                 "reports",

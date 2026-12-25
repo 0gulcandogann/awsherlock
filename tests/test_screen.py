@@ -165,7 +165,7 @@ async def test_slash_lists_commands_and_keys_choose(screen):
     assert screen.app.query_one(Prompt).value == "/coverage "
     await screen.pilot.press("escape", "ctrl+c", "/", "down", "enter")
     await screen.pilot.pause()
-    assert screen.app.history == ["/findings"]
+    assert screen.app.history == ["/scan"]
 
 
 @screen()
@@ -236,8 +236,9 @@ async def test_fix_shows_commands_for_a_number_or_the_open_finding(screen):
     await screen.enter("/fix 1")
     assert "Nothing scanned yet" in screen.page()
     await screen.enter("/scan")
-    await screen.enter("/fix")
-    assert "Name a number from the list" in screen.page()
+    await screen.enter("/fix")  # The one that "Start here" names.
+    assert "example-webhook-handler" in screen.page()
+    await screen.enter("/clear")
 
     def number(check):
         items = enumerate(screen.app.items, start=1)
@@ -255,7 +256,7 @@ async def test_fix_shows_commands_for_a_number_or_the_open_finding(screen):
     await screen.enter("/fix")
     assert "put-bucket-versioning" in screen.page()
     await screen.enter("/fix 99")
-    assert screen.page().count("Name a number from the list") == 2
+    assert screen.page().count("Name a number from the list") == 1
 
 
 @screen()
@@ -397,7 +398,7 @@ async def test_profile_and_region_problems_keep_the_page_working(screen):
     assert screen.app.profile is None and screen.app.regions == ["eu-west-1"]
     await screen.enter("/profile bare")
     await screen.enter("/scan")
-    assert "No region is set" in screen.page()
+    assert "Which region?" in screen.page()
     await screen.enter("/region not/valid")
     assert "Problem" in screen.page()
     await screen.enter("/region eu-west-1, us-east-1")
@@ -1336,7 +1337,7 @@ def test_first_page_fits_without_scrolling(size):
         words, entry, hints = (app.query_one(name).region for name in ("#hero", "#entry", "#hints"))
         assert 0 <= words.y and words.bottom < entry.y < entry.bottom < hints.y
         assert hints.bottom < app.query_one("#edition").region.y < size[1]
-        assert "/scan to begin" in str(app.query_one("#keys").render())
+        assert "/scan your own" in str(app.query_one("#keys").render())
         mark = app.backdrop.mark
         if mark is None:
             assert "awsherlock" in str(app.query_one("#hero").render())

@@ -93,12 +93,12 @@ def create_scan_context(
         ) from None
     except (SSOTokenLoadError, UnauthorizedSSOTokenError):
         raise SessionError(
-            "AWS SSO session is unavailable. Sign in again with the selected profile.",
+            "The AWS sign-in of this profile has ended.",
             recovery="sso",
         ) from None
     except (NoCredentialsError, PartialCredentialsError):
         raise SessionError(
-            "AWS credentials are missing or incomplete. Configure the AWS SDK credential chain.",
+            "No AWS sign-in was found.",
             recovery="configuration",
         ) from None
     except ClientError as error:
@@ -111,9 +111,7 @@ def create_scan_context(
             "InvalidClientTokenId",
             "SignatureDoesNotMatch",
         }:
-            message = (
-                "AWS credentials are expired or invalid. Refresh your AWS login or credentials."
-            )
+            message = "The AWS sign-in has ended or is not valid."
         else:
             message = f"AWS rejected the {operation} request. Check your AWS configuration."
         raise SessionError(
