@@ -27,7 +27,7 @@ from textual.geometry import Region, Size
 from textual.strip import Strip
 from textual.theme import Theme
 from textual.widget import Widget
-from textual.widgets import Input, Markdown, OptionList, Static
+from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from awsherlock import __version__, accepted, demo, updates
@@ -103,6 +103,13 @@ _LONG = 10  # Seconds after which the terminal rings if somebody looked away.
 FRAMES_PER_SECOND = 24
 UPDATE = "update"  # Returned when the person leaves in order to update.
 _REPAIR = "pipx install --force awsherlock"
+
+
+def written(text: str) -> Any:
+    """The text of a model. What draws it is loaded with the first answer."""
+    from textual.widgets import Markdown
+
+    return Markdown(text, open_links=False)
 
 
 class Log(VerticalScroll):
@@ -234,7 +241,7 @@ class HarnessApp(App[str]):
         self.record = sessions.Session()  # This session, as it is kept if somebody said yes.
         self.kept = False  # Whether it was written.
         self.asked_to_keep = False
-        self.writing: Markdown | None = None  # The answer while it is being written.
+        self.writing: Any = None  # The answer while it is being written.
         self._drafted, self._drafted_at = "", 0.0
         self.busy: Activity | None = None
         self.backdrop = Backdrop()
@@ -972,7 +979,7 @@ class HarnessApp(App[str]):
                 await self.go_on_writing(safe)
                 return
             self.busy.step(_WRITING, None)
-            self.writing, self._drafted = Markdown(safe, open_links=False), safe
+            self.writing, self._drafted = written(safe), safe
             self.leave_home()
             await self.query_one("#log").mount(self.writing)  # Before that it takes no more text.
 
@@ -989,7 +996,7 @@ class HarnessApp(App[str]):
     def keep_answer(self, text: str) -> None:
         """The finished text stays where it was written."""
         if self.writing is None:
-            self.show(Markdown(text, open_links=False))
+            self.show(written(text))
         else:
             self.go_on_writing(text)
             self.writing, self._drafted = None, ""
@@ -1759,7 +1766,7 @@ class HarnessApp(App[str]):
             self.show_findings(None)
         for question, answer in record.exchanges:
             self.asked = self.show(Static(Text(terminal_text(question)), classes="asked"))
-            self.show(Markdown(terminal_text(answer, multiline=True), open_links=False))
+            self.show(written(terminal_text(answer, multiline=True)))
         if self.goal is not None:
             what = f"Its goal was not met yet: {self.goal.text}\n/goal resume goes on with it."
             self.show(views.notice(what))

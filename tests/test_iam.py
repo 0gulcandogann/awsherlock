@@ -133,6 +133,7 @@ def context():
     }
     pages = {
         "get_account_authorization_details": [{"UserDetailList": [user]}, {"Policies": [managed]}],
+        "list_policies": [{"Policies": []}],
         "list_mfa_devices": [
             {"MFADevices": []},
             {"MFADevices": [{"SerialNumber": "synthetic-mfa"}]},

@@ -5,7 +5,6 @@ import hashlib
 import json
 import re
 
-from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 
 from awsherlock import __version__
 from awsherlock.correlation import resource_ref
@@ -510,19 +509,16 @@ _WORDS = {
 
 def render_evidence_html(pack: dict) -> str:
     from awsherlock.html_report import _safe_https_url
+    from awsherlock.template import fill
 
-    environment = Environment(
-        loader=PackageLoader("awsherlock", "templates"),
-        autoescape=select_autoescape(default=True),
-        undefined=StrictUndefined,
-    )
     links = {
         reference: _safe_https_url(reference)
         for finding in pack["findings"]
         for reference in finding["references"]
     }
     return (
-        environment.get_template("investigation.html").render(
+        fill(
+            "investigation.html",
             pack=pack,
             links=links,
             words=_WORDS,

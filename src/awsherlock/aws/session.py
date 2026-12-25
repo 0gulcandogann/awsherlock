@@ -15,6 +15,7 @@ from botocore.exceptions import (
     UnauthorizedSSOTokenError,
 )
 
+from awsherlock.aws.connections import read_certificates_once
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.sdk import boto3
 
@@ -56,6 +57,7 @@ def create_scan_context(
         raise SessionError("Specify either a source session or a profile, not both.")
     if source_session is not None and region is not None and source_session.region_name != region:
         raise SessionError("Region must match the supplied source session.")
+    read_certificates_once()
     operation = "caller identity"
     client_options = {"config": client_config} if client_config is not None else {}
     try:

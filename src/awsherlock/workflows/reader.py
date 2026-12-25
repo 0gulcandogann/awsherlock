@@ -3,8 +3,11 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-import yaml
+from awsherlock.later import Later
+
+yaml: Any = Later("yaml")
 
 MAX_BYTES = 1_000_000
 MAX_FILES = 500
@@ -88,7 +91,7 @@ def parse(text: str) -> Value:
     return _convert(node, remaining, 0)
 
 
-def _convert(node: yaml.Node, remaining: list[int], depth: int) -> Value:
+def _convert(node: Any, remaining: list[int], depth: int) -> Value:
     remaining[0] -= 1
     if remaining[0] < 0 or depth > MAX_DEPTH:
         raise WorkflowError("Too large or too deeply nested.")

@@ -125,7 +125,10 @@ def test_users_and_the_root_user_do_not_wait_for_the_whole_list():
         return [{"AccessKeyMetadata": []}]
 
     client.get_paginator.side_effect = lambda name: Mock(
-        paginate=(lambda: pages()) if name == "get_account_authorization_details" else keys
+        paginate={
+            "get_account_authorization_details": lambda Filter: pages(),
+            "list_policies": lambda **_: [{"Policies": []}],
+        }.get(name, keys)
     )
     client.get_login_profile.return_value = {"LoginProfile": {}}
     client.get_account_summary.side_effect = summary

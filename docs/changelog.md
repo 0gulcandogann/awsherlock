@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Scans are faster. On a live account a scan of the seven default services took 3.7 seconds instead of 6.9, and all
+  22 services 5.2 instead of 14.1, with the same result:
+  - The managed policies of AWS are read in their current version only. Before, IAM sent every old version too. Without
+    `iam:ListPolicies` and `iam:GetPolicyVersion` the scan does it as before.
+  - The list of trusted certificates is read once and not again for each connection. That used up to 17 seconds of
+    computing time in one scan. Every connection is still checked against it.
+  - Eight services are read at the same time instead of four. `--max-workers` changes that.
+- The screen opens a little sooner, because templates, YAML and Markdown are loaded when they are needed.
 - On a long page the question "Which region?" stood behind the menu. Now the menu has it as its title.
 
 ## v0.24.0 — 2026-12-26

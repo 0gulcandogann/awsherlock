@@ -1,5 +1,6 @@
 """The help pages, in the words and colors of the screen."""
 
+import sys
 from typing import Any
 
 from rich.console import Group, RenderableType
@@ -7,7 +8,6 @@ from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
 import typer
-from typer import rich_utils
 from typer.core import TyperArgument, TyperCommand, TyperGroup, TyperOption
 
 from awsherlock import __version__
@@ -162,6 +162,13 @@ class PlainCommand(TyperCommand):
 
 
 class RootHelpGroup(TyperGroup):
+    def main(self, args: Any = None, *rest: Any, **options: Any) -> Any:
+        # Typer has no other place for errors than its module, which takes a while to load. Without
+        # anything typed after the name, there can be no such error.
+        if sys.argv[1:] if args is None else args:
+            _use_plain_errors()
+        return super().main(args, *rest, **options)
+
     def format_help(self, ctx: Any, formatter: Any) -> None:
         show_program(self)
 
@@ -190,8 +197,13 @@ def show_usage_error(error: Any) -> None:
 
 
 def use_plain_pages(app: typer.Typer) -> None:
-    """Give every command these pages. Typer has no other place for errors than its module."""
+    """Give every command these pages."""
     for entry in app.registered_commands:
         entry.cls = PlainCommand
+
+
+def _use_plain_errors() -> None:
+    from typer import rich_utils
+
     rich_utils.rich_format_error = show_usage_error
     rich_utils.rich_abort_error = lambda: problem("Stopped.")

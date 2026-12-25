@@ -46,7 +46,7 @@ FORBIDDEN = {
 }
 
 
-SERVICES_AT_ONCE = 4  # Unless somebody asks for another number.
+SERVICES_AT_ONCE = 8  # Unless somebody asks for another number. More did not make scans faster.
 
 
 class SnapshotError(ValueError):
