@@ -18,6 +18,8 @@ SHOWN = {  # What the text promises for the line.
     "/cis": ("The root user has no access keys", "2 fails"),
     "/coverage": ("Server access logging",),
     "/report walkthrough.html": ("Report saved",),
+    "/keep on": ("Sessions stay on this computer",),
+    "/resume 1": ("This session is from just now", "● 4 high"),
 }
 
 

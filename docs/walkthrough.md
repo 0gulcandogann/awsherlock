@@ -11,7 +11,8 @@ awsherlock
 ```
 
 Before an audience: make the terminal at least 150 columns wide, choose `/theme dark` or `/theme light`
-for the room, and go through it once. `/clear` brings back the first page.
+for the room, and go through it once. `/new` brings back an empty first page. If you have kept sessions of
+a real account, leave out part 7: the list shows your own questions and profile names.
 
 ## 1. A list is not an answer
 
@@ -75,6 +76,17 @@ them on the clipboard. AWSherlock runs none of them.
 `/coverage` says what could not be read, why, and which permission is missing. The report is one HTML file
 that works offline.
 
+## 7. Go on tomorrow
+
+```text
+/keep on
+/new
+/resume 1
+```
+
+`/new` is an empty page, and `/resume 1` brings the findings back. After closing the program,
+`awsherlock --resume` lists the sessions. Without a yes nothing is kept, and `/keep off` deletes everything that was.
+
 ## With your own account
 
 ```text
@@ -90,7 +102,11 @@ identity that can only read, with `SecurityAudit` and `CloudWatchReadOnlyAccess`
 
 `/model` lists the AI plans on your computer. Then ask in your own words, for example "What should I correct
 first, and why?". The answer names the findings it relies on, and AWSherlock checks that they exist. What
-you ask about goes to the model you chose.
+you ask about goes to the model you chose, and it counts against your plan or is billed.
+
+With `/model claude` the question opens Claude Code. Type `/exit` there when it has answered, and the answer
+is on AWSherlock's page. Try it once before you show it: in a new folder Claude Code first asks whether you
+trust it.
 
 ## If somebody asks
 
