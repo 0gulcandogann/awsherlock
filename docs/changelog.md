@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Everything happens on the screen now.** `leads`, `paths`, `cis`, `fix`, `diff`, `coverage`, `load`, `agent`,
+  `claude`, `snapshot`, `profiles`, `whoami` and `guide` are no commands any more. Typing one says where it is on
+  the screen. `awsherlock --help` fits on one page.
+- For CI, `awsherlock scan` and `awsherlock cicd` stay. They write JSON, or SARIF for `scan`, also without
+  `--output`. The JSON and the exit codes did not change. A person who types them in a terminal is sent to the
+  screen. HTML reports come from `/report`.
+- Not possible in this version: scanning an organization, suppressions, the checks of owners and approvals,
+  `history` and `investigate`. They are planned for the screen. `--preview`, `--list-checks`, `--list-services`,
+  `--describe-check`, `--measurements-file`, `--stats` and `--verbose` are gone.
+- What you typed stands on a raised block with a purple edge, so it is easy to find between the answers.
+- `scan` refuses an existing `--report-file` before it asks AWS, with exit code 2.
 - Trails without a KMS key for their log files (`AWSH-CT-005`, LOW, in every scan). On request with `rds`:
   databases that do not install minor upgrades by themselves (`AWSH-RDS-004`, MEDIUM) and databases in one
   Availability Zone (`AWSH-RDS-005`, LOW).

@@ -1,44 +1,31 @@
-# Output contracts in the current main source
+# Output contracts
 
-This records current behavior for automation. Each artifact has its own version.
-A plain scan selects seven services; eleven services are supported. Lead Delta
-is an explicitly opt-in diff document extension, not a snapshot schema change.
+What other programs can rely on. `awsherlock scan` and `awsherlock cicd` are the only commands that write for
+them, see [In CI](reference.md#in-ci).
 
-## Exit statuses
+## Exit codes
 
-| Status | `scan` | `diff` |
+| Code | Means |
+| --- | --- |
+| `0` | Everything was read. There can be findings, unless `--fail-on` was given |
+| `1` | Something could not be read, or an error occurred. This comes before `3` |
+| `2` | An option or value is not valid |
+| `3` | There is a finding at the level of `--fail-on`, and everything was read |
+
+A denied request or a missing fact never counts as passed.
+
+## Versions
+
+`schema_version` is an integer, and every artifact has its own.
+
+| Artifact | From | Version |
 | --- | --- | --- |
-| `0` | Completed selected scan, even if findings exist, unless `--fail-on` is met. | Completed comparison, even if changes exist, unless `--fail-on new` is met. |
-| `1` | Incomplete coverage, denied/missing collection, unreadable input or output failure. Incomplete coverage takes precedence over `--fail-on`. | Missing/unreadable input or incomplete comparison with `--fail-on new`. |
-| `2` | Invalid command-line option or value. | Invalid command-line option or value. |
-| `3` | Complete scan has an unsuppressed finding at the requested `--fail-on high` or `critical` threshold. | `--fail-on new` found a new finding with sufficient coverage. |
-
-Other commands may have command-specific outcomes. Ctrl+C in the guided or
-update flow exits `130`. A zero exit status does not mean zero findings; inspect
-the report and coverage. An `AccessDenied` or missing required fact never
-counts as a passing security check.
-
-## Machine-readable versions
-
-`schema_version` is an **integer** in the artifacts below. The version applies
-to each artifact, not to every output produced by AWSherlock.
-
-| Artifact | Producer | Current top-level version | Notes |
-| --- | --- | --- | --- |
-| Snapshot | `snapshot` or `scan --save-snapshot` | `2` | New captures add normalized positive `relationships`; v1 remains readable. Strict reader validation; older snapshots remain readable with incomplete coverage for unsupported evidence. |
-| Scan preview | `scan --preview --preview-format json` | `1` | `kind: scan-preview`; describes intended scope before collection. |
-| Snapshot diff | `diff --output json` | `1` | `kind: snapshot-diff`; incomplete after-coverage can make a disappearance `UNKNOWN`. |
-| Snapshot diff with Lead Delta | `diff --include-leads --output json` | `2` | Opt-in only; adds separate `lead_delta` object v1/policy v1. [Lead Delta contract](lead-delta.md). Finding thresholds and snapshot schemas are unchanged. |
-| Finding history | `history --output json` | `1` | `kind: finding-history`. |
-| Investigation leads | `leads --output json` | `2` | `kind: investigation-leads`; seven patterns. Lead Delta does not change these rules or IDs. |
-| Investigation Evidence Pack | `investigate --output json` | `1` | `kind: investigation-evidence-pack`; exact-one-Lead minimized offline export. COMPLETE export exits 0; PARTIAL export or fatal runtime error exits 1; usage errors exit 2. HTML requires `--report-file`. [Evidence Pack contract](investigation-evidence-pack.md). |
-| Contextual investigations | `investigate --contextual --output json` | `1` | `kind: contextual-investigations`; separate priority policy v1, traceable conditions and references. Optional exact `--lead-id` selection. Incomplete artifact exits 1; provisional priority alone does not. [Contextual schema](contextual-investigations.md). |
-| Coverage Diagnostics | `coverage --output json` | `1` | `kind: coverage-diagnostics`; offline evidence-derived limitations and positive-observation context. COMPLETE is recorded evaluation status, never an account security PASS or inventory-completeness claim. |
-| Identity view, `--view all` | `identities --output json` | `1` | `kind: identity-view`. |
-| Filtered identity view | `identities --view ai\|unowned\|stale\|shared --output json` | `2` | Also includes view and match counts. |
-| SDK measurements | `scan --measurements-file` | `1` | Counts SDK invocations, not HTTP attempts or retries. |
-| Suppression input | `scan --suppressions-file` | `1` | Input document, not a report. |
-| Identity declaration input | `scan --identity-inventory` | `1` | Input document, not a report; requires `--identity-governance`. |
+| Saved scan | `/save`, `--save-snapshot` | `2`. Version 1 is still read |
+| Workflow findings | `awsherlock cicd` | `1`, `kind: workflow-scan` |
+| Comparison of two scans | Used by `/diff` | `1`, or `2` with a [comparison of leads](lead-delta.md) |
+| Leads | Used by `/leads` | `2`, `kind: investigation-leads` |
+| Contextual investigations | Used by the page of a lead and the HTML report | `1`, see its [schema](contextual-investigations.md) |
+| Evidence pack, history, identity view, suppressions | Functions without a page yet | `1`, see the [evidence pack](investigation-evidence-pack.md) |
 
 The normal finding report JSON currently has `metadata`, `coverage`,
 `findings` and `summary`, with optional `identities` and `suppressions`; it

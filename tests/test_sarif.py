@@ -98,13 +98,12 @@ def test_offline_cli_sarif_stdout_file_and_no_overwrite(snapshot, monkeypatch, t
     assert first.exit_code == 1 and destination.is_file()
     saved = destination.read_bytes()
     second = runner.invoke(app, args)
-    assert second.exit_code == 1 and destination.read_bytes() == saved
+    assert second.exit_code == 2 and destination.read_bytes() == saved
     factory.assert_not_called()
 
 
 def test_sarif_invalid_options_and_help():
     runner = CliRunner()
-    assert runner.invoke(app, ["scan", "--output", "sarif", "--summary-only"]).exit_code == 2
     assert runner.invoke(app, ["scan", "--output", "bogus"]).exit_code == 2
     help_result = runner.invoke(app, ["scan", "--help"])
     assert help_result.exit_code == 0

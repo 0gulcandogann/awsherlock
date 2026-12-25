@@ -1,14 +1,11 @@
 """Findings by the CIS AWS Foundations Benchmark: strict about what counts as passed."""
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from typer.testing import CliRunner
 
-from awsherlock.cli import app
-from awsherlock.compliance import REQUIREMENTS, SERVICES, Status, benchmark, to_dict
+from awsherlock.compliance import REQUIREMENTS, SERVICES, Status, benchmark
 from awsherlock.registry import SERVICE_SPECS
 
 DEMO = Path(__file__).resolve().parents[1] / "examples/demo-investigation-snapshot.json"
@@ -78,26 +75,6 @@ def test_global_findings_of_several_regions_count_once():
     twice = [report(finding("AWSH-IAM-004", "ann", None)) for _ in range(2)]
     result = next(r for r in benchmark(twice) if r.requirement.number == "1.9")
     assert result.status is Status.FAIL and len(result.findings) == 1
-
-
-def test_command():
-    run = CliRunner().invoke(app, ["cis", str(DEMO)], env={"COLUMNS": "200"})
-    assert run.exit_code == 0 and "not a certification" in run.output
-    assert "UNKNOWN 2.2.1" in run.output and "rds was not scanned" in run.output
-    data = json.loads(CliRunner().invoke(app, ["cis", str(DEMO), "--output", "json"]).output)
-    imds = next(row for row in data["requirements"] if row["number"] == "5.7")
-    assert imds["status"] == "FAIL" and imds["resources"] == ["i-00000000000000001"]
-    assert sum(data["summary"].values()) == 28 and data == json.loads(json.dumps(data))
-    assert to_dict([])["requirements"] == []
-    assert CliRunner().invoke(app, ["cis", "missing.json"]).exit_code == 1
-
-
-def test_command_refuses_two_accounts(tmp_path):
-    text = DEMO.read_text(encoding="utf-8").replace("000000000000", "111122223333")
-    other = tmp_path / "other.json"
-    other.write_text(text, encoding="utf-8")
-    run = CliRunner().invoke(app, ["cis", str(DEMO), str(other)])
-    assert run.exit_code != 0 and "different accounts" in run.output
 
 
 def test_without_a_trail_there_are_no_validated_log_files():

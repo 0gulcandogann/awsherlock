@@ -56,12 +56,12 @@ AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS
 | `/cis` | 28 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
 | `/report` | Everything in one HTML file that works offline |
 
-The same works without the screen, for example in CI. These exit with 3 if there is a finding of high
-severity or above, and with 1 if something could not be read:
+Everything happens on the screen. Only for CI, two commands write JSON or SARIF. They exit with 3 if there is a
+finding of high severity or above, and with 1 if something could not be read:
 
 ```bash
-awsherlock scan --profile production --output json --fail-on high
-awsherlock cicd . --fail-on high
+awsherlock scan --profile production --fail-on high > findings.json
+awsherlock cicd . --fail-on high > pipelines.json
 ```
 
 ## Fixes you run yourself

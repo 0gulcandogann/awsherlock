@@ -211,10 +211,10 @@ def test_refusal_falls_back_to_the_second_model(make):
     assert "eu.anthropic.claude-opus-4-8" in server.urls[1]
 
 
-def test_double_refusal_points_to_the_plain_scan(make):
+def test_double_refusal_points_to_the_findings(make):
     loop, _ = make(REFUSAL, REFUSAL)
     answer = loop.ask("Risky?")
-    assert "declined" in answer.stopped and "awsherlock scan" in answer.stopped
+    assert "declined" in answer.stopped and "/findings" in answer.stopped
 
 
 def test_cut_off_answer_is_reported(make):

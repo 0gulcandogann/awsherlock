@@ -9,12 +9,10 @@ from botocore import xform_name
 import botocore.session
 from botocore.validate import ParamValidator
 import pytest
-from typer.testing import CliRunner
 
 from awsherlock.agent import prompt
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.agent.tools import build_tools
-from awsherlock.cli import app
 from awsherlock.fixes import _CLI_NAMES, _WRITERS, Fix, fix_for, to_markdown
 from awsherlock.models import Finding, Severity
 from awsherlock.registry import SERVICE_SPECS
@@ -166,19 +164,6 @@ def test_names_that_a_shell_could_act_on_get_no_command(name):
 def test_a_hostile_arn_is_refused_too():
     evidence = {"urls": [{"arn": f"{FUNCTION}$(id)", "auth": "NONE"}]}
     assert not fix_for(finding("AWSH-LAMBDA-001", evidence=evidence)).change
-
-
-def test_command_writes_markdown_and_filters():
-    def run(*options):
-        return CliRunner().invoke(app, ["fix", str(DEMO), *options])
-
-    assert run().output.count("\n## ") == 8
-    one = run("--check", "AWSH-S3-003").output
-    assert one.count("\n## ") == 1 and "put-bucket-versioning" in one
-    assert run("--resource", "example-batch-role").output.count("\n## ") == 1
-    nothing = run("--check", "AWSH-S3-005")
-    assert nothing.exit_code == 1 and "No finding matches" in nothing.output
-    assert CliRunner().invoke(app, ["fix", "missing.json"]).exit_code == 1
 
 
 def test_agent_gets_the_same_commands_and_is_told_to_use_them():

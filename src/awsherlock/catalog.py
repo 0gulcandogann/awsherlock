@@ -31,7 +31,7 @@ def describe_check(check_id: str) -> dict[str, str] | None:
                 "Service": "GitHub Actions workflow files",
                 "Required fact": "A readable file in .github/workflows",
                 "Remediation": check.remediation,
-                "Scope": "Local files only; run awsherlock cicd. GitHub settings, job "
+                "Scope": "Local files only, with /cicd. GitHub settings, job "
                 "conditions and approvals are not evaluated.",
             }
     from awsherlock.load.rules import CHECKS as LOAD_CHECKS
@@ -44,6 +44,6 @@ def describe_check(check_id: str) -> dict[str, str] | None:
                 "Service": "Load and scaling",
                 "Required fact": "14 days of CloudWatch metrics",
                 "Remediation": check.remediation,
-                "Scope": "Run awsherlock load. Causes, cost and short spikes are not evaluated.",
+                "Scope": "Needs /load. Causes, cost and short spikes are not evaluated.",
             }
     return None

@@ -1,6 +1,6 @@
 # Real-AWS validation matrix
 
-[README](../README.md) · [Pilot procedure](pilot.md) · [Checks and permissions](reference.md#checks-and-permissions)
+[README](../README.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
 evaluation pipeline. There are 78 registered checks: 40 default, six opt-in
@@ -168,8 +168,8 @@ logged content, and AgentCore is not a registered check service.
 
 ## IAM — opt-in governance
 
-Use `--identity-governance`; the last two checks require approval evidence from
-`--identity-inventory`. Without it they are not approval PASS. Governance policy
+These checks cannot be started in this version. The last two require approval evidence. Without it they are
+not approval PASS. Governance policy
 joins enrich existing IAM policy checks instead of introducing duplicate rules.
 
 | Check | Finding trigger / evidence | Required evidence/reads | Positive / negative pilot pair | Detection limit |
@@ -186,10 +186,10 @@ Optional governance context reads: `cloudtrail:LookupEvents` for bounded regiona
 `bedrock-agentcore:ListAgentRuntimes`, `bedrock-agentcore:GetAgentRuntime` for
 metadata role bindings; `access-analyzer:ListAnalyzers`,
 `access-analyzer:ListFindings`, `access-analyzer:GetFinding` for existing analyzer
-V2 evidence. Enable only with the corresponding CLI switches. This is context
+V2 evidence. This is context
 for the six checks, not extra checks. Native bindings, declarations and observed
 callers remain separate; external/shared application actors may remain unknown.
-The additional `--identity-ai-production` switch requires
+Routing of AgentCore in production requires
 `bedrock-agentcore:ListAgentRuntimeEndpoints` and
 `bedrock-agentcore:GetAgentRuntimeEndpoint`, and reuses
 `bedrock-agentcore:GetAgentRuntime` for each exact `liveVersion` or
@@ -198,15 +198,8 @@ traffic, successful invocation, reachability or effective permissions.
 
 ## Missing-data and orchestration scenarios (apply to every row)
 
-Coverage Intelligence is an offline interpretation layer over the saved
-snapshot and its normal evaluation report. Validate `awsherlock coverage
-snapshot.json` in console and JSON modes for schema-v1 relationship capability,
-schema-v2 positive-only relationships, AccessDenied, throttling, invalid
-responses, evaluation gaps, page/time budgets and absent registered services.
-The version-1 `coverage-diagnostics` output must never turn missing Findings or
-Relationships into a PASS or absence claim, copy raw issue details, or treat an
-unknown operation as validated provenance. Output files are exclusive-create;
-serial and parallel equivalent evidence must render identical diagnostic JSON.
+`/coverage` says in words what a scan could not check. It must never turn a missing finding or relationship into
+"passed" or "there is none", and never show the raw text of an AWS error.
 
 1. Deny the row's detail read using an independently managed pilot role, or use a
    mocked fixture. Confirm an issue and incomplete coverage, no negative/PASS

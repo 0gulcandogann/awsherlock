@@ -80,24 +80,6 @@ def stack(*cards: Card) -> Group:
     return Group(*(part for card in cards for part in (card, Text())))
 
 
-class Asked:
-    """What a person typed, with a dotted line below."""
-
-    def __init__(self, text: str) -> None:
-        self.text = text
-
-    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
-        words = Text(self.text, style=f"bold {PURPLE}", overflow="fold")
-        room = max(1, options.max_width - 3)
-        lines = words.wrap(console, room)
-        for index, line in enumerate(lines):
-            line.rstrip()
-            yield Text.assemble((DOTS * 2 + " " if index == 0 else "   ", ORANGE), line, end="")
-            yield _LINE
-        yield two_inks("⠉" * (3 + max(cell_len(line.plain) for line in lines)))
-        yield _LINE
-
-
 def meter(share: float, width: int, ink: str) -> Text:
     """A dotted bar. Anything above zero shows at least one step."""
     filled = max(1, round(width * share)) if share > 0 else 0

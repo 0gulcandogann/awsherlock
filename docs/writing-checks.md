@@ -1,15 +1,14 @@
 # Writing a security check
 
 Start with a narrow, testable risk statement and an agreed stable check ID.
-Existing IDs are visible through `awsherlock --list-checks` and
-`awsherlock --describe-check AWSH-S3-001`; do not reuse an ID for different
+Existing IDs are in the [reference](reference.md#checks-and-permissions); do not reuse an ID for different
 semantics. The current registered catalog lives in
 [`registry.py`](../src/awsherlock/registry.py); `scanner.py` and `catalog.py`
 expose it to scanning and discovery. New checks require an approved
 scope change; this guide is not permission to extend v0.1 on its own.
 
 The data path is: credential/session layer → `ScanContext` → collector →
-normalized `Resource.data` fact → rule → `Finding` → console/JSON/HTML. A
+normalized `Resource.data` fact → rule → `Finding` → screen/JSON/HTML. A
 collector uses the context's session, never a separate boto3 session or AWS
 write operation. Normalize only the fields required for the check; avoid raw
 policies, credentials, secret values and unbounded event data. Follow an

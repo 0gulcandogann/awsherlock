@@ -304,11 +304,18 @@ def test_cross_process_hash_randomization_preserves_json_bytes():
     import sys
 
     fixture = Path(__file__).parent / "fixtures" / "contextual-ec2-v2.json"
+    code = (
+        "import sys; from pathlib import Path\n"
+        "from awsherlock.investigation_engine import build_investigations as build\n"
+        "from awsherlock.investigation_engine import render_investigations_json as render\n"
+        "from awsherlock.snapshot import read_snapshot\n"
+        "print(render(build(read_snapshot(Path(sys.argv[1])))))"
+    )
     outputs = []
     for seed in ("1", "41", "203"):
         env = {**os.environ, "PYTHONHASHSEED": seed}
         process = subprocess.run(
-            [sys.executable, "-m", "awsherlock", "investigate", str(fixture), "--contextual"],
+            [sys.executable, "-c", code, str(fixture)],
             env=env,
             capture_output=True,
             check=True,

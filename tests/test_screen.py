@@ -1272,12 +1272,19 @@ def test_activity_lists_finished_steps_and_the_current_one():
     assert views.took("Thinking", 12.4).plain == "✓ Thought for 12s"
 
 
-def test_typed_lines_get_a_dotted_line_as_long_as_the_text():
-    lines = at_width(cards.Asked("/scan iam"), 60)
-    assert lines == ["⠶⠶ /scan iam", "⠉" * 12]
-    lines = at_width(cards.Asked("Which role should I fix first in this account?"), 24)
-    assert len(lines) == 4 and lines[0].startswith("⠶⠶ Which") and lines[1].startswith("   ")
-    assert len(lines[-1]) == max(map(len, lines[:-1])) <= 24
+@screen(size=(60, 40))
+async def test_a_typed_line_is_a_raised_block_in_line_with_the_answer(screen):
+    question = "Which role should I fix first in this account, and what may break? [bold]"
+    await screen.enter(question)  # No model is chosen, so it stays without an answer.
+    block = screen.app.query_one(".asked")
+    assert block.styles.background.hex == theme.RAISED and block.region.width == 52
+    rows = [row for row in cells(screen.app) if any(back == theme.RAISED for _, back in row)]
+    assert len(rows) == block.region.height >= 4
+    lines = ["".join(letter for letter, back in row if back == theme.RAISED) for row in rows]
+    words = [line.strip("▌ ") for line in lines if line.strip("▌ ")]
+    assert " ".join(words) == question
+    starts = {line.index(word) for line, word in zip(lines[1:], words)}
+    assert starts == {3}  # As many columns as every answer.
 
 
 def test_boxes_have_the_two_colors_of_the_title():
@@ -1379,7 +1386,7 @@ def test_only_a_person_at_a_terminal_gets_the_screen(monkeypatch):
 def test_bare_command_opens_the_screen_or_prints_help(monkeypatch):
     opened = []
     monkeypatch.setattr("awsherlock.screen.app.run_screen", lambda start: opened.append(start))
-    assert "Usage" in CliRunner().invoke(cli, []).output and opened == []
+    assert "Everything happens there" in CliRunner().invoke(cli, []).output and opened == []
     monkeypatch.setattr("awsherlock.cli.opens_screen", lambda: True)
     for options in ([], ["--resume"], ["-c"]):
         result = CliRunner().invoke(cli, options)
@@ -1446,8 +1453,13 @@ async def test_an_answer_stays_in_view_when_the_window_changes_later(screen):
     await screen.enter("/scan")
     await screen.enter("/profile")
     asked = app.asked
-    app._following = 0.0  # As a second later.
     log = app.query_one("#log")
+    for _ in range(60):  # A busy computer needs longer to lay the page out.
+        if round(log.scroll_y) == log.max_scroll_y:
+            break
+        app.show_answer()
+        await screen.pilot.pause(0.05)
+    app._following = 0.0  # As a second later.
     assert round(log.scroll_y) == log.max_scroll_y
     await resize(90, 24)
     assert round(log.scroll_y) == min(log.max_scroll_y, round(asked.virtual_region.y))

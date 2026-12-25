@@ -11,7 +11,7 @@ from functools import lru_cache
 import math
 import random
 
-from awsherlock.branding import ASCII_WORDMARK, BANNER
+from awsherlock.screen.drawing import ASCII_WORDMARK, BANNER
 from awsherlock.screen.theme import NIGHT, ORANGE, PAPER, PURPLE
 
 RGB = tuple[int, int, int]

@@ -67,8 +67,11 @@ commands and background work, `views.py` turns existing results into text, and `
 `backdrop.py` paints the particles into empty cells as Textual's last drawing step, and between
 Textual's updates writes only the changed dots straight to the terminal. It uses a private class
 and the app's private `_display`, so check both when Textual is upgraded. It reuses `agent/session.py`, so scans, limits and answer
-checks match `awsherlock agent`. AWS text is always passed as literal text, never markup.
-Textual is imported only here. See the
+checks are the same for every model. AWS text is always passed as literal text, never markup.
+Textual is imported only here, and by no command.
+
+`cli.py` opens the screen for a person. For other programs it has `scan`, `cicd` and `mcp`, which the help page
+does not list. `terminal.py` prints the few lines there are without the screen, in the same colors. See the
 [design](superpowers/specs/2026-12-23-harness-screen-design.md).
 
 `updates.py` asks PyPI for the newest version at most every four hours, only for a person at the screen,

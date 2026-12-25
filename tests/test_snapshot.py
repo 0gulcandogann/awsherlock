@@ -1,8 +1,5 @@
 from datetime import datetime, timezone
-from unittest.mock import Mock
 import pytest
-from typer.testing import CliRunner
-from awsherlock.cli import app
 from awsherlock.collectors.common import CollectionResult, CollectionIssue
 from awsherlock.models import (
     Relationship,
@@ -223,14 +220,3 @@ def test_duplicate_json_keys(tmp_path):
     path.write_text('{"schema_version":1,"schema_version":2}')
     with pytest.raises(SnapshotError):
         read_snapshot(path)
-
-
-def test_snapshot_cli(snapshot, monkeypatch, tmp_path):
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", Mock())
-    monkeypatch.setattr("awsherlock.cli.capture_snapshot", Mock(return_value=snapshot))
-    path = tmp_path / "new.json"
-    result = CliRunner().invoke(app, ["snapshot", "--services", "s3", "--output", str(path)])
-    assert result.exit_code == 1  # Coverage is partial, but snapshot remains useful.
-    assert path.exists()
-    assert "incomplete" in result.output
-    assert "session" not in path.read_text()
