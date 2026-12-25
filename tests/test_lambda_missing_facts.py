@@ -1,5 +1,6 @@
 """Lambda missing-fact explanations preserve coverage and offline safety."""
 
+from awsherlock.reporting import render_html
 import json
 from unittest.mock import Mock
 
@@ -159,11 +160,7 @@ def test_offline_json_console_html_explain_without_authenticating(
         for issue in issues
     )
     assert "secret-marker" not in result.stdout
-    console = runner.invoke(app, ["scan", str(path), "--no-progress"])
-    assert console.exit_code == 1 and "AWSH-LAMBDA-002 requires role_policies" in console.output
-    assert "secret-marker" not in console.output
-    html = tmp_path / "report.html"
-    result = runner.invoke(app, ["scan", str(path), "--output", "html", "--report-file", str(html)])
-    assert result.exit_code == 1 and "AWSH-LAMBDA-002 requires role_policies" in html.read_text()
-    assert "secret-marker" not in result.output + html.read_text()
+    html = render_html(evaluate_snapshot(read_snapshot(path)))
+    assert "AWSH-LAMBDA-002 requires role_policies" in html
+    assert "secret-marker" not in html
     factory.assert_not_called()

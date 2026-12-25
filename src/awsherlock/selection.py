@@ -11,7 +11,7 @@ def parse_check_selection(value: str | None) -> list[str] | None:
     selected = list(dict.fromkeys(part.strip().upper() for part in value.split(",")))
     known = {identifier for identifier, _, _ in check_catalog()}
     if not selected or any(identifier not in known for identifier in selected):
-        raise ValueError("Use comma-separated registered check IDs; see awsherlock --list-checks.")
+        raise ValueError("Use comma-separated check IDs, for example AWSH-S3-001,AWSH-IAM-001.")
     return selected
 
 

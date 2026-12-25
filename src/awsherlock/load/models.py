@@ -139,7 +139,7 @@ def read_measurements(path: Path) -> list[Measurement]:
     try:
         return measurements_from_document(document)
     except (KeyError, TypeError, ValueError, AttributeError):
-        raise LoadError("This is not a load file saved by awsherlock load --save.") from None
+        raise LoadError("This is not a file with load measurements.") from None
 
 
 def measurements_from_document(document: dict) -> list[Measurement]:

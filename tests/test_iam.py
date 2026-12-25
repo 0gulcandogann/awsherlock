@@ -197,7 +197,7 @@ def test_cli_iam(context, monkeypatch):
     monkeypatch.setattr("awsherlock.cli.create_scan_context", Mock(return_value=context))
     result = CliRunner().invoke(app, ["scan", "--services", "iam"])
     assert result.exit_code == 0
-    assert "Scan coverage" in result.output and "COMPLETE" in result.output
+    assert json.loads(result.stdout)["coverage"][0]["status"] == "COMPLETE"
     assert "synthetic-key-marker" not in result.output
 
 

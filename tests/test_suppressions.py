@@ -2,15 +2,11 @@
 
 import json
 from datetime import date
-from unittest.mock import Mock
 
 import pytest
-from typer.testing import CliRunner
 
-from awsherlock.cli import app
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.reporting import render_html
-from awsherlock.snapshot import write_snapshot
 from awsherlock.suppressions import SuppressionError, apply_suppressions, read_suppressions
 from test_diff import sample
 
@@ -98,45 +94,3 @@ def test_duplicate_json_and_identity_rejected(tmp_path):
     )
     with pytest.raises(SuppressionError, match="Duplicate"):
         read_suppressions(path)
-
-
-def test_offline_cli_json_preserves_findings_no_aws(monkeypatch, tmp_path):
-    session = Mock(side_effect=AssertionError("No AWS calls"))
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", session)
-    snapshot_path = tmp_path / "facts.json"
-    suppressions_path = tmp_path / "suppressions.json"
-    write_snapshot(sample(False), snapshot_path)
-    suppressions_path.write_text(
-        json.dumps({"schema_version": 1, "suppressions": [entry()]}), encoding="utf-8"
-    )
-    runner = CliRunner()
-    result = runner.invoke(
-        app,
-        [
-            "scan",
-            str(snapshot_path),
-            "--output",
-            "json",
-            "--suppressions-file",
-            str(suppressions_path),
-        ],
-    )
-    assert result.exit_code == 0
-    data = json.loads(result.stdout)
-    assert len(data["findings"]) == 1 and data["summary"]["suppressed"] == 1
-    assert "SecretAccessKey" not in result.stdout
-    assert (
-        runner.invoke(
-            app,
-            [
-                "scan",
-                str(snapshot_path),
-                "--output",
-                "sarif",
-                "--suppressions-file",
-                str(suppressions_path),
-            ],
-        ).exit_code
-        == 2
-    )
-    session.assert_not_called()

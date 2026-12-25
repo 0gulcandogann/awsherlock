@@ -189,7 +189,7 @@ def test_working_copy_is_left_alone(monkeypatch):
         ("--update-main", None, __version__, None, 0, "from GitHub main"),
         ("--update", subprocess.CalledProcessError(1, "pip"), "", None, 1, "did not finish"),
         ("--update", OSError(), "", None, 1, "did not finish"),
-        ("--update", KeyboardInterrupt(), "", None, 130, "cancelled"),
+        ("--update", KeyboardInterrupt(), "", None, 130, "Stopped"),
     ],
 )
 def test_update_says_what_really_happened(

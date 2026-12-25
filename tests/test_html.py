@@ -1,11 +1,7 @@
 from dataclasses import replace
 from html.parser import HTMLParser
-from unittest.mock import Mock
-from typer.testing import CliRunner
-from awsherlock.cli import app
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.reporting import render_html
-from awsherlock.snapshot import write_snapshot
 
 
 class Elements(HTMLParser):
@@ -46,17 +42,3 @@ def test_html_empty(snapshot):
     snapshot.services["s3"].issues.clear()
     html = render_html(evaluate_snapshot(snapshot))
     assert "No findings were produced" in html
-
-
-def test_html_cli_offline(snapshot, monkeypatch, tmp_path):
-    path = tmp_path / "snapshot.json"
-    output = tmp_path / "report.html"
-    write_snapshot(snapshot, path)
-    factory = Mock(side_effect=AssertionError("No AWS session for HTML from snapshot"))
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", factory)
-    result = CliRunner().invoke(
-        app, ["scan", str(path), "--output", "html", "--report-file", str(output)]
-    )
-    assert result.exit_code == 1
-    assert output.read_text(encoding="utf-8").startswith("<!doctype html>")
-    factory.assert_not_called()

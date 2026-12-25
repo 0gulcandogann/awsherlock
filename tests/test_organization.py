@@ -1,22 +1,19 @@
 from dataclasses import replace
 from unittest.mock import Mock
-import json
 
 import pytest
 from botocore.exceptions import ClientError
-from typer.testing import CliRunner
 
 from awsherlock.aws.session import SessionError
-from awsherlock.cli import app
 from awsherlock.organization import scan_organization
-from awsherlock.reporting import render_html, render_json, render_console
+from awsherlock.reporting import render_html, render_json
 
 
 def account(number, state="ACTIVE"):
     return {"Id": f"{number:012}", "Name": f"Example {number}", "State": state}
 
 
-def test_multiple_accounts_and_failures(s3_context, snapshot, monkeypatch, capsys):
+def test_multiple_accounts_and_failures(s3_context, snapshot, monkeypatch):
     s3_context.session.client.return_value.get_paginator.return_value.paginate.return_value = [
         {"Accounts": []},
         {"Accounts": [account(1), account(2)]},
@@ -57,8 +54,6 @@ def test_multiple_accounts_and_failures(s3_context, snapshot, monkeypatch, capsy
     }
     assert "AccessDenied" in render_json(report)
     assert "SUSPENDED" in render_html(report)
-    render_console(report)
-    assert "000000000002" in capsys.readouterr().err
 
 
 def test_discovery_failure_preserves_discovered_accounts(s3_context, monkeypatch):
@@ -86,19 +81,3 @@ def test_malformed_account_is_visible(s3_context, raw):
         {"Accounts": [raw]}
     ]
     assert scan_organization(s3_context, ["s3"]).incomplete
-
-
-def test_organization_cli(s3_context, monkeypatch):
-    s3_context.session.client.return_value.get_paginator.return_value.paginate.return_value = [
-        {"Accounts": []}
-    ]
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", Mock(return_value=s3_context))
-    result = CliRunner().invoke(
-        app, ["scan", "organization", "--profile", "audit", "--output", "json"]
-    )
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["metadata"]["accounts"] == []
-    assert CliRunner().invoke(app, ["scan", "--role-name", "Reader"]).exit_code == 2
-    assert (
-        CliRunner().invoke(app, ["scan", "organization", "--role-name", "bad name"]).exit_code == 1
-    )

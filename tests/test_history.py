@@ -1,16 +1,11 @@
 """Observed timestamps require explicit, ordered snapshot inputs."""
 
-import json
 from dataclasses import replace
 from datetime import timedelta
-from unittest.mock import Mock
 
 import pytest
-from typer.testing import CliRunner
 
-from awsherlock.cli import app
 from awsherlock.history import HistoryError, finding_history, render_history_json
-from awsherlock.snapshot import write_snapshot
 from test_diff import sample
 
 
@@ -60,23 +55,3 @@ def test_multiple_observations_and_zero_findings():
 def test_invalid_history_scope_or_order(snapshots):
     with pytest.raises(HistoryError):
         finding_history(snapshots)
-
-
-def test_offline_cli_json_no_aws_and_invalid_inputs(monkeypatch, tmp_path):
-    session = Mock(side_effect=AssertionError("History must not contact AWS"))
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", session)
-    before, after = tmp_path / "before.json", tmp_path / "after.json"
-    write_snapshot(sample(False), before)
-    write_snapshot(later(sample(True)), after)
-    runner = CliRunner()
-    result = runner.invoke(app, ["history", str(before), str(after), "--output", "json"])
-    assert result.exit_code == 0, result.output
-    data = json.loads(result.stdout)
-    assert data["findings"][0]["first_scan_id"] == "sample"
-    assert "SecretAccessKey" not in result.stdout
-    assert runner.invoke(app, ["history", str(before)]).exit_code == 2
-    assert (
-        runner.invoke(app, ["history", str(before), str(after), "--output", "xml"]).exit_code == 2
-    )
-    assert runner.invoke(app, ["history", str(before), str(tmp_path / "missing")]).exit_code == 1
-    session.assert_not_called()

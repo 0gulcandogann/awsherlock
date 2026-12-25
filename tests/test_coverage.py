@@ -1,7 +1,7 @@
 import pytest
 from awsherlock.collectors.common import CollectionIssue
 from awsherlock.evaluation import evaluate_snapshot
-from awsherlock.reporting import render_console, render_json, render_html
+from awsherlock.reporting import render_json, render_html
 
 
 @pytest.mark.parametrize(
@@ -13,7 +13,7 @@ from awsherlock.reporting import render_console, render_json, render_html
         ({}, None, "NOT_SCANNED"),
     ],
 )
-def test_coverage_in_every_report(snapshot, facts, message, status, capsys):
+def test_coverage_in_every_report(snapshot, facts, message, status):
     collection = snapshot.services["s3"]
     collection.resources[0].data.clear()
     collection.resources[0].data.update(facts)
@@ -26,8 +26,6 @@ def test_coverage_in_every_report(snapshot, facts, message, status, capsys):
     assert report.coverage[0]["not_scanned"] == 5 - len(facts)
     assert status in render_json(report)
     assert status in render_html(report)
-    render_console(report)
-    assert status in capsys.readouterr().out
 
 
 def test_empty_success_is_complete(snapshot):

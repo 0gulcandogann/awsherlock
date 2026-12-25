@@ -9,7 +9,7 @@ import pytest
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.correlation import CorrelationError
 from awsherlock.evaluation import evaluate_snapshot
-from awsherlock.leads import CORRELATION_RULES, investigation_leads, render_leads_json
+from awsherlock.leads import CORRELATION_RULES, investigation_leads
 from awsherlock.models import (
     Relationship,
     RelationshipEvidence,
@@ -465,8 +465,8 @@ def test_lead_generation_is_neutral_and_order_independent():
     )
     before = evaluate_snapshot(original).to_dict()
     assert (
-        json.loads(render_leads_json(investigation_leads(original)))["leads"]
-        == json.loads(render_leads_json(investigation_leads(permuted)))["leads"]
+        json.loads(json.dumps(investigation_leads(original)))["leads"]
+        == json.loads(json.dumps(investigation_leads(permuted)))["leads"]
     )
     assert evaluate_snapshot(original).to_dict() == before
     assert original.relationships == (edge,)
@@ -481,9 +481,7 @@ def test_complete_leads_json_is_service_order_independent():
         tuple(reversed(first.relationships)),
         2,
     )
-    assert render_leads_json(investigation_leads(first)) == render_leads_json(
-        investigation_leads(second)
-    )
+    assert json.dumps(investigation_leads(first)) == json.dumps(investigation_leads(second))
 
 
 def test_snapshot_is_evaluated_once_and_registry_is_exact(monkeypatch):

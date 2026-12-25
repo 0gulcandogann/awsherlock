@@ -9,7 +9,7 @@ import pytest
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.identity_validation import identity_binding_sort_key, validate_identity_fact
-from awsherlock.leads import CORRELATION_RULES, investigation_leads, render_leads_json
+from awsherlock.leads import CORRELATION_RULES, investigation_leads
 from awsherlock.models import (
     Relationship,
     RelationshipEvidence,
@@ -607,7 +607,7 @@ def test_ai_lead_exact_role_join_and_complete_json_are_order_independent():
         "AWSH-IAM-002",
         "AWSH-IAM-003",
     }
-    assert render_leads_json(document) == render_leads_json(investigation_leads(second))
+    assert json.dumps(document) == json.dumps(investigation_leads(second))
 
 
 def test_ai_lead_skips_v1_wrong_role_and_same_named_user_group():

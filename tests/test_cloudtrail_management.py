@@ -6,7 +6,7 @@ from awsherlock.cloudtrail_facts import management_context, management_events
 from awsherlock.collectors.common import InvalidResponse
 from awsherlock.collectors.cloudtrail import collect_cloudtrail
 from awsherlock.evaluation import evaluate_snapshot
-from awsherlock.reporting import render_console, render_html, render_json
+from awsherlock.reporting import render_html, render_json
 from awsherlock.snapshot import capture_snapshot, read_snapshot, write_snapshot
 from test_s3 import aws_error
 
@@ -119,9 +119,7 @@ def test_foreign_single_region_trail_does_not_cover_scanned_region(audit_context
     assert result.resources[-1].data["usable_trail"] is False
 
 
-def test_old_snapshot_missing_selector_fact_is_readable_but_incomplete(
-    audit_context, tmp_path, capsys
-):
+def test_old_snapshot_missing_selector_fact_is_readable_but_incomplete(audit_context, tmp_path):
     snapshot = capture_snapshot(audit_context, ["cloudtrail"])
     snapshot.services["cloudtrail"].resources[0].data.pop("management_events")
     path = tmp_path / "old.json"
@@ -139,8 +137,6 @@ def test_old_snapshot_missing_selector_fact_is_readable_but_incomplete(
     assert missing[0]["resource_id"] == snapshot.services["cloudtrail"].resources[0].resource_id
     assert "AWSH-CT-004 requires management_events" in render_json(report)
     assert "AWSH-CT-004 requires management_events" in render_html(report)
-    render_console(report)
-    assert "NOT_SCANNED" in capsys.readouterr().err
 
 
 def test_management_fact_rejects_truthy_string_in_snapshot(audit_context, tmp_path):

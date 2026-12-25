@@ -10,9 +10,7 @@ import sys
 from html.parser import HTMLParser
 
 import pytest
-from typer.testing import CliRunner
 
-from awsherlock.cli import app
 from awsherlock.collectors.common import CollectionIssue, CollectionResult
 from awsherlock.models import RelationshipEvidence
 from awsherlock.leads import investigation_leads
@@ -188,33 +186,6 @@ def test_unrelated_resources_findings_relationships_and_secrets_are_excluded():
     assert len(pack["relationships"]) == 1
 
 
-def test_secret_bearing_snapshot_fails_safely_without_artifact(tmp_path):
-    value = pair(LAMBDA)
-    lead_id = selected(value)
-    raw = value.to_dict()
-    raw["services"]["lambda"]["resources"][0]["data"]["environment"] = {
-        "secret_access_key": "SECRET_SENTINEL"
-    }
-    path = tmp_path / "secret-facts.json"
-    path.write_text(json.dumps(raw), encoding="utf-8")
-    destination = tmp_path / "pack.html"
-    result = CliRunner().invoke(
-        app,
-        [
-            "investigate",
-            str(path),
-            "--lead-id",
-            lead_id,
-            "--output",
-            "html",
-            "--report-file",
-            str(destination),
-        ],
-    )
-    assert result.exit_code == 1 and not destination.exists()
-    assert "SECRET_SENTINEL" not in result.output
-
-
 def test_nested_normalized_finding_payload_is_allowlisted(monkeypatch):
     module = api()
     value = pair(STALE)
@@ -337,115 +308,19 @@ def test_pipeline_evaluates_and_correlates_once_with_exact_report(monkeypatch):
     assert len(evaluated) == len(correlated) == 1
 
 
-@pytest.mark.parametrize("output", ["json", "html"])
-@pytest.mark.parametrize("partial", [False, True])
-def test_cli_offline_export_and_partial_exit(tmp_path, monkeypatch, output, partial):
-    import boto3
-    import botocore.session
-    from awsherlock.aws.context import ScanContext
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Offline evidence export attempted AWS access")
-
-    for obj, name in [
-        (boto3, "Session"),
-        (boto3.session, "Session"),
-        (boto3, "client"),
-        (botocore.session, "get_session"),
-        (ScanContext, "client"),
-    ]:
-        monkeypatch.setattr(obj, name, forbidden)
-    value = pair(LAMBDA)
-    if partial:
-        value.services["lambda"].issues.append(
-            CollectionIssue("fn", "ListFunctionUrlConfigs", "AccessDenied")
-        )
-    path, lead_id = source_file(tmp_path, value)
-    saved = path.read_bytes()
-    args = ["investigate", str(path), "--lead-id", lead_id, "--output", output]
-    destination = tmp_path / "pack.html"
-    if output == "html":
-        args.extend(["--report-file", str(destination)])
-    result = CliRunner().invoke(app, args)
-    assert result.exit_code == (1 if partial else 0), result.output
-    assert path.read_bytes() == saved
-    if output == "html":
-        assert "Investigation Evidence Pack" in destination.read_text(encoding="utf-8")
-    else:
-        assert json.loads(result.stdout)["status"] == ("PARTIAL" if partial else "COMPLETE")
-
-
-@pytest.mark.parametrize("output", ["json", "html"])
-@pytest.mark.parametrize("failure", ["existing", "collision", "unknown"])
-def test_cli_fatal_errors_never_write_or_overwrite(tmp_path, output, failure):
+def test_installed_pack_template_works_in_another_process(tmp_path):
     path, lead_id = source_file(tmp_path)
-    destination = path if failure == "collision" else tmp_path / "pack.out"
-    if failure == "existing":
-        destination.write_text("DO_NOT_OVERWRITE", encoding="utf-8")
-    saved = destination.read_bytes() if destination.exists() else None
-    result = CliRunner().invoke(
-        app,
-        [
-            "investigate",
-            str(path),
-            "--lead-id",
-            lead_id if failure != "unknown" else "missing",
-            "--output",
-            output,
-            "--report-file",
-            str(destination),
-        ],
+    code = (
+        "import sys; from pathlib import Path\n"
+        "from awsherlock.investigation import build_evidence_pack, render_evidence_html\n"
+        "from awsherlock.snapshot import read_snapshot\n"
+        "print(render_evidence_html(build_evidence_pack(read_snapshot(Path(sys.argv[1])), sys.argv[2])))"
     )
-    assert result.exit_code == 1, result.output
-    if saved is None:
-        assert not destination.exists()
-    else:
-        assert destination.read_bytes() == saved
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["investigate"],
-        ["investigate", "x.json"],
-        ["investigate", "x.json", "--lead-id", "x", "--output", "html"],
-        ["investigate", "x.json", "--lead-id", "x", "--output", "xml"],
-    ],
-)
-def test_cli_usage_errors_exit_two(args):
-    assert CliRunner().invoke(app, args).exit_code == 2
-
-
-@pytest.mark.parametrize("args", [["--help"], ["investigate", "--help"]])
-def test_help_discovers_offline_investigation(args):
-    result = CliRunner().invoke(app, args)
-    assert result.exit_code == 0 and "investigate" in result.output.lower()
-    if args[0] == "investigate":
-        assert "--lead-id" in result.output and "--report-file" in result.output
-
-
-def test_installed_cli_and_pack_template_subprocess(tmp_path):
-    path, lead_id = source_file(tmp_path)
-    destination = tmp_path / "pack.html"
     result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "awsherlock",
-            "investigate",
-            str(path),
-            "--lead-id",
-            lead_id,
-            "--output",
-            "html",
-            "--report-file",
-            str(destination),
-        ],
-        capture_output=True,
-        text=True,
+        [sys.executable, "-c", code, str(path), lead_id], capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
-    assert "Investigation Evidence Pack" in destination.read_text(encoding="utf-8")
+    assert "Investigation Evidence Pack" in result.stdout
 
 
 def test_hash_seed_json_and_html_bytes_match():
@@ -569,56 +444,6 @@ def test_unrelated_service_coverage_does_not_make_pack_partial():
     pack = api().build_evidence_pack(value, selected(value))
     assert pack["status"] == "COMPLETE"
     assert {row["service"] for row in pack["coverage"]} == {"lambda", "iam"}
-
-
-@pytest.mark.parametrize("schema", [0, 3])
-def test_unsupported_snapshot_cli_does_not_write(tmp_path, schema):
-    value = pair(LAMBDA)
-    raw = value.to_dict()
-    raw["schema_version"] = schema
-    path = tmp_path / "unsupported.json"
-    path.write_text(json.dumps(raw), encoding="utf-8")
-    destination = tmp_path / "pack.html"
-    result = CliRunner().invoke(
-        app,
-        [
-            "investigate",
-            str(path),
-            "--lead-id",
-            selected(value),
-            "--output",
-            "html",
-            "--report-file",
-            str(destination),
-        ],
-    )
-    assert result.exit_code == 1 and not destination.exists()
-
-
-@pytest.mark.parametrize("output", ["json", "html"])
-def test_foreign_url_cli_fatal_resolution_leaves_no_artifact(tmp_path, output):
-    value = pair(LAMBDA)
-    lead_id = selected(value)
-    value.services["lambda"].resources[0].data["urls"][0][
-        "arn"
-    ] = f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:other"
-    path = tmp_path / "foreign.json"
-    path.write_text(json.dumps(value.to_dict()), encoding="utf-8")
-    destination = tmp_path / "pack.out"
-    result = CliRunner().invoke(
-        app,
-        [
-            "investigate",
-            str(path),
-            "--lead-id",
-            lead_id,
-            "--output",
-            output,
-            "--report-file",
-            str(destination),
-        ],
-    )
-    assert result.exit_code == 1 and not destination.exists()
 
 
 @pytest.mark.parametrize("location", ["coverage", "relationship_operation", "relationship_fact"])
@@ -815,31 +640,6 @@ def test_operation_allowlist_preserves_agentcore_and_historical_null(operation):
     assert pack["relationships"][0]["evidence"][0]["operation"] == operation
     assert pack["status"] == "COMPLETE"
     assert "PROVENANCE_FIELD_UNAVAILABLE" not in pack["limitations"]
-
-
-@pytest.mark.parametrize("location", ["relationship", "coverage"])
-@pytest.mark.parametrize("output", ["json", "html"])
-def test_operation_allowlist_cli_partial_exit_and_source_integrity(tmp_path, location, output):
-    value = operation_snapshot(location, "SecretMarker123")
-    source, lead_id = source_file(tmp_path, value, EC2)
-    original = source.read_bytes()
-    target = tmp_path / "pack.out"
-    args = ["investigate", str(source), "--lead-id", lead_id, "--output", output]
-    if output == "html":
-        args += ["--report-file", str(target)]
-    result = CliRunner().invoke(app, args)
-    assert result.exit_code == 1
-    rendered = target.read_text(encoding="utf-8") if output == "html" else result.stdout
-    assert "SecretMarker123" not in rendered and "PROVENANCE_FIELD_UNAVAILABLE" in rendered
-    assert "PARTIAL" in rendered and lead_id in rendered
-    assert source.read_bytes() == original
-    pack = api().build_evidence_pack(value, lead_id)
-    assert api().render_evidence_json(pack) == api().render_evidence_json(
-        api().build_evidence_pack(value, lead_id)
-    )
-    assert api().render_evidence_html(pack) == api().render_evidence_html(
-        api().build_evidence_pack(value, lead_id)
-    )
 
 
 def test_operation_allowlist_unrelated_coverage_does_not_contaminate_pack():

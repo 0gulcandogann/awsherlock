@@ -2,16 +2,12 @@
 
 import json
 from datetime import datetime, timezone
-from unittest.mock import Mock
 
-from typer.testing import CliRunner
 
-from awsherlock.cli import app
 from awsherlock.collectors.common import CollectionIssue, CollectionResult
-from awsherlock.correlation import CorrelationError
-from awsherlock.leads import investigation_leads, render_leads_json
+from awsherlock.leads import investigation_leads
 from awsherlock.models import Resource, ScanMetadata
-from awsherlock.snapshot import Snapshot, write_snapshot
+from awsherlock.snapshot import Snapshot
 
 
 def function(name="fn", *, public=True, broad=True, missing_role=False):
@@ -64,8 +60,8 @@ def test_paired_indicators_produce_one_bounded_lead():
     assert any(item["code"] == "NETWORK_REACHABILITY_NOT_EVALUATED" for item in lead["unknown"])
     assert document["schema_version"] == 2
     assert document["incomplete"] is False
-    assert "role_policies" not in render_leads_json(document)
-    assert "AdministratorAccess" not in render_leads_json(document)
+    assert "role_policies" not in json.dumps(document)
+    assert "AdministratorAccess" not in json.dumps(document)
 
 
 def test_unpaired_different_functions_and_denial_do_not_infer_lead():
@@ -80,37 +76,3 @@ def test_unpaired_different_functions_and_denial_do_not_infer_lead():
     document = investigation_leads(denied)
     assert document["leads"] == [] and document["incomplete"]
     assert document["coverage"][0]["status"] != "COMPLETE"
-
-
-def test_offline_cli_json_and_bad_input(monkeypatch, tmp_path):
-    session = Mock(side_effect=AssertionError("No AWS"))
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", session)
-    path = tmp_path / "facts.json"
-    write_snapshot(saved([function()]), path)
-    runner = CliRunner()
-    result = runner.invoke(app, ["leads", str(path), "--output", "json"])
-    assert result.exit_code == 0
-    document = json.loads(result.stdout)
-    assert document["summary"] == {"leads": 1, "priority": {"HIGH": 1, "MEDIUM": 0, "LOW": 0}}
-    console = runner.invoke(app, ["leads", str(path)])
-    assert console.exit_code == 0
-    assert "LAMBDA-URL-BROAD-ROLE" in console.stdout
-    assert "HIGH" in console.stdout
-    assert "Function URL configured without IAM authentication" in console.stdout
-    assert "public invocation" not in console.stdout.lower().replace("-", " ")
-    assert runner.invoke(app, ["leads", str(path), "--output", "xml"]).exit_code == 2
-    assert runner.invoke(app, ["leads", str(tmp_path / "missing")]).exit_code == 1
-    session.assert_not_called()
-
-
-def test_cli_reports_correlation_failure_without_traceback(monkeypatch, tmp_path):
-    path = tmp_path / "facts.json"
-    write_snapshot(saved([function()]), path)
-    monkeypatch.setattr(
-        "awsherlock.cli.investigation_leads",
-        Mock(side_effect=CorrelationError("Correlation failed safely")),
-    )
-    result = CliRunner().invoke(app, ["leads", str(path)])
-    assert result.exit_code == 1
-    assert "Correlation failed safely" in result.stderr
-    assert "Traceback" not in result.output

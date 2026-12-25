@@ -4,11 +4,8 @@ from unittest.mock import Mock
 import boto3
 import pytest
 from botocore.stub import Stubber
-from typer.testing import CliRunner
 
-from awsherlock.cli import app
 from awsherlock.organization import discover_ou_accounts, scan_organization
-from awsherlock.selection import parse_ou_selection
 from test_s3 import aws_error
 from test_organization import account
 
@@ -105,25 +102,6 @@ def test_sdk_pagination_empty_page_and_overlap():
         )
         assert discover_ou_accounts(client, [OU, OU]) == {"000000000001"}
         stub.assert_no_pending_responses()
-
-
-@pytest.mark.parametrize("value", ["", "ou-bad", OU + ",", "secret-marker"])
-def test_invalid_ou_fails_before_auth(monkeypatch, value):
-    factory = Mock()
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", factory)
-    result = CliRunner().invoke(app, ["scan", "organization", "--ous", value])
-    assert result.exit_code == 2
-    assert "secret-marker" not in result.output
-    factory.assert_not_called()
-
-
-def test_ou_rejects_single_account_and_offline_before_auth(monkeypatch):
-    factory = Mock()
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", factory)
-    for args in [["scan", "--ous", OU], ["scan", "facts.json", "--ous", OU]]:
-        assert CliRunner().invoke(app, args).exit_code == 2
-    factory.assert_not_called()
-    assert parse_ou_selection(f" {OU},{OU}") == [OU]
 
 
 @pytest.mark.parametrize(

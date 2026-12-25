@@ -5,36 +5,12 @@ investigations. It creates no Findings or Leads, changes no severity, and uses
 no network, credentials, clock, randomness, LLM or telemetry. Results describe
 the saved collection observation, not the account's current state.
 
-## Workflow
+## Where it is shown
 
-Use a profile/account/region you are authorized to assess. Existing scan syntax
-is preserved; the following live command is an example, not an executed pilot:
-
-```bash
-awsherlock scan --profile audit --expect-account 123456789012 --region eu-west-1 --services ec2,iam,lambda --save-snapshot facts.json --output json --report-file findings.json --no-progress
-awsherlock investigate facts.json --contextual --output json --report-file investigations.json
-awsherlock investigate facts.json --contextual --output html --report-file investigations.html
-awsherlock scan facts.json --output html --report-file report.html --no-progress
-awsherlock coverage facts.json --output json
-```
-
-The second through fifth commands are offline. Open `investigations.html` or
-`report.html` locally. Inspect `priority`, `priority_factors` and
-`priority_explanation` in contextual JSON, then `observed`, `inferred`, `unknown`
-and `coverage_gaps`. Neither an empty list nor exit 0 establishes account safety.
-An existing output path is always refused.
-
-`investigate --contextual --lead-id PATTERN:FULL_SHA256` selects one exact Lead
-from the contextual result. Obtain IDs with `leads facts.json --output json`.
-Without `--contextual`, `--lead-id` remains required and the original minimized
-Evidence Pack v1 is produced unchanged. It contains allowlisted supporting
-payloads; contextual output contains references, avoiding duplicate payloads.
-
-Exit 0 means a derived artifact with no recorded export/coverage incompleteness;
-priority still remains provisional. Exit 1 means an incomplete artifact was
-exported, or an input/selection/output error occurred (inspect stderr).
-Exit 2 means invalid CLI usage. HTML requires `--report-file`. There is no new
-Lead/investigation severity exit threshold. Default scan JSON remains unchanged.
+A number after `/leads` opens the investigation of a lead, and `/report` puts all of them into the HTML report.
+Models read them through the tool `get_investigation`. `build_investigations(snapshot)` in
+`investigation_engine.py` creates them, and `render_investigations_json` writes the JSON below. Neither an empty
+list nor a complete one means that an account is safe.
 
 ## JSON schema v1
 
@@ -144,5 +120,5 @@ network request. HTML is autoescaped; script data uses Jinja2 `tojson`; dynamic
 labels use DOM `textContent`, never HTML interpolation. Reports still contain
 sensitive resource names/ARNs: minimized does not mean anonymous.
 
-See [architecture](architecture.md), [read-only validation](investigation-validation.md)
+See [architecture](architecture.md), [trying changes on a real account](live-testing.md)
 and [release notes](releases/v0.5.1.md) for implementation and verification limits.

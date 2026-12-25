@@ -1,5 +1,6 @@
 """S3 collector/rule/CLI tests use synthetic facts and mocked AWS calls."""
 
+import json
 from dataclasses import replace
 from unittest.mock import Mock
 
@@ -281,7 +282,8 @@ def test_empty_account(context: ScanContext, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr("awsherlock.cli.create_scan_context", Mock(return_value=context))
     result = CliRunner().invoke(app, ["scan", "--services", "s3"])
     assert result.exit_code == 0
-    assert "0 findings   /   0 resources" in result.output
+    summary = json.loads(result.stdout)["summary"]
+    assert summary["findings"] == summary["resources"] == 0
 
 
 def test_cli_partial(context: ScanContext, monkeypatch: pytest.MonkeyPatch) -> None:

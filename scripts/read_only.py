@@ -1,6 +1,6 @@
 """Run AWSherlock on a real account and let only reading requests leave this computer.
 
-    python scripts/read_only.py LOG awsherlock-arguments...
+    python scripts/read_only.py LOG [awsherlock-arguments...]
 
 AWSherlock has no writing request. This makes sure of it even for credentials that may do
 anything, and LOG gets one line for each request: service, operation, region and result.
@@ -52,7 +52,7 @@ def lock(log: Callable[[str], None]) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) < 3:
+    if len(sys.argv) < 2:
         sys.exit(__doc__)
     path, one = Path(sys.argv[1]), Lock()
 
