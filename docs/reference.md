@@ -189,6 +189,7 @@ it shows the account, the model and what is known so far.
 | `/accept 3 why`, `/accept 3 30d why` | [Live with a finding for now](#live-with-a-finding-for-now) |
 | `/accept`, `/accept undo 1` | List what you accepted, or take it back |
 | `/diff`, or `/diff before.json` | What changed since the scan before, or since a saved one |
+| `/history` | [Since when each finding has been there](#see-how-long-findings-have-been-there), and what is gone |
 | `/save`, or `/save before.json` | Save this scan for `/open` and `/diff` |
 | A number | Open that item from the last list |
 | `/coverage`, or `/coverage s3` | See what could not be checked, why, and what to do, such as the IAM action to allow |
@@ -232,8 +233,9 @@ included. `AWSHERLOCK_NO_HISTORY=1` turns that off.
 
 After your first scan AWSherlock asks once whether it may keep your sessions on this computer. After a
 `yes`, or `/keep on`, the last 20 stay in `~/.awsherlock/sessions`: scans, questions and answers, with
-account IDs, resource names and policies, without secrets. Only you can read the files, and `/keep off`
-deletes them.
+account IDs, resource names and policies, without secrets. Each scan also leaves a short note for
+[`/history`](#see-how-long-findings-have-been-there). Only you can read the files, and `/keep off`
+deletes all of them.
 
 ```bash
 awsherlock --resume    # choose an earlier session
@@ -316,6 +318,29 @@ of it.
 - Where a person has to decide, for example how to narrow a policy, it lists steps instead.
 - A resource name with characters that a shell could act on gets no command.
 - The commands were run with the AWS CLI against a local emulator, not against a live account.
+
+### See how long findings have been there
+
+`/history` lists the open findings of the account with the day they were first seen, then those that are gone:
+
+```text
+AdministratorAccess is directly attached
+example-batch-role  AWSH-IAM-001
+2026-12-17, 8 days, came back  ⠶⠶⠶⠤⠶⠶⠶
+```
+
+Each sign at the end is one scan, the newest at the right: `⠶` found, `⠤` not found, `⠄` not checked. The page of a
+finding says since when it has been there, too.
+
+- **It knows only what scans saw.** "At least 41 days" means that the first scan already had the finding. Without "at
+  least", an earlier scan had looked and not found it.
+- **Gone means looked for and not found.** A scan of other services or regions, a service that was read only
+  partly, or a check that came with a newer version does not make a finding gone.
+- **Gone is not a proof of a correction.** Somebody may have deleted the resource.
+- **It needs `/keep on`.** Each scan of AWS then leaves a note in `~/.awsherlock/timeline`: time, region, services, and
+  the check, severity and resource name of each finding, without evidence. The last 300 stay for each account, one for
+  each region of a scan. Scans of sessions you kept before are noted the first time you type `/history`. Files you
+  open with `/open` are not. `/keep off` deletes everything.
 
 ### Live with a finding for now
 
@@ -546,7 +571,8 @@ Up to v0.20 most pages of the screen were commands too. They are gone, and typin
 | `snapshot`, `profiles`, `whoami`, `guide` | `/save`, `/profile`, `/profile`, `/scan` |
 | `agent` | A question on the screen |
 | `--suppressions-file` | `/accept`. Not possible in CI |
-| `scan organization`, `--identity-governance`, `history`, `identities`, `investigate` | Not possible in this version. They are planned for the screen |
+| `history` | `/history`, from the scans you let AWSherlock keep instead of files |
+| `scan organization`, `--identity-governance`, `identities`, `investigate` | Not possible in this version. They are planned for the screen |
 
 `scan` and `cicd` in scripts keep working. Without `--output` they now write JSON.
 
