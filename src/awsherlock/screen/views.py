@@ -513,7 +513,7 @@ def paths_view(
             table.add_row(str(number), text)
         lines.append(table)
         if len(items) > PAGE:
-            rest = f"and {len(items) - PAGE} more, all in awsherlock paths"
+            rest = f"and {len(items) - PAGE} more. Their numbers open them too."
             lines.append(Text(rest, style=MUTED))
     else:
         lines.append(Text("No way found in the policies of this scan.", style=INK))

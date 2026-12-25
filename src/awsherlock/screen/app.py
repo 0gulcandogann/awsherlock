@@ -725,7 +725,7 @@ class HarnessApp(App[str]):
             self.run_line(line)
 
     def run_line(self, line: str) -> None:
-        self.asked = self.show(Static(cards.Asked(terminal_text(line))))
+        self.asked = self.show(Static(Text(terminal_text(line)), classes="asked"))
         self.dispatch_line(line)
         self.show_answer()
 
@@ -1218,7 +1218,7 @@ class HarnessApp(App[str]):
         self.show(views.workflows_view(self.workflows, self.items))
 
     def command_load(self, value: str) -> None:
-        """Measure AWS, or read a file saved by awsherlock load --save."""
+        """Measure AWS, or read a file with measurements."""
         session = self.session
         if value:
             measurements = read_measurements(Path(value.strip("\"'")).expanduser())
@@ -1390,7 +1390,7 @@ class HarnessApp(App[str]):
         if snapshots:
             self.show_findings(None)
         for question, answer in record.exchanges:
-            self.asked = self.show(Static(cards.Asked(terminal_text(question))))
+            self.asked = self.show(Static(Text(terminal_text(question)), classes="asked"))
             self.show(Markdown(terminal_text(answer, multiline=True), open_links=False))
         self.show_answer()
 

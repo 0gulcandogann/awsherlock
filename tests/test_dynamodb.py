@@ -9,7 +9,7 @@ from botocore.exceptions import ClientError
 from awsherlock.collectors.dynamodb import collect_dynamodb
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.models import ScanMetadata
-from awsherlock.reporting import render_console, render_html, render_json
+from awsherlock.reporting import render_html, render_json
 from awsherlock.sarif import render_sarif
 from awsherlock.scanner import parse_services
 from awsherlock.snapshot import Snapshot, snapshot_from_dict
@@ -74,7 +74,7 @@ def report_for(result):
     return evaluate_snapshot(snapshot), snapshot
 
 
-def test_secure_and_insecure_tables_paginate_and_replay(capsys):
+def test_secure_and_insecure_tables_paginate_and_replay():
     result = collect(
         DynamoClient(
             [{"TableNames": ["private-table"]}, {"TableNames": ["unprotected-table"]}],
@@ -96,8 +96,6 @@ def test_secure_and_insecure_tables_paginate_and_replay(capsys):
     for rendered in (render_json(report), render_html(report), render_sarif(report)):
         assert "AWSH-DDB-001" in rendered
         assert "unprotected-table" in rendered
-    render_console(report)
-    assert "AWSH-DDB-001" in capsys.readouterr().out
     assert "dynamodb" not in parse_services(None)
     assert parse_services("dynamodb") == ["dynamodb"]
 

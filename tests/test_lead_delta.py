@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from awsherlock.collectors.common import CollectionIssue, CollectionResult
-from awsherlock.diff import compare_snapshots, render_diff_json
+from awsherlock.diff import compare_snapshots
 from awsherlock.correlation import CorrelationError
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.lead_delta import compare_lead_delta
@@ -123,10 +123,11 @@ def test_default_diff_document_unchanged():
     opt_in = compare_snapshots(before, after, include_leads=True)
     opt_in.pop("lead_delta")
     opt_in["schema_version"] = 1
-    assert render_diff_json(default) == render_diff_json(opt_in)
-    assert json.loads(render_diff_json(default))["schema_version"] == 1
+    assert json.dumps(default) == json.dumps(opt_in)
+    assert json.loads(json.dumps(default))["schema_version"] == 1
     # Frozen from HEAD 3986f82's original diff implementation before M1.
-    assert hashlib.sha256(render_diff_json(default).encode()).hexdigest() == (
+    document = json.dumps(default, indent=2, ensure_ascii=False) + "\n"
+    assert hashlib.sha256(document.encode()).hexdigest() == (
         "d39439ad124b3f59eeeb109605fb6d0b625317a9aaeeac47f4b72a9ff7af0c3b"
     )
 
@@ -368,8 +369,8 @@ def test_stale_tracking_unknown_and_missing_owner_declarations_are_unknown():
 
 
 def test_identical_normalized_inputs_have_identical_bytes():
-    first = render_diff_json(compare_snapshots(pair(EC2), pair(EC2), include_leads=True))
-    second = render_diff_json(compare_snapshots(pair(EC2), pair(EC2), include_leads=True))
+    first = json.dumps(compare_snapshots(pair(EC2), pair(EC2), include_leads=True))
+    second = json.dumps(compare_snapshots(pair(EC2), pair(EC2), include_leads=True))
     assert first.encode() == second.encode()
 
 
@@ -379,7 +380,7 @@ from test_lead_delta import *
 before = pair(OWNER)
 after = pair(OWNER)
 after.services['iam'].resources[0].data['identity_profile']['boundary'] = 'changed'
-print(render_diff_json(compare_snapshots(before, after, include_leads=True)), end='')
+print(json.dumps(compare_snapshots(before, after, include_leads=True)), end='')
 """
     results = [
         subprocess.run(
@@ -391,80 +392,6 @@ print(render_diff_json(compare_snapshots(before, after, include_leads=True)), en
         for seed in ("1", "777")
     ]
     assert results[0] == results[1]
-
-
-def test_cli_offline_and_finding_thresholds_unchanged(tmp_path, monkeypatch):
-    import boto3
-    import botocore.session
-    from typer.testing import CliRunner
-    from awsherlock.cli import app
-    from awsherlock.aws.context import ScanContext
-    import awsherlock.cli as cli
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Offline diff created an AWS session/client")
-
-    monkeypatch.setattr(boto3, "Session", forbidden)
-    monkeypatch.setattr(boto3.session, "Session", forbidden)
-    monkeypatch.setattr(botocore.session, "get_session", forbidden)
-    monkeypatch.setattr(boto3, "client", forbidden)
-    monkeypatch.setattr(ScanContext, "client", forbidden)
-    monkeypatch.setattr(cli, "create_scan_context", forbidden)
-    before, after = pair(LAMBDA, risky=False), pair(LAMBDA)
-    paths = [tmp_path / "before.json", tmp_path / "after.json"]
-    for path, value in zip(paths, (before, after)):
-        path.write_text(render_snapshot_json(value), encoding="utf-8")
-    runner = CliRunner()
-    common = ["diff", *(str(path) for path in paths), "--output", "json", "--fail-on", "new"]
-    original_bytes = [path.read_bytes() for path in paths]
-    default = runner.invoke(app, common)
-    opt_in = runner.invoke(app, [*common, "--include-leads"])
-    assert default.exit_code == opt_in.exit_code == 3
-    assert json.loads(default.stdout)["schema_version"] == 1
-    assert json.loads(opt_in.stdout)["schema_version"] == 2
-    assert "lead_delta" not in json.loads(default.stdout)
-    assert [path.read_bytes() for path in paths] == original_bytes
-    before = pair(LAMBDA)
-    before.relationships = ()
-    paths[0].write_text(render_snapshot_json(before), encoding="utf-8")
-    # Unknown optional support alone does not create a new exit threshold.
-    assert (
-        runner.invoke(app, common).exit_code
-        == runner.invoke(app, [*common, "--include-leads"]).exit_code
-        == 0
-    )
-    assert all(path.is_file() for path in paths)
-
-    for path, value in zip(paths, (pair(EC2), replace(pair(EC2), relationships=()))):
-        path.write_text(render_snapshot_json(value), encoding="utf-8")
-    plain = runner.invoke(app, common)
-    enriched = runner.invoke(app, [*common, "--include-leads"])
-    assert plain.exit_code == enriched.exit_code == 0
-    assert json.loads(enriched.stdout)["lead_delta"]["summary"]["UNKNOWN"] == 1
-
-
-def test_real_cli_subprocess_accepts_opt_in(tmp_path):
-    # CI runs this with an installed wheel; local source runs use PYTHONPATH.
-    paths = [tmp_path / "before.json", tmp_path / "after.json"]
-    for path in paths:
-        path.write_text(render_snapshot_json(pair(LAMBDA)), encoding="utf-8")
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "awsherlock",
-            "diff",
-            *(str(path) for path in paths),
-            "--include-leads",
-            "--output",
-            "json",
-        ],
-        capture_output=True,
-        text=True,
-        env={**os.environ, "AWS_EC2_METADATA_DISABLED": "true"},
-        check=True,
-    )
-    assert json.loads(result.stdout)["lead_delta"]["summary"]["STILL_OBSERVED"] == 1
 
 
 def test_changed_positive_iam_finding_membership_requires_false_witness():

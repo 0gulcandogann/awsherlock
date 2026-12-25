@@ -10,7 +10,6 @@ from botocore.exceptions import ClientError
 from unittest.mock import Mock
 
 import pytest
-from typer.testing import CliRunner
 
 from awsherlock.agent import exchange
 from awsherlock.agent.citations import check_citations
@@ -18,7 +17,6 @@ from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.agent.tools import build_tools
 from awsherlock.aws.context import ScanContext
 from awsherlock.catalog import describe_check
-from awsherlock.cli import app
 from awsherlock.load.collect import measure
 from awsherlock.load.models import (
     DAYS,
@@ -374,7 +372,7 @@ def test_changed_files_are_refused_or_empty(tmp_path, change):
     if document["measurements"] == {}:
         assert read_measurements(path) == []
         return
-    with pytest.raises(LoadError, match="not a load file"):
+    with pytest.raises(LoadError, match="not a file with load"):
         read_measurements(path)
 
 
@@ -421,44 +419,6 @@ def test_measurements_and_gaps_cross_to_another_program(tmp_path):
     assert "load, eu-west-1: rds: AccessDenied" in other.gaps()
     session.begin_question()
     assert not any(gap.startswith("load") for gap in session.gaps())
-
-
-def command(*arguments):
-    return CliRunner().invoke(app, ["load", *map(str, arguments)])
-
-
-def test_command_reads_a_file_joins_a_snapshot_and_fails_on_request(tmp_path):
-    result = command("--from", DEMO, "--snapshot", SNAPSHOT)
-    text = " ".join(result.output.split())
-    assert result.exit_code == 0 and "Peak load is close to the limit" in text
-    assert "Also HIGH: Lambda URL does not require IAM authentication" in text
-    assert "Not evaluated: causes and cost" in text
-    assert command("--from", DEMO, "--fail-on", "high").exit_code == 3
-    document = json.loads(command("--from", DEMO, "--output", "json").stdout)
-    assert document["kind"] == "load-report" and document["scopes"][0]["cloudwatch_requests"] == 17
-
-
-def test_command_measures_saves_and_never_overwrites(tmp_path, monkeypatch):
-    fake = Fake()
-    monkeypatch.setattr(
-        "awsherlock.agent.command.create_scan_context",
-        lambda *args, **kwargs: ScanContext(ACCOUNT, "arn", "aws", None, REGION, fake),
-    )
-    path = tmp_path / "load.json"
-    result = command("--regions", REGION, "--save", path)
-    assert result.exit_code == 0 and len(read_measurements(path)) == 1
-    before = path.read_bytes()
-    assert command("--regions", REGION, "--save", path).exit_code == 1
-    assert path.read_bytes() == before
-    fake.fail["list_projects"] = denied("ListProjects")
-    assert command("--regions", REGION).exit_code == 1
-
-
-@pytest.mark.parametrize(
-    "arguments", [["--output", "xml"], ["--fail-on", "low"], ["--from", DEMO, "--profile", "x"]]
-)
-def test_command_refuses_unclear_options(arguments):
-    assert command(*arguments).exit_code == 2
 
 
 def test_checks_are_explained():

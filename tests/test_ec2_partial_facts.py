@@ -1,5 +1,6 @@
 """EC2 keeps identified resources when one normalized fact is unavailable."""
 
+from awsherlock.reporting import render_html
 import json
 from unittest.mock import Mock
 
@@ -162,10 +163,7 @@ def test_offline_json_console_html_show_safe_partial_coverage(ec2_context, monke
         for issue in issues
     )
     assert "secret-marker" not in result.stdout
-    console = runner.invoke(app, ["scan", str(path), "--no-progress"])
-    assert console.exit_code == 1 and "AWSH-EC2-004 requires metadata" in console.output
-    html = tmp_path / "report.html"
-    result = runner.invoke(app, ["scan", str(path), "--output", "html", "--report-file", str(html)])
-    assert result.exit_code == 1 and "AWSH-EC2-004 requires metadata" in html.read_text()
-    assert "secret-marker" not in html.read_text()
+    html = render_html(evaluate_snapshot(read_snapshot(path)))
+    assert "AWSH-EC2-004 requires metadata" in html
+    assert "secret-marker" not in html
     factory.assert_not_called()

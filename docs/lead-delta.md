@@ -1,14 +1,13 @@
-# Evidence-aware Lead Delta (opt-in)
+# Evidence-aware Lead Delta
 
-`awsherlock diff before.json after.json --include-leads --output json`
+`compare_snapshots(before, after, include_leads=True)` in `diff.py`. No page shows it yet.
 
 This is an offline observation comparison, not a remediation or attack-path
 assessment. Each snapshot is validated and evaluated independently, then its
 existing Lead rules run against **only its own** Findings and Relationships.
 Different scan IDs are expected; evidence is never combined across scans.
 
-Without `--include-leads`, diff JSON remains document v1, console output and
-Finding thresholds are unchanged. With it, diff JSON is document v2: all existing
+Without `include_leads`, the document remains v1. With it, it is document v2: all existing
 Finding fields remain, with a separate `lead_delta` object. Snapshots remain v1/v2.
 No AWS sessions, clients, permissions or new checks are needed.
 

@@ -1,7 +1,5 @@
 """Deterministic offline correlations; never an attack-path model."""
 
-import json
-
 from awsherlock.correlation import (
     CorrelationContext,
     CorrelationError,
@@ -668,7 +666,3 @@ def investigation_leads(snapshot: Snapshot, *, report: Report | None = None) -> 
         "leads": [lead_to_dict(lead) for lead in leads],
         "summary": {"leads": len(leads), "priority": priority_counts},
     }
-
-
-def render_leads_json(document: dict) -> str:
-    return json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n"

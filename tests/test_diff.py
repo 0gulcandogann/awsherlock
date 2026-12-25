@@ -3,15 +3,12 @@
 import json
 from dataclasses import replace
 from datetime import datetime, timezone
-from unittest.mock import Mock
 
-from typer.testing import CliRunner
 
-from awsherlock.cli import app
 from awsherlock.collectors.common import CollectionIssue, CollectionResult
-from awsherlock.diff import compare_snapshots, render_diff_json
+from awsherlock.diff import compare_snapshots
 from awsherlock.models import Resource, ScanMetadata
-from awsherlock.snapshot import Snapshot, write_snapshot
+from awsherlock.snapshot import Snapshot
 
 
 def sample(encrypted: bool | None, *, issue=False, region="eu-west-1", account="123456789012"):
@@ -40,7 +37,7 @@ def test_new_resolved_unchanged_and_deterministic():
     assert compare_snapshots(safe, unsafe)["summary"]["NEW"] == 1
     assert compare_snapshots(unsafe, safe)["summary"]["RESOLVED"] == 1
     assert compare_snapshots(unsafe, unsafe)["summary"]["UNCHANGED"] == 1
-    assert render_diff_json(compare_snapshots(unsafe, safe)) == render_diff_json(
+    assert json.dumps(compare_snapshots(unsafe, safe)) == json.dumps(
         compare_snapshots(unsafe, safe)
     )
 
@@ -73,21 +70,3 @@ def test_missing_service_is_unknown():
     unsafe = sample(False)
     later = replace(unsafe, services={"s3": CollectionResult()})
     assert compare_snapshots(unsafe, later)["summary"]["UNKNOWN"] == 1
-
-
-def test_cli_json_no_aws_invalid_input_and_no_leak(monkeypatch, tmp_path):
-    session = Mock(side_effect=AssertionError("No AWS calls"))
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", session)
-    before, after = tmp_path / "before.json", tmp_path / "after.json"
-    write_snapshot(sample(False), before)
-    write_snapshot(sample(True), after)
-    runner = CliRunner()
-    result = runner.invoke(app, ["diff", str(before), str(after), "--output", "json"])
-    assert result.exit_code == 0
-    document = json.loads(result.stdout)
-    assert document["schema_version"] == 1 and document["kind"] == "snapshot-diff"
-    assert document["changes"][0]["status"] == "RESOLVED"
-    assert "evidence" not in result.stdout and "SecretAccessKey" not in result.stdout
-    assert runner.invoke(app, ["diff", str(before), str(after), "--output", "xml"]).exit_code == 2
-    assert runner.invoke(app, ["diff", str(before), str(tmp_path / "missing")]).exit_code == 1
-    session.assert_not_called()

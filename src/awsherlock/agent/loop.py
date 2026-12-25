@@ -275,8 +275,8 @@ def _stop_text(reason: str | None) -> str | None:
         return None
     if reason == "refusal":
         return (
-            "The model declined this question. Rephrase it, or use awsherlock scan, "
-            "which does not need a model."
+            "The model declined this question. Rephrase it, or look at /findings, "
+            "which needs no model."
         )
     if reason == "max_tokens":
         return "The answer was cut off at the reply length limit."

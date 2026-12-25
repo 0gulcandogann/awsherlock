@@ -13,10 +13,8 @@ from unittest.mock import Mock
 import boto3
 import pytest
 from botocore.stub import Stubber
-from typer.testing import CliRunner
 
 from awsherlock.aws.context import ScanContext
-from awsherlock.cli import app
 from awsherlock.collectors.common import CollectionIssue, CollectionResult
 from awsherlock.collectors.identity_bindings import collect_identity_bindings
 from awsherlock.evaluation import evaluate_snapshot
@@ -307,43 +305,6 @@ def test_production_flag_off_preserves_existing_bindings_without_endpoint_calls(
         assert value.relationships[0].evidence[0].operation is None
         assert not result.issues
         stub.assert_no_pending_responses()
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        [],
-        ["--identity-governance"],
-        ["--identity-ai-services"],
-        ["snapshot.json", "--identity-governance", "--identity-ai-services"],
-    ],
-)
-def test_cli_production_requires_live_governance_and_ai_identity(args):
-    response = CliRunner().invoke(app, ["scan", *args, "--identity-ai-production"])
-    assert response.exit_code == 2
-    assert "No such option" not in response.output
-
-
-def test_cli_production_help_and_valid_preview():
-    response = CliRunner().invoke(
-        app, ["scan", "--help"], terminal_width=160, env={"COLUMNS": "160"}
-    )
-    assert "--identity-ai-production" in response.output
-    response = CliRunner().invoke(
-        app,
-        [
-            "scan",
-            "--preview",
-            "--services",
-            "iam",
-            "--region",
-            REGION,
-            "--identity-governance",
-            "--identity-ai-services",
-            "--identity-ai-production",
-        ],
-    )
-    assert response.exit_code == 0
 
 
 def test_production_role_provenance_is_minimized_and_recognized_by_pack():
@@ -858,7 +819,7 @@ import hashlib,json,socket
 from unittest.mock import Mock
 from test_ai_production import production_snapshot
 from awsherlock.evaluation import evaluate_snapshot
-from awsherlock.leads import investigation_leads,render_leads_json
+from awsherlock.leads import investigation_leads
 from awsherlock.html_report import HtmlScope
 from awsherlock.reporting import render_html
 from awsherlock.investigation import build_evidence_pack,render_evidence_json,render_evidence_html
@@ -868,7 +829,7 @@ report=evaluate_snapshot(value)
 leads=investigation_leads(value,report=report)
 lead=next(l for l in leads['leads'] if l['pattern_id']=='AI-WORKLOAD-BROAD-EXECUTION-ROLE')
 pack=build_evidence_pack(value,lead['lead_id'])
-outputs=[json.dumps(value.to_dict(),sort_keys=True),render_leads_json(leads),
+outputs=[json.dumps(value.to_dict(),sort_keys=True),json.dumps(leads),
  render_html(report,scopes=[HtmlScope(value,report)]),render_evidence_json(pack),render_evidence_html(pack)]
 print(json.dumps([hashlib.sha256(s.encode()).hexdigest() for s in outputs]))
 """

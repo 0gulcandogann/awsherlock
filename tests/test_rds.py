@@ -13,7 +13,7 @@ from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.models import Resource, ScanMetadata
 from awsherlock.scanner import parse_services
 from awsherlock.snapshot import Snapshot, capture_snapshot, snapshot_from_dict
-from awsherlock.reporting import render_json, render_html, render_console
+from awsherlock.reporting import render_json, render_html
 from awsherlock.sarif import render_sarif
 
 ACCOUNT = "123456789012"
@@ -180,7 +180,7 @@ def test_snapshot_rejects_non_boolean_restore_fact():
         raise AssertionError("invalid RDS fact accepted")
 
 
-def test_same_snapshot_name_has_distinct_types_and_report_outputs(capsys):
+def test_same_snapshot_name_has_distinct_types_and_report_outputs():
     result = collect(RDSClient())
     result.resources[-1] = replace(
         result.resources[-1],
@@ -196,8 +196,6 @@ def test_same_snapshot_name_has_distinct_types_and_report_outputs(capsys):
     for rendered in (render_json(report), render_html(report), render_sarif(report)):
         assert "AWSH-RDS-001" in rendered
         assert "secret-access-key-marker" not in rendered
-    render_console(report)
-    assert "AWSH-RDS-001" in capsys.readouterr().out
 
 
 def test_empty_lists_are_complete_and_no_findings():

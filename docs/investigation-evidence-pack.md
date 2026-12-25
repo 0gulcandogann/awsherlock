@@ -1,33 +1,11 @@
 # Investigation Evidence Pack
 
 Export minimized evidence for exactly one existing Investigation Lead from a
-saved snapshot. This command is fully offline: it evaluates the validated
-snapshot once and correlates once using that exact report. It does not collect
-new evidence, create AWS clients, change Lead rules or prove an attack path.
+saved snapshot. It is fully offline: it evaluates the validated snapshot once and correlates once using that
+exact report. It does not collect new evidence, create AWS clients, change Lead rules or prove an attack path.
 
-## Commands and exits
-
-Obtain the full ID with `awsherlock leads snapshot.json --output json`, then:
-
-```text
-awsherlock investigate snapshot.json --lead-id PATTERN:FULL_SHA256 --output json
-awsherlock investigate snapshot.json --lead-id PATTERN:FULL_SHA256 --output json --report-file investigation.json
-awsherlock investigate snapshot.json --lead-id PATTERN:FULL_SHA256 --output html --report-file investigation.html
-```
-
-`PATTERN:FULL_SHA256` is a placeholder: use the complete, exact, case-sensitive
-Lead ID, not a prefix. JSON is the default and may go to stdout. HTML requires
-`--report-file`. An existing destination is never overwritten, including the
-input snapshot or an alias resolving to it. Files are created exclusively.
-
-| Exit | Meaning |
-| --- | --- |
-| `0` | The selected positive Lead and its supporting evidence were exported with no detected supporting-evidence gaps. This is not a security PASS. |
-| `1` | A clearly labeled `PARTIAL` artifact was exported, **or** a fatal input, selection, reference or output error occurred. Fatal validation/selection/reference errors write no artifact; inspect stderr and the artifact's `status` to distinguish outcomes. |
-| `2` | Invalid command usage, such as missing snapshot/ID, unsupported output, or HTML without a report file. |
-
-There is no Lead-based severity or failure threshold. Existing diff contracts
-and Finding-only `--fail-on new` are unchanged.
+`build_evidence_pack(snapshot, lead_id)` in `investigation.py` creates it, and `render_evidence_json` and
+`render_evidence_html` write it. No page offers it yet. The lead ID has to be complete and exact.
 
 ## JSON contract v1
 

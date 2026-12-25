@@ -1,5 +1,6 @@
 """AssumeRole behavior with synthetic credentials and no AWS access."""
 
+import json
 import traceback
 from unittest.mock import Mock
 
@@ -87,8 +88,9 @@ def test_cli_success(sessions: tuple[Mock, Mock, Mock], caplog: pytest.LogCaptur
         ],
     )
     assert result.exit_code == 0
-    assert "Account: 999999999999" in result.output
-    assert "Scan coverage" in result.output and "COMPLETE" in result.output
+    data = json.loads(result.stdout)
+    assert data["metadata"]["account_id"] == "999999999999"
+    assert data["coverage"][0]["status"] == "COMPLETE"
     source.client.return_value.assume_role.assert_called_once_with(
         RoleArn=ROLE,
         RoleSessionName="custom-session",
@@ -245,5 +247,5 @@ def test_cli_access_denied(sessions: tuple[Mock, Mock, Mock]) -> None:
     assert "AccessDenied" in result.stderr
     assert "AssumeRole" in result.stderr
     assert "marker" not in result.output
-    assert "Account:" not in result.output
+    assert result.stdout == ""
     assert "PASS" not in result.output

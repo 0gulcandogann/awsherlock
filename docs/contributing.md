@@ -12,8 +12,7 @@ the package in editable mode:
 python -m venv .venv
 # Activate .venv for your shell, then:
 python -m pip install -e '.[dev]'
-awsherlock --help
-awsherlock --list-checks
+awsherlock
 ```
 
 Development tools are optional dependencies in `pyproject.toml`; ordinary package
@@ -52,6 +51,5 @@ excluded from package archives. Run `python -m pytest -q -m 'not browser'` and,
 with a working Chromium/Chrome/Edge process, `python -m pytest -q -m browser`.
 Scanner CI runs the non-browser matrix and a separate Linux/Chrome browser job.
 Do not include real account identifiers, secrets or raw events in fixtures.
-Read [architecture](architecture.md) and the
-[investigation validation guide](investigation-validation.md) for evidence
-semantics, graph limits and the independently authorized live procedure.
+Read [architecture](architecture.md) and [contextual investigations](contextual-investigations.md) for evidence
+semantics and graph limits, and [live testing](live-testing.md) before you try a change on a real account.

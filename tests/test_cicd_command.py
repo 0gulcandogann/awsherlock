@@ -59,9 +59,8 @@ def test_files_alone_need_no_aws(repository, monkeypatch):
     )
     result = run(repository)
     assert result.exit_code == 0
-    assert "AWSH-GHA-002" in result.stdout and "deploy.yml:8" in result.stdout
-    assert "which is not in an AWS scan yet" in " ".join(result.stdout.split())
-    assert "were not checked" in " ".join(result.stdout.split())
+    text = result.stdout
+    assert "AWSH-GHA-002" in text and "deploy.yml" in text and "not scanned" in text
 
 
 def test_region_adds_the_role_behind_the_workflow(repository, aws):
@@ -77,7 +76,7 @@ def test_exit_codes(repository, tmp_path):
     assert run(repository, "--fail-on", "high").exit_code == 3
     write(repository, "on: [", "broken.yml")
     result = run(repository)
-    assert result.exit_code == 1 and "Not read:" in result.stdout
+    assert result.exit_code == 1 and "broken.yml" in result.stdout
     assert run(repository, "--fail-on", "medium").exit_code == 3
     empty = tmp_path / "empty"
     empty.mkdir()

@@ -1,5 +1,6 @@
 """Day 6 rule semantics and partial collection regression tests."""
 
+import json
 from unittest.mock import Mock
 
 import pytest
@@ -98,7 +99,7 @@ def test_access_denied_preserves_other_checks(
     assert result.exit_code == 1
     assert "AccessDenied" in result.output
     assert "PARTIAL" in result.output
-    assert "5 checks evaluated" in result.output
+    assert json.loads(result.stdout)["summary"]["checks_evaluated"] == 5
     assert "PASS" not in result.output
     assert "secret-marker" not in result.output
 
@@ -137,7 +138,7 @@ def test_absent_settings_and_cli_findings(s3_context, monkeypatch) -> None:
     assert result.exit_code == 0
     for number in ("002", "003", "004", "005"):
         assert f"AWSH-S3-{number}" in result.output
-    assert "6 checks evaluated" in result.output
+    assert json.loads(result.stdout)["summary"]["checks_evaluated"] == 6
     assert "COMPLETE" in result.output
 
 
