@@ -368,7 +368,7 @@ def smoke(dist: Path) -> None:
         if len(leads) != 1:
             raise ValueError("Installed investigation-leads smoke failed")
         pack = render_evidence_html(build_evidence_pack(saved, leads[0]["lead_id"]))
-        if "Investigation Evidence Pack" not in pack:
+        if "evidence of one lead" not in pack:
             raise ValueError("Installed Investigation Evidence Pack smoke failed")
         contextual = build_investigations(saved)
         found = contextual.to_dict()["investigations"]
