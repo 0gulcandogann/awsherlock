@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.22.0 — 2026-12-25
 
 - `/goal findings as a table by service` lets the model go on by itself, round after round, until it has what you asked
   for. After five rounds, an error or Esc it waits for `/goal resume`. Models are also told to use the form you
