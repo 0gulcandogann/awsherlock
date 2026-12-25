@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.23.0 — 2026-12-25
 
 - `/evidence 1` saves the evidence of a lead in a folder of its own, to hand it on: a page that works offline, the same
   as JSON, and the commands that correct it. The page is new and says in plain words what the scan saw and
