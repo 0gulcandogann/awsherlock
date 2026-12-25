@@ -19,7 +19,7 @@ def report(*findings, **states):
     coverage = {service: "COMPLETE" for service in SERVICES} | states
     return SimpleNamespace(
         findings=list(findings),
-        judged=set(CHECKS),
+        judged={*CHECKS, "DescribeDBClusters"},
         coverage=[{"service": name, "status": state} for name, state in coverage.items() if state],
     )
 
@@ -34,7 +34,7 @@ def status(number, *reports):
 
 
 def test_requirements_use_real_checks_of_their_service():
-    assert len({item.number for item in REQUIREMENTS}) == len(REQUIREMENTS) == 25
+    assert len({item.number for item in REQUIREMENTS}) == len(REQUIREMENTS) == 28
     for item in REQUIREMENTS:
         assert {CHECKS[check] for check in item.checks} == {item.service}
     assert {item.service for item in REQUIREMENTS} == set(SERVICES)
@@ -87,7 +87,7 @@ def test_command():
     data = json.loads(CliRunner().invoke(app, ["cis", str(DEMO), "--output", "json"]).output)
     imds = next(row for row in data["requirements"] if row["number"] == "5.7")
     assert imds["status"] == "FAIL" and imds["resources"] == ["i-00000000000000001"]
-    assert sum(data["summary"].values()) == 25 and data == json.loads(json.dumps(data))
+    assert sum(data["summary"].values()) == 28 and data == json.loads(json.dumps(data))
     assert to_dict([])["requirements"] == []
     assert CliRunner().invoke(app, ["cis", "missing.json"]).exit_code == 1
 

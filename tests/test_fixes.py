@@ -47,6 +47,8 @@ SPECIAL = {  # Check: (resource ID, ARN, evidence) where the ordinary ones do no
     "AWSH-RDS-001": ("db-cluster-snapshot:shop-1", None, {}),
     "AWSH-RDS-002": ("db-instance:shop", None, {}),
     "AWSH-RDS-003": ("db-instance:shop", None, {}),
+    "AWSH-RDS-004": ("db-instance:shop", None, {}),
+    "AWSH-RDS-005": ("db-instance:shop", None, {}),
     "AWSH-DDB-001": ("table:orders", None, {}),
     "AWSH-ECS-003": ("main/web", None, {}),
     "AWSH-ECS-001": ("web:7", None, {}),

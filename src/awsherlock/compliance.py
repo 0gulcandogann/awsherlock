@@ -32,7 +32,8 @@ class Requirement:
     limit: str = ""  # What our checks leave open. Such a requirement never passes.
     network: str = ""  # Only findings that are about this network.
     nothing: str = ""  # The check that reports that there is nothing to judge.
-    since: str = ""  # A check that every scan judges since this requirement can be answered.
+    # A check or list that is in every scan since this requirement can be answered.
+    since: str = ""
     beside: str = ""  # Wherever this check had something to judge, ours must have had too.
 
 
@@ -91,8 +92,27 @@ REQUIREMENTS = (
         beside="AWSH-S3-005",  # Both look at every bucket.
     ),
     Requirement("2.1.4", "S3 buckets block public access", "s3", ("AWSH-S3-001",)),
-    Requirement("2.2.1", "RDS instances are encrypted", "rds", ("AWSH-RDS-002",)),
-    Requirement("2.2.3", "RDS instances are not public", "rds", ("AWSH-RDS-003",)),
+    # Before clusters were read, a scan could not know about Aurora.
+    Requirement(
+        "2.2.1", "Databases are encrypted", "rds", ("AWSH-RDS-002",), since="DescribeDBClusters"
+    ),
+    Requirement(
+        "2.2.2",
+        "Databases install minor upgrades by themselves",
+        "rds",
+        ("AWSH-RDS-004",),
+        since="DescribeDBClusters",
+    ),
+    Requirement(
+        "2.2.3", "Databases are not public", "rds", ("AWSH-RDS-003",), since="DescribeDBClusters"
+    ),
+    Requirement(
+        "2.2.4",
+        "Databases run in several Availability Zones",
+        "rds",
+        ("AWSH-RDS-005",),
+        since="DescribeDBClusters",
+    ),
     Requirement("2.3.1", "EFS file systems are encrypted", "efs", ("AWSH-EFS-001",)),
     Requirement(
         "3.1",
@@ -114,6 +134,14 @@ REQUIREMENTS = (
         ("AWSH-CONFIG-001",),
         "AWSherlock does not check global resource types, the role of the recorder and where the "
         "records go.",
+    ),
+    Requirement(
+        "3.5",
+        "Trail log files are encrypted with a KMS key",
+        "cloudtrail",
+        ("AWSH-CT-005",),
+        nothing="AWSH-CT-001",
+        beside="AWSH-CT-003",  # Both look at every trail.
     ),
     Requirement("3.6", "KMS keys rotate", "kms", ("AWSH-KMS-001",)),
     Requirement(

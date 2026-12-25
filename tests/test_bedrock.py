@@ -809,7 +809,7 @@ def test_snapshot_rejects_invalid_logging_facts(fact):
 def test_registry_counts_opt_in_order_and_metadata():
     assert len(SERVICE_SPECS) == 22
     assert len(DEFAULT_SERVICES) == 7
-    assert len(check_specs()) == 75
+    assert len(check_specs()) == 78
     assert len(CORRELATION_RULES) == 7
     assert SERVICE_SPECS[10].identifier == "bedrock"
     assert service_spec("bedrock").default_enabled is False

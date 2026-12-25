@@ -38,7 +38,7 @@ def test_discovery_needs_no_aws_and_does_not_leak_environment(option, no_aws, mo
         assert "Package path:" in result.output
         assert "Stderr terminal:" in result.output
     elif option == "--list-checks":
-        assert "75 supported checks" in result.output
+        assert "78 supported checks" in result.output
         assert "AWSH-CT-001" in result.output
         assert "AWSH-SECRET-003" in result.output
     else:
@@ -62,7 +62,7 @@ def test_service_catalog_marks_default_and_opt_in_services(no_aws):
 def test_catalog_ids_are_unique_and_match_supported_check_families():
     catalog = check_catalog()
     ids = {entry[0] for entry in catalog}
-    assert len(ids) == len(catalog) == 75
+    assert len(ids) == len(catalog) == 78
     expected = {
         f"AWSH-{prefix}-{number:03}"
         for prefix, count in (
@@ -71,9 +71,9 @@ def test_catalog_ids_are_unique_and_match_supported_check_families():
             ("EC2", 10),
             ("LAMBDA", 3),
             ("SECRET", 3),
-            ("CT", 4),
+            ("CT", 5),
             ("KMS", 2),
-            ("RDS", 3),
+            ("RDS", 5),
             ("GD", 1),
             ("DDB", 1),
             ("BEDROCK", 2),

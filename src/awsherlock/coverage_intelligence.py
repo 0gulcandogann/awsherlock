@@ -124,6 +124,7 @@ _COLLECTION_OPERATIONS = {
             "GetEventSelectors",
             "GetTrailStatus",
             "Region",
+            "TrailEncryption",
             "TrailMetadata",
             "TrailSettings",
         }
@@ -133,6 +134,7 @@ _COLLECTION_OPERATIONS = {
         {
             "DescribeDBClusterSnapshotAttributes",
             "DescribeDBClusterSnapshots",
+            "DescribeDBClusters",
             "DescribeDBInstances",
             "DescribeDBSnapshotAttributes",
             "DescribeDBSnapshots",

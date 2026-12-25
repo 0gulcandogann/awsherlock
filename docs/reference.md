@@ -391,7 +391,7 @@ awsherlock snapshot --help
 | `--resume`, `-r` | Off | Open the screen with the list of earlier sessions. Needs a terminal. |
 | `--continue`, `-c` | Off | Open the screen with the last session. Needs a terminal. |
 | `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
-| `--list-checks` | Off | List all 75 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 17 checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer are opt-in. |
+| `--list-checks` | Off | List all 78 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, five RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 17 checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer are opt-in. |
 | `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
 | `--describe-check ID` | Not selected | Explain a supported check, required fact, remediation and scope; IDs are case-insensitive. Example: `AWSH-CT-001`. No AWS calls. |
 | `--color MODE` | `auto` | `auto`, `always` or `never`; honors `NO_COLOR`. Place before eager `--help`/`--version` to style them. |
@@ -477,7 +477,7 @@ rules or add a Lead-based exit threshold.
 
 ### Compare with the CIS benchmark
 
-`awsherlock cis facts.json` arranges findings by 25 requirements of the CIS AWS Foundations Benchmark 5.0.0.
+`awsherlock cis facts.json` arranges findings by 28 requirements of the CIS AWS Foundations Benchmark 5.0.0.
 Give several snapshots of one account for several regions. The numbers follow
 [AWS's table](https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
 
@@ -1247,14 +1247,14 @@ Snapshots reflect the time of collection. They contain account IDs, resource nam
 
 | Service | Count | Configuration reviewed |
 | --- | ---: | --- |
-| IAM | 16 | Six default policy/credential checks, two for the root user and two for the password policy; six opt-in ownership, purpose, stale role, trust and approval checks |
-| S3 | 5 | Public access safeguards, default encryption, versioning, access logging, public policy status |
-| EC2 | 8 | Internet-wide SSH, RDP and database ingress; IMDSv1; public addresses; EBS encryption and its default; VPC flow logs |
+| IAM | 17 | Six default policy/credential checks, two for the root user, two for the password policy and one for policies of single users; six opt-in ownership, purpose, stale role, trust and approval checks |
+| S3 | 6 | Public access safeguards, default encryption, versioning, access logging, public policy status, TLS |
+| EC2 | 10 | Internet-wide SSH, RDP and database ingress; IMDSv1; public addresses; EBS encryption and its default; VPC flow logs; default security groups; network ACLs |
 | Lambda | 3 | Public function URLs, broad managed execution-role policies, deprecated runtimes |
 | Secrets Manager | 3 | Rotation, broad resource-policy principals, custom encryption key state |
-| CloudTrail | 4 | Usable trail, multi-region/global logging, log validation and management-event read/write or source gaps |
+| CloudTrail | 5 | Usable trail, multi-region/global logging, log validation, KMS key of the log files and management-event read/write or source gaps |
 | KMS | 2 | Eligible key rotation, broad key-policy principals |
-| RDS (opt-in) | 3 | Public manual snapshot restore, non-cluster DB instance storage encryption and public-access setting |
+| RDS (opt-in) | 5 | Public manual snapshot restore; encryption, public access, minor upgrades and Availability Zones of instances and clusters |
 | GuardDuty (opt-in) | 1 | Regional detector enabled status |
 | DynamoDB (opt-in) | 1 | Table point-in-time recovery status |
 | Bedrock (opt-in) | 2 | Agents Classic DRAFT Guardrail association; Bedrock Runtime model invocation logging configuration |
@@ -1546,8 +1546,9 @@ Required reads: `lambda:ListFunctions`, `lambda:ListFunctionUrlConfigs`,
 
 Use `--services cloudtrail,kms`. CloudTrail includes organization and shadow trails,
 reads status in the home region, and checks for a usable trail visible in the
-configured region, multi-region/global-event settings, log file validation and
-management-event selectors (`AWSH-CT-004`). Usability requires applicable regional
+configured region, multi-region/global-event settings, log file validation,
+management-event selectors (`AWSH-CT-004`) and whether the trail names a KMS key (`AWSH-CT-005`).
+Without one, S3 still encrypts the files with its own keys. The key itself is not read or saved. Usability requires applicable regional
 coverage and management events in addition to logging and no reported delivery error.
 Basic ReadWriteType and advanced eventCategory/readOnly selectors are supported, along
 with documented trail eventSource NotEquals exclusions for `kms.amazonaws.com`
@@ -1591,8 +1592,7 @@ Run `awsherlock scan --services rds --region eu-west-1` to check account-owned
 manual DB-instance and Aurora/DB-cluster snapshots. `AWSH-RDS-001` is HIGH when
 the snapshot's `restore` attribute includes `all`. It means public restore is
 configured; the scan does not observe a copy, restore, or data read. Automatic
-and shared snapshots, DB-instance network access, and storage encryption are
-outside this snapshot-sharing check. RDS is not part of the seven-service default scan.
+and shared snapshots are outside this check. RDS is not part of the seven-service default scan.
 
 Required reads: `rds:DescribeDBSnapshots`, `rds:DescribeDBSnapshotAttributes`,
 `rds:DescribeDBClusterSnapshots`, and `rds:DescribeDBClusterSnapshotAttributes`.
@@ -1600,24 +1600,30 @@ The collector requests manual snapshots with pagination. A denied or missing
 attribute produces incomplete coverage, never a passing check. The normalized
 snapshot stores only the resource identity and a `restore_public` boolean.
 
-`AWSH-RDS-002` is MEDIUM when a non-cluster RDS DB instance reports
-`StorageEncrypted=false`. It reads paginated `rds:DescribeDBInstances` using the
-same opt-in service. The check covers RDS Db2, MariaDB, MySQL, Oracle,
-PostgreSQL and SQL Server instance families, including RDS Custom. Aurora,
-Multi-AZ DB cluster members, Neptune and DocumentDB are excluded. It does not
-verify key policies, encryption in transit, backups or application access.
-Missing or malformed flags and denied reads leave coverage incomplete. Old RDS
-snapshots without a successful instance-listing marker remain readable but
-cannot establish complete coverage for this new check. An empty successful
-listing is recorded explicitly, so it is distinct from missing evidence.
+The other checks read `rds:DescribeDBInstances` and `rds:DescribeDBClusters`, both with pagination:
 
-`AWSH-RDS-003` is MEDIUM when the same instance scope reports
-`PubliclyAccessible=true`. It uses the existing paginated
-`rds:DescribeDBInstances` read. This is a configuration indicator: the check
-does not establish internet reachability because it does not evaluate security
-groups, routes, subnet gateways, DNS or application controls. A missing or
-malformed flag, denied listing, or old instance snapshot without the fact is
-incomplete coverage, never proof of private access.
+| Check | Finding | Judged for |
+| --- | --- | --- |
+| `AWSH-RDS-002` (MEDIUM) | Storage is not encrypted | Instances with storage of their own, clusters |
+| `AWSH-RDS-003` (MEDIUM) | `PubliclyAccessible` is true | Every instance |
+| `AWSH-RDS-004` (MEDIUM) | Automatic minor version upgrades are off | Every instance |
+| `AWSH-RDS-005` (LOW) | One Availability Zone only | Instances with storage of their own, clusters |
+
+They cover Db2, MariaDB, MySQL, Oracle, PostgreSQL, SQL Server and Aurora, and Multi-AZ DB clusters.
+Neptune and DocumentDB answer the same requests and are left out. RDS Custom is not judged for upgrades
+and zones, because it has neither setting.
+
+- **Encryption:** storage that is encrypted with a key AWS owns counts as encrypted. AWS reports
+  `StorageEncrypted=false` for it, together with the encryption type `sse-rds`. Key policies, encryption in
+  transit and backups are not checked.
+- **Public access** is a setting, and no proof that somebody can reach the database. Security groups, routes
+  and DNS are not looked at.
+- **Upgrades:** an Aurora cluster has this setting too. Only the one of the instances is read.
+- **Zones** are about availability. For a test database one zone can be fine.
+
+A missing or malformed answer, a denied request, or a scan from before this check leaves the question open and
+never counts as passed. Empty lists are recorded, so they differ from lists that were not read. Scans up to
+v0.20.0 did not read clusters, so `/cis` asks for a new scan before it answers 2.2.1 to 2.2.4.
 
 ### GuardDuty detector posture (opt-in)
 
@@ -1765,11 +1771,14 @@ service's containers. Security groups are not evaluated.
 | AWSH-CT-002 | Multi-region or global service event logging is disabled | MEDIUM |
 | AWSH-CT-003 | Log file validation is disabled | MEDIUM |
 | AWSH-CT-004 | Management read/write events or supported KMS/RDS Data API sources are excluded | MEDIUM |
+| AWSH-CT-005 | The trail names no KMS key for its log files | LOW |
 | AWSH-KMS-001 | Eligible customer key has automatic rotation disabled | MEDIUM |
 | AWSH-KMS-002 | Customer key policy allows a broad principal | MEDIUM |
 | AWSH-RDS-001 | Manual DB or DB-cluster snapshot permits public restore | HIGH |
-| AWSH-RDS-002 | Non-cluster RDS DB instance storage encryption is disabled | MEDIUM |
-| AWSH-RDS-003 | Non-cluster RDS DB instance public-access setting is enabled | MEDIUM |
+| AWSH-RDS-002 | Storage of a DB instance or cluster is not encrypted | MEDIUM |
+| AWSH-RDS-003 | Public-access setting of a DB instance is enabled | MEDIUM |
+| AWSH-RDS-004 | Automatic minor version upgrades of a DB instance are off | MEDIUM |
+| AWSH-RDS-005 | A DB instance or cluster runs in one Availability Zone | LOW |
 | AWSH-GD-001 | No enabled GuardDuty detector in scanned region | MEDIUM |
 | AWSH-DDB-001 | DynamoDB table point-in-time recovery is disabled | MEDIUM |
 | AWSH-BEDROCK-001 | Bedrock Agents Classic DRAFT configuration has no associated Guardrail | MEDIUM |
