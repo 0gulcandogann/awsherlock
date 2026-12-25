@@ -1,6 +1,5 @@
 """Conservative, offline comparison of two normalized snapshots."""
 
-import json
 from collections import Counter
 
 from awsherlock.evaluation import evaluate_snapshot
@@ -89,7 +88,3 @@ def compare_snapshots(before: Snapshot, after: Snapshot, *, include_leads: bool 
         comparison["schema_version"] = 2
         comparison["lead_delta"] = compare_lead_delta(before, after, previous, current)
     return comparison
-
-
-def render_diff_json(comparison: dict) -> str:
-    return json.dumps(comparison, indent=2, ensure_ascii=False, allow_nan=False) + "\n"

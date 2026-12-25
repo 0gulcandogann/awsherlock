@@ -65,7 +65,7 @@ def test_json_file_and_no_overwrite(s3_context, monkeypatch, tmp_path):
     args = ["scan", "--services", "s3", "--output", "json", "--report-file", str(path)]
     assert CliRunner().invoke(app, args).exit_code == 0
     original = path.read_bytes()
-    assert CliRunner().invoke(app, args).exit_code == 1
+    assert CliRunner().invoke(app, args).exit_code == 2
     assert path.read_bytes() == original
 
 

@@ -543,8 +543,72 @@ def _public_snapshot(finding: Finding) -> Fix:
     )
 
 
+def _database(finding: Finding) -> tuple[Call, ...]:
+    kind, _, name = finding.resource_id.partition(":")
+    prefix = "DBCluster" if kind == "db-cluster" else "DBInstance"
+    return (
+        Call("rds", f"Describe{prefix}s", {f"{prefix}Identifier": _plain(name)}, finding.region),
+    )
+
+
+def _minor_upgrades(finding: Finding) -> Fix:
+    kind, _, name = finding.resource_id.partition(":")
+    careful = (
+        "If an upgrade is due, the next maintenance window installs it, and the database is away "
+        "for some minutes."
+    )
+    if kind == "db-cluster-member":
+        return Fix(
+            careful=careful,
+            check=_database(finding),
+            steps=(
+                "Aurora: turn it on for every instance of the cluster and for the cluster itself.",
+                "Multi-AZ DB cluster: turn it on for the cluster. Its instances follow.",
+            ),
+            terraform="# In aws_rds_cluster_instance, or in aws_rds_cluster for a Multi-AZ DB "
+            "cluster:\nauto_minor_version_upgrade = true",
+        )
+
+    def call(on: bool) -> Call:
+        params = {"DBInstanceIdentifier": _plain(name), "AutoMinorVersionUpgrade": on}
+        return Call("rds", "ModifyDBInstance", params, finding.region)
+
+    return Fix(
+        careful=careful,
+        check=_database(finding),
+        change=(call(True),),
+        undo=(call(False),),
+        terraform="# In the aws_db_instance resource:\nauto_minor_version_upgrade = true",
+    )
+
+
+def _second_zone(finding: Finding) -> Fix:
+    kind, _, name = finding.resource_id.partition(":")
+    if kind == "db-cluster":
+        return Fix(
+            check=_database(finding),
+            steps=(
+                "Add a reader to the cluster in another Availability Zone.",
+                "Aurora makes it the writer if the first one fails.",
+            ),
+        )
+
+    def call(several: bool) -> Call:
+        params = {"DBInstanceIdentifier": _plain(name), "MultiAZ": several}
+        return Call("rds", "ModifyDBInstance", params, finding.region)
+
+    return Fix(
+        careful="It happens in the next maintenance window. Afterwards every write also goes to "
+        "the standby, which takes a little longer.",
+        check=_database(finding),
+        change=(call(True),),
+        undo=(call(False),),
+        terraform="# In the aws_db_instance resource:\nmulti_az = true",
+    )
+
+
 def _public_database(finding: Finding) -> Fix:
-    target = {"DBInstanceIdentifier": _plain(finding.resource_id.removeprefix("db-instance:"))}
+    target = {"DBInstanceIdentifier": _plain(finding.resource_id.partition(":")[2])}
 
     def call(public: bool) -> Call:
         params = {**target, "PubliclyAccessible": public, "ApplyImmediately": True}
@@ -552,7 +616,7 @@ def _public_database(finding: Finding) -> Fix:
 
     return Fix(
         careful="Clients outside the VPC lose their connection.",
-        check=(Call("rds", "DescribeDBInstances", target, finding.region),),
+        check=_database(finding),
         change=(call(False),),
         undo=(call(True),),
         terraform="# In the aws_db_instance resource:\npublicly_accessible = false",
@@ -932,6 +996,13 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
         "replaces all of them.",
         look=_one("cloudtrail", "GetEventSelectors", "TrailName"),
     ),
+    "AWSH-CT-005": _decide(
+        "Choose or create a KMS key in the region of the bucket, and let "
+        "cloudtrail.amazonaws.com use it in the key policy.",
+        "Allow kms:Decrypt on this key to everybody who reads the logs.",
+        "Then choose the key in the settings of the trail. Older files stay as they are.",
+        look=_one("cloudtrail", "GetTrail", "Name"),
+    ),
     "AWSH-KMS-001": _key_rotation,
     "AWSH-KMS-002": _decide(
         *_BROAD_PRINCIPAL,
@@ -939,11 +1010,13 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     ),
     "AWSH-RDS-001": _public_snapshot,
     "AWSH-RDS-002": _decide(
-        "Encryption cannot be turned on for a running instance.",
+        "Encryption cannot be turned on for a database that exists.",
         "Copy a snapshot with encryption, restore it, and point the application to the new one.",
-        look=lambda finding: _public_database(finding).check,
+        look=_database,
     ),
     "AWSH-RDS-003": _public_database,
+    "AWSH-RDS-004": _minor_upgrades,
+    "AWSH-RDS-005": _second_zone,
     "AWSH-GD-001": _guardduty,
     "AWSH-DDB-001": _table_recovery,
     "AWSH-BEDROCK-001": _decide(

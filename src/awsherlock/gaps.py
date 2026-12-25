@@ -93,6 +93,7 @@ _SETTINGS = {
         "usable_trail": "Whether a working trail covers the region",
         "trail_settings": "Multi-region logging and log file validation",
         "management_events": "Logging of management events",
+        "kms_encrypted": "Encryption of the log files with a KMS key",
     },
     "kms": {
         "rotation": "Automatic key rotation",
@@ -100,8 +101,10 @@ _SETTINGS = {
     },
     "rds": {
         "restore_public": "Whether the snapshot is public",
-        "storage_encrypted": "Storage encryption of DB instances",
+        "storage_encrypted": "Storage encryption of databases",
         "publicly_accessible": "Public access setting of DB instances",
+        "minor_upgrades": "Automatic minor upgrades of DB instances",
+        "zones": "Availability Zones of databases",
     },
     "guardduty": {"enabled_detector_present": "Whether GuardDuty is on"},
     "dynamodb": {"pitr_enabled": "Point-in-time recovery"},
@@ -272,6 +275,7 @@ _READS = {
         "DescribeTrails": _Read(("cloudtrail:DescribeTrails",), subject="All trails"),
         "TrailMetadata": _Read(facts=("usable_trail",), subject="Every setting of a trail"),
         "TrailSettings": _Read(facts=("trail_settings", "usable_trail")),
+        "TrailEncryption": _Read(facts=("kms_encrypted",)),
         "GetTrailStatus": _Read(("cloudtrail:GetTrailStatus",), ("usable_trail",)),
         "GetEventSelectors": _Read(
             ("cloudtrail:GetEventSelectors",), ("management_events", "usable_trail")
@@ -299,8 +303,13 @@ _READS = {
         ),
         "DescribeDBInstances": _Read(
             ("rds:DescribeDBInstances",),
-            ("storage_encrypted", "publicly_accessible"),
+            ("storage_encrypted", "publicly_accessible", "minor_upgrades", "zones"),
             "Some or all DB instances",
+        ),
+        "DescribeDBClusters": _Read(
+            ("rds:DescribeDBClusters",),
+            ("storage_encrypted", "zones"),
+            "Some or all DB clusters",
         ),
     },
     "guardduty": {

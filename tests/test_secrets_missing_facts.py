@@ -1,5 +1,6 @@
 """Secrets Manager missing-fact coverage stays specific, safe and offline-capable."""
 
+from awsherlock.reporting import render_html
 import json
 from unittest.mock import Mock
 
@@ -147,9 +148,6 @@ def test_denied_collector_fact_replays_in_all_reporters(serverless_context, monk
         == "AWSH-SECRET-002 requires policy; a related collection issue is recorded separately."
         for issue in issues
     )
-    console = runner.invoke(app, ["scan", str(path), "--no-progress"])
-    assert console.exit_code == 1 and "AWSH-SECRET-002 requires policy" in console.output
-    html = tmp_path / "report.html"
-    result = runner.invoke(app, ["scan", str(path), "--output", "html", "--report-file", str(html)])
-    assert result.exit_code == 1 and "AWSH-SECRET-002 requires policy" in html.read_text()
+    html = render_html(evaluate_snapshot(read_snapshot(path)))
+    assert "AWSH-SECRET-002 requires policy" in html
     factory.assert_not_called()

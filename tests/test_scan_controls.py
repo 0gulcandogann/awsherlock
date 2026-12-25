@@ -1,14 +1,12 @@
 """Identity, timeout, regional and replay controls use synthetic AWS responses."""
 
 from dataclasses import replace
-from io import StringIO
 import json
 from unittest.mock import Mock
 
 import pytest
 from botocore.config import Config
 from botocore.exceptions import ReadTimeoutError
-from rich.console import Console
 from typer.testing import CliRunner
 
 from awsherlock.aws.session import SessionError, create_scan_context
@@ -17,11 +15,11 @@ from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.models import Resource
 from awsherlock.organization import scan_organization
 from awsherlock.regional import parse_regions, scan_regions
-from awsherlock.reporting import render_console, render_html
+from awsherlock.reporting import render_html
 from awsherlock.scanner import SERVICES, service_components
-from awsherlock.snapshot import capture_snapshot, read_snapshot, snapshot_saver, write_snapshot
+from awsherlock.snapshot import capture_snapshot, read_snapshot, snapshot_saver
 from awsherlock.cli import app
-from awsherlock.terminal import COLOR_MODE
+
 from test_assume_role import ROLE
 
 
@@ -39,32 +37,6 @@ def test_expected_role_account_mismatch_fails_before_aws(sessions):
     with pytest.raises(SessionError, match="expected AWS account"):
         create_scan_context(role=ROLE, expect_account="111111111111")
     factory.assert_not_called()
-
-
-@pytest.mark.parametrize("match", [False, True])
-def test_offline_account_guard_and_stats(snapshot, tmp_path, match):
-    path = tmp_path / "facts.json"
-    write_snapshot(snapshot, path)
-    expected = snapshot.metadata.account_id if match else "999999999999"
-    result = CliRunner().invoke(
-        app,
-        [
-            "scan",
-            str(path),
-            "--expect-account",
-            expected,
-            "--stats",
-            "--output",
-            "json",
-            "--no-progress",
-        ],
-    )
-    assert result.exit_code == 1
-    if match:
-        assert json.loads(result.stdout) == evaluate_snapshot(snapshot).to_dict()
-        assert "Stats:" in result.stderr and "resources" in result.stderr
-    else:
-        assert "does not match" in result.stderr and result.stdout == ""
 
 
 def test_request_config_reaches_source_and_assumed_sts(sessions):
@@ -151,17 +123,6 @@ def test_regions_deduplicate_globals_and_preserve_region_failures(
     )
     html = render_html(report)
     assert "Region / Scope" in html and "eu-west-1" in html and "eu-central-1" in html
-    stdout, stderr = StringIO(), StringIO()
-    monkeypatch.setattr(
-        "awsherlock.reporting.Console",
-        lambda **kwargs: Console(
-            file=stderr if kwargs.get("stderr") else stdout, width=200, color_system=None
-        ),
-    )
-    render_console(report)
-    assert "Region / Scope" in stdout.getvalue() and "eu-central-1" in stdout.getvalue()
-    if denied:
-        assert "eu-central-1" in stderr.getvalue() and "AccessDenied" in stderr.getvalue()
 
 
 def test_organization_regions_and_timeouts_keep_failed_accounts(s3_context, monkeypatch):
@@ -212,7 +173,6 @@ def test_organization_regions_and_timeouts_keep_failed_accounts(s3_context, monk
         ["--timeout", "inf"],
         ["--read-timeout", "3601"],
         ["--timeout", "3", "--connect-timeout", "1"],
-        ["--color", "invalid"],
     ],
 )
 def test_invalid_controls_fail_before_aws(args, no_aws):
@@ -254,23 +214,6 @@ def test_save_snapshot_and_json_preserve_partial_exit(snapshot, s3_context, monk
     assert second.exit_code == 2 and collect.call_count == 1
 
 
-def test_color_is_scoped_and_never_keeps_json_clean(snapshot, tmp_path):
-    from typer import rich_utils
-
-    prior = (rich_utils.FORCE_TERMINAL, rich_utils.COLOR_SYSTEM)
-    path = tmp_path / "facts.json"
-    write_snapshot(snapshot, path)
-    result = CliRunner().invoke(
-        app, ["scan", str(path), "--color", "never", "--output", "json", "--no-progress"]
-    )
-    assert result.exit_code == 1 and "\x1b" not in result.stdout
-    assert json.loads(result.stdout) == evaluate_snapshot(snapshot).to_dict()
-    assert COLOR_MODE.get() == "auto"
-    assert (rich_utils.FORCE_TERMINAL, rich_utils.COLOR_SYSTEM) == prior
-    help_result = CliRunner().invoke(app, ["--color", "never", "--help"])
-    assert help_result.exit_code == 0 and "\x1b" not in help_result.stdout
-
-
 def test_multi_region_cli_json_and_snapshot_bundle(s3_context, monkeypatch, tmp_path):
     calls = []
     install_regional_collectors(monkeypatch, calls, denied=True)
@@ -287,7 +230,6 @@ def test_multi_region_cli_json_and_snapshot_bundle(s3_context, monkeypatch, tmp_
             "iam,s3,ec2",
             "--save-snapshot",
             str(destination),
-            "--stats",
             "--output",
             "json",
             "--no-progress",
@@ -298,7 +240,6 @@ def test_multi_region_cli_json_and_snapshot_bundle(s3_context, monkeypatch, tmp_
     assert data["metadata"]["regions"] == ["eu-west-1", "eu-central-1"]
     assert data["summary"]["findings"] == 1
     assert data["coverage"][-1]["region"] == "eu-central-1"
-    assert "Stats:" in result.stderr and "Snapshots saved:" in result.stderr
     assert len(list(destination.glob("*.json"))) == 3
     assert factory.call_args.kwargs["region"] == "eu-west-1"
 
@@ -347,15 +288,6 @@ def test_invalid_worker_count_fails_before_aws(value, no_aws):
     no_aws.assert_not_called()
 
 
-def test_preview_reports_worker_count_without_aws(no_aws):
-    result = CliRunner().invoke(
-        app, ["scan", "--preview", "--preview-format", "json", "--max-workers", "4"]
-    )
-    assert result.exit_code == 0
-    assert json.loads(result.stdout)["options"]["max_workers"] == 4
-    no_aws.assert_not_called()
-
-
 def test_live_scan_forwards_explicit_worker_count(snapshot, s3_context, monkeypatch):
     monkeypatch.setattr("awsherlock.cli.create_scan_context", Mock(return_value=s3_context))
     collect = Mock(return_value=snapshot)
@@ -365,30 +297,6 @@ def test_live_scan_forwards_explicit_worker_count(snapshot, s3_context, monkeypa
     )
     assert result.exit_code == 1
     assert collect.call_args.kwargs["max_workers"] == 2
-
-
-def test_snapshot_command_forwards_explicit_worker_count(
-    snapshot, s3_context, monkeypatch, tmp_path
-):
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", Mock(return_value=s3_context))
-    collect = Mock(return_value=snapshot)
-    monkeypatch.setattr("awsherlock.cli.capture_snapshot", collect)
-    result = CliRunner().invoke(
-        app, ["snapshot", "--output", str(tmp_path / "facts.json"), "--max-workers", "3"]
-    )
-    assert result.exit_code == 1
-    assert collect.call_args.kwargs["max_workers"] == 3
-
-
-def test_stats_measure_duration_without_adding_report_fields(snapshot, tmp_path, monkeypatch):
-    path = tmp_path / "facts.json"
-    write_snapshot(snapshot, path)
-    monkeypatch.setattr("awsherlock.cli.perf_counter", Mock(side_effect=[10.0, 12.5]))
-    result = CliRunner().invoke(
-        app, ["scan", str(path), "--stats", "--no-progress", "--output", "json"]
-    )
-    assert "Stats: 2.500s elapsed" in result.stderr
-    assert json.loads(result.stdout) == evaluate_snapshot(snapshot).to_dict()
 
 
 def test_guard_creates_no_snapshot_artifact(session_factory, tmp_path):
@@ -407,65 +315,6 @@ def test_guard_creates_no_snapshot_artifact(session_factory, tmp_path):
         ],
     )
     assert result.exit_code == 1 and not destination.exists()
-
-
-def test_organization_discovery_failure_does_not_claim_saved_files(
-    s3_context, monkeypatch, tmp_path
-):
-    from botocore.exceptions import ClientError
-
-    source = replace(s3_context, region="eu-west-1")
-    source.session.client.side_effect = ClientError(
-        {"Error": {"Code": "AccessDenied"}}, "ListAccounts"
-    )
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", Mock(return_value=source))
-    destination = tmp_path / "bundle"
-    result = CliRunner().invoke(
-        app,
-        [
-            "scan",
-            "organization",
-            "--save-snapshot",
-            str(destination),
-            "--regions",
-            "eu-west-1,eu-central-1",
-            "--output",
-            "json",
-            "--no-progress",
-        ],
-    )
-    assert result.exit_code == 1 and json.loads(result.stdout)["summary"]["incomplete"]
-    assert "No snapshots saved:" in result.stderr and not destination.exists()
-
-
-def test_snapshot_command_request_controls_reach_auth(snapshot, s3_context, monkeypatch, tmp_path):
-    factory = Mock(return_value=s3_context)
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", factory)
-    monkeypatch.setattr("awsherlock.cli.capture_snapshot", Mock(return_value=snapshot))
-    result = CliRunner().invoke(
-        app,
-        [
-            "snapshot",
-            "--output",
-            str(tmp_path / "facts.json"),
-            "--region",
-            "eu-west-1",
-            "--expect-account",
-            s3_context.account_id,
-            "--connect-timeout",
-            "2",
-            "--read-timeout",
-            "5",
-            "--color",
-            "never",
-        ],
-    )
-    assert result.exit_code == 1 and "\x1b" not in result.stdout
-    options = factory.call_args.kwargs
-    assert options["region"] == "eu-west-1" and options["expect_account"] == s3_context.account_id
-    assert (
-        options["client_config"].connect_timeout == 2 and options["client_config"].read_timeout == 5
-    )
 
 
 def test_identical_shadow_trail_findings_are_not_repeated(s3_context, monkeypatch):
@@ -496,34 +345,6 @@ def test_identical_shadow_trail_findings_are_not_repeated(s3_context, monkeypatc
     assert len(report.findings) == 1
     assert sum(entry["findings"] for entry in report.coverage) == 1
     assert sum(entry["evaluated"] for entry in report.coverage) == 4
-
-
-@pytest.mark.parametrize("top,child", [("always", "never"), ("never", "auto"), ("always", "auto")])
-def test_nested_color_preferences_reset_after_command(snapshot, tmp_path, top, child):
-    from typer import rich_utils
-
-    prior = (rich_utils.FORCE_TERMINAL, rich_utils.COLOR_SYSTEM)
-    path = tmp_path / "facts.json"
-    write_snapshot(snapshot, path)
-    result = CliRunner().invoke(
-        app,
-        ["--color", top, "scan", str(path), "--color", child, "--output", "json", "--no-progress"],
-    )
-    assert result.exit_code == 1 and "\x1b" not in result.stdout
-    assert COLOR_MODE.get() == "auto"
-    assert (rich_utils.FORCE_TERMINAL, rich_utils.COLOR_SYSTEM) == prior
-
-
-@pytest.mark.parametrize("no_color", [False, True])
-def test_explicit_always_colors_work_on_redirected_windows_output(monkeypatch, no_color):
-    if no_color:
-        monkeypatch.setenv("NO_COLOR", "1")
-    else:
-        monkeypatch.delenv("NO_COLOR", raising=False)
-    result = CliRunner().invoke(app, ["--color", "always", "--list-services"], color=True)
-    assert result.exit_code == 0
-    assert ("\x1b[" in result.stdout) == (not no_color)
-    assert COLOR_MODE.get() == "auto"
 
 
 def test_scan_regions_exposes_already_evaluated_scope(s3_context, snapshot, monkeypatch):

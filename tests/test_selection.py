@@ -98,7 +98,7 @@ def test_offline_selection_and_absent_check(snapshot, tmp_path, monkeypatch):
     assert selected.exit_code == 1
     assert json.loads(selected.stdout)["metadata"]["selected_checks"] == ["AWSH-S3-001"]
     absent = CliRunner().invoke(app, ["scan", str(path), "--checks", "AWSH-CT-001"])
-    assert absent.exit_code == 1 and "absent from the snapshot" in absent.output
+    assert absent.exit_code == 1 and "does not have all of these services" in absent.output
     factory.assert_not_called()
 
 

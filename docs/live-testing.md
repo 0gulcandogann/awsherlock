@@ -9,14 +9,14 @@ that may do anything: a request that is not a reading one is stopped before it l
 So are the requests that read the inside of a secret or of an object.
 
 ```bash
-python scripts/read_only.py requests.log scan --profile YOUR-PROFILE --output json --save-snapshot live.json
-python scripts/read_only.py requests.log load --profile YOUR-PROFILE
+python scripts/read_only.py requests.log                                  # the screen
+python scripts/read_only.py requests.log scan --profile YOUR-PROFILE > live.json
 ```
 
-Without further arguments it opens nothing; give it the same arguments as `awsherlock`. The log has
+It takes the same arguments as `awsherlock`. The log has
 one line for each request with service, operation, region and result, and nothing about the account.
 `NotReading` in it means that a request was stopped, which is a mistake in AWSherlock. Roles are not
-assumed either, so `--role` and organization scans do not work with it.
+assumed either, so `--role` does not work with it.
 
 - Use an identity that can only read, with `SecurityAudit` and `CloudWatchReadOnlyAccess`.
 - Compare what matters with the AWS CLI, for example `aws iam get-account-summary`.

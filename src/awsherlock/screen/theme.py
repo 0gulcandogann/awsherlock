@@ -50,6 +50,16 @@ Screen {{ background: {PAPER}; color: {INK}; layers: base menu; }}
 }}
 #log > * {{ height: auto; margin-bottom: 1; }}
 
+/* What a person typed: a raised block with a purple edge, in line with the answer below. */
+.asked {{
+    width: 100%;
+    background: {RAISED};
+    color: {INK};
+    border-left: outer {PURPLE};
+    padding: 1 2;
+    text-style: bold;
+}}
+
 /* Boxes are drawn from dots by cards.py: a line above and below, a rim on both sides. */
 .line {{ width: 100%; height: 1; }}
 .rim {{ width: 1; height: 100%; }}

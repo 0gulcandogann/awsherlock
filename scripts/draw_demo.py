@@ -118,6 +118,7 @@ def main() -> None:
         for letter, front, _, _ in row
         if letter == "●" or letter.isalnum()
     }
+    used |= {back for cells, _ in frames for row in cells for _, _, back, _ in row if back}
     for place, color in enumerate(sorted(used)):
         every.paste(color, (place * 60, every.height - 60, place * 60 + 60, every.height))
     palette = every.quantize(96, dither=Image.Dither.NONE)

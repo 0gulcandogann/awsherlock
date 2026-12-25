@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from awsherlock.models import Finding, Resource, Severity
+from awsherlock.rules.fact_rule import FactRule
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,22 @@ CLOUDTRAIL_RULES = (
         "management_events",
         "CloudTrail management-event logging is incomplete",
         "Review basic or advanced selectors; include both read and write management events and intended KMS/RDS Data API sources.",
+    ),
+    FactRule(
+        "cloudtrail",
+        "trail",
+        "CT",
+        5,
+        Severity.LOW,
+        "kms_encrypted",
+        "CloudTrail log files are not encrypted with a KMS key",
+        "The trail names no KMS key. S3 still encrypts the files with keys of its own (SSE-S3).",
+        "Whoever may read the bucket can read the logs. With a KMS key they need a second "
+        "permission, which you can take away.",
+        "Give the trail a KMS key whose policy lets CloudTrail use it.",
+        "https://docs.aws.amazon.com/awscloudtrail/latest/userguide/"
+        "encrypting-cloudtrail-log-files-with-aws-kms.html",
+        lambda value: {"kms_key": False} if value is False else None,
     ),
 )
 KMS_RULES = (

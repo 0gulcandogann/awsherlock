@@ -1,3 +1,4 @@
+from awsherlock.html_report import HtmlScope
 import json
 from pathlib import Path
 from unittest.mock import Mock
@@ -11,7 +12,7 @@ from awsherlock.snapshot import read_snapshot
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
-def test_demo_reports_match_snapshot(monkeypatch, tmp_path):
+def test_demo_reports_match_snapshot(monkeypatch):
     source = EXAMPLES / "demo-snapshot.json"
     report = evaluate_snapshot(read_snapshot(source))
     assert (
@@ -23,27 +24,16 @@ def test_demo_reports_match_snapshot(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "awsherlock.cli.create_scan_context", Mock(side_effect=AssertionError("Demo is offline"))
     )
-    for options in (
-        [],
-        ["--output", "json"],
-        ["--output", "html", "--report-file", str(tmp_path / "demo.html")],
-    ):
-        result = CliRunner().invoke(app, ["scan", str(source), *options])
-        assert result.exit_code == 1
-        assert "Invalid" not in result.output
-    assert (tmp_path / "demo.html").is_file()
+    result = CliRunner().invoke(app, ["scan", str(source)])
+    assert result.exit_code == 1 and json.loads(result.stdout) == report.to_dict()
 
 
-def test_investigation_demo_report_matches_snapshot(tmp_path):
-    source = EXAMPLES / "demo-investigation-snapshot.json"
-    output = tmp_path / "investigation.html"
-    result = CliRunner().invoke(
-        app, ["scan", str(source), "--output", "html", "--report-file", str(output)]
-    )
-    assert result.exit_code == 1  # The synthetic snapshot has incomplete coverage.
-    assert (EXAMPLES / "demo-investigation-report.html").read_text(
-        encoding="utf-8"
-    ) == output.read_text(encoding="utf-8")
+def test_investigation_demo_report_matches_snapshot():
+    snapshot = read_snapshot(EXAMPLES / "demo-investigation-snapshot.json")
+    report = evaluate_snapshot(snapshot)
+    assert report.incomplete
+    saved = (EXAMPLES / "demo-investigation-report.html").read_text(encoding="utf-8")
+    assert saved == render_html(report, scopes=[HtmlScope(snapshot, report)])
 
 
 def test_pipeline_demo_joins_the_demo_role():

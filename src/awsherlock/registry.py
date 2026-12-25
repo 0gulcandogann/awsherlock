@@ -99,7 +99,7 @@ _SCOPES = {
     "secretsmanager": "Regional secret metadata indicators; missing rotation, policy or encryption facts appear in coverage issues. Secret values are never read.",
     "cloudtrail": "Regional trail indicators; missing facts appear in coverage issues. CT-004 needs source and read/write context. Full API logging, delivery and retention are unverified.",
     "kms": "Regional key configuration indicators; missing rotation or policy facts appear in coverage issues for discovered keys. AWS-managed key policies are excluded.",
-    "rds": "Opt-in regional manual snapshot restore permissions and non-cluster DB instance storage encryption/public-access settings. Findings are configuration indicators; actual data access, internet reachability, key policy and encryption in transit are not verified.",
+    "rds": "Opt-in regional manual snapshot restore permissions, and encryption, public access, minor upgrades and Availability Zones of DB instances and clusters. Findings are configuration indicators; actual data access, internet reachability, key policy and encryption in transit are not verified.",
     "guardduty": "Opt-in regional detector presence and enabled status. Optional protection plans and other Regions are not verified.",
     "dynamodb": "Opt-in regional table point-in-time recovery status. On-demand backups, restore success and other Regions are not verified.",
     "bedrock": "Opt-in regional Amazon Bedrock Runtime logging and Agents Classic DRAFT configuration indicators. Other inference endpoints, deployed aliases, published versions, effective permissions, reachability, prompts and model content are not evaluated.",
@@ -298,9 +298,17 @@ _SECRET_CHECKS = _numbered(
 _CLOUDTRAIL_CHECKS = _numbered(
     "cloudtrail",
     "CT",
-    CLOUDTRAIL_RULES,
+    CLOUDTRAIL_RULES[:-1],
     (Severity.HIGH, Severity.MEDIUM, Severity.MEDIUM, Severity.MEDIUM),
     "https://docs.aws.amazon.com/cloudtrail/",
+) + (
+    _check(
+        "AWSH-CT-005",
+        "cloudtrail",
+        CLOUDTRAIL_RULES[-1],
+        Severity.LOW,
+        (CLOUDTRAIL_RULES[-1].reference,),
+    ),
 )
 _KMS_CHECKS = _numbered(
     "kms",
@@ -336,6 +344,8 @@ _RDS_CHECKS = (
             "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html",
         ),
     ),
+    _check("AWSH-RDS-004", "rds", RDS_RULES[3], Severity.MEDIUM, (RDS_RULES[3].reference,)),
+    _check("AWSH-RDS-005", "rds", RDS_RULES[4], Severity.LOW, (RDS_RULES[4].reference,)),
 )
 _GUARDDUTY_CHECKS = (
     _check(
@@ -476,6 +486,7 @@ SERVICE_SPECS = (
                     "management_events",
                     "management_excluded_sources",
                     "management_event_types",
+                    "kms_encrypted",
                 },
                 "regional_summary": {"usable_trail"},
             }
@@ -501,12 +512,19 @@ SERVICE_SPECS = (
             {
                 "db-snapshot": {"restore_public"},
                 "db-cluster-snapshot": {"restore_public"},
-                "db-instance": {"storage_encrypted", "publicly_accessible"},
+                "db-instance": {
+                    "storage_encrypted",
+                    "publicly_accessible",
+                    "minor_upgrades",
+                    "zones",
+                },
+                "db-cluster-member": {"publicly_accessible", "minor_upgrades"},
+                "db-cluster": {"storage_encrypted", "zones"},
             }
         ),
         evaluators=RDS_RULES,
         checks=_RDS_CHECKS,
-        completed_operations=("DescribeDBInstances",),
+        completed_operations=("DescribeDBInstances", "DescribeDBClusters"),
     ),
     ServiceSpec(
         identifier="guardduty",

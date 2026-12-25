@@ -7,9 +7,7 @@ import importlib
 import json
 
 import pytest
-from typer.testing import CliRunner
 
-from awsherlock.cli import app
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.html_report import HtmlScope
 from awsherlock.reporting import render_html
@@ -139,52 +137,6 @@ def test_html_preserves_old_sections_and_no_context_empty_states():
     assert graph([])["investigations"] == []
 
 
-@pytest.mark.parametrize("output", ["json", "html"])
-def test_contextual_cli_keeps_evidence_pack_default_and_exclusive_files(tmp_path, output):
-    value = pair(LAMBDA)
-    source = tmp_path / "facts.json"
-    source.write_text(json.dumps(value.to_dict()), encoding="utf-8")
-    args = ["investigate", str(source), "--contextual", "--output", output]
-    destination = tmp_path / "context.html"
-    if output == "html":
-        args += ["--report-file", str(destination)]
-    result = CliRunner().invoke(app, args)
-    assert result.exit_code == 0, result.output
-    if output == "json":
-        assert json.loads(result.stdout)["kind"] == "contextual-investigations"
-    else:
-        assert "Investigation Graph" in destination.read_text(encoding="utf-8")
-        assert CliRunner().invoke(app, args).exit_code == 1
-    lead_id = contextual(value)["investigations"][0]["lead_id"]
-    old = CliRunner().invoke(app, ["investigate", str(source), "--lead-id", lead_id])
-    assert json.loads(old.stdout)["kind"] == "investigation-evidence-pack"
-
-
-def test_contextual_cli_partial_selection_and_usage_exits(tmp_path):
-    value = pair(EC2)
-    from awsherlock.collectors.common import CollectionIssue
-
-    value.services["iam"].issues.append(CollectionIssue(None, "GetRolePolicy", "AccessDenied"))
-    source = tmp_path / "partial.json"
-    source.write_text(json.dumps(value.to_dict()), encoding="utf-8")
-    runner = CliRunner()
-    result = runner.invoke(app, ["investigate", str(source), "--contextual"])
-    assert result.exit_code == 1 and json.loads(result.stdout)["incomplete"]
-    assert runner.invoke(app, ["investigate", str(source)]).exit_code == 2
-    assert (
-        runner.invoke(
-            app, ["investigate", str(source), "--contextual", "--lead-id", "missing"]
-        ).exit_code
-        == 1
-    )
-    assert (
-        runner.invoke(
-            app, ["investigate", str(source), "--contextual", "--output", "html"]
-        ).exit_code
-        == 2
-    )
-
-
 def test_global_role_merge_retains_incomplete_scope_in_both_orders():
     from awsherlock.collectors.common import CollectionIssue
     from awsherlock.evaluation import Report
@@ -257,7 +209,6 @@ def test_offline_graph_selection_and_filtering_in_real_browser(tmp_path):
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [375, 1440])
 def test_contextual_standalone_viewport_contains_long_graph_labels(tmp_path, width):
-    import json
 
     from awsherlock.investigation_engine import build_investigations
     from awsherlock.reporting import render_contextual_html

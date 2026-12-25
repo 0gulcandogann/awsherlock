@@ -41,16 +41,16 @@ EXPECTED_SERVICES = (
     "efs",
     "accessanalyzer",
 )
-EXPECTED_COUNTS = (17, 6, 10, 3, 3, 4, 2, 3, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2, 1, 1)
+EXPECTED_COUNTS = (17, 6, 10, 3, 3, 5, 2, 5, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2, 1, 1)
 EXPECTED_IDS = (
     *(f"AWSH-IAM-{number:03}" for number in range(1, 18)),
     *(f"AWSH-S3-{number:03}" for number in range(1, 7)),
     *(f"AWSH-EC2-{number:03}" for number in range(1, 11)),
     *(f"AWSH-LAMBDA-{number:03}" for number in range(1, 4)),
     *(f"AWSH-SECRET-{number:03}" for number in range(1, 4)),
-    *(f"AWSH-CT-{number:03}" for number in range(1, 5)),
+    *(f"AWSH-CT-{number:03}" for number in range(1, 6)),
     *(f"AWSH-KMS-{number:03}" for number in range(1, 3)),
-    *(f"AWSH-RDS-{number:03}" for number in range(1, 4)),
+    *(f"AWSH-RDS-{number:03}" for number in range(1, 6)),
     "AWSH-GD-001",
     "AWSH-DDB-001",
     "AWSH-BEDROCK-001",
@@ -123,7 +123,10 @@ def test_registry_owns_primary_fact_catalog_metadata_and_rds_marker() -> None:
         "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ShareSnapshot.Public.html",
         "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-share-snapshot.public.html",
     )
-    assert service_spec("rds").completed_operations == ("DescribeDBInstances",)
+    assert service_spec("rds").completed_operations == (
+        "DescribeDBInstances",
+        "DescribeDBClusters",
+    )
     assert service_spec("bedrock").completed_operations == ("ListAgents",)
     assert all(
         not spec.completed_operations
@@ -523,10 +526,11 @@ def _runtime_parity_resources() -> dict[str, Resource]:
                 "IsOrganizationTrail": False,
             },
             "management_events": False,
+            "kms_encrypted": False,
         },
         service="cloudtrail",
     )
-    cases.update({"AWSH-CT-002": trail, "AWSH-CT-003": trail, "AWSH-CT-004": trail})
+    cases.update({f"AWSH-CT-{number:03}": trail for number in range(2, 6)})
     cases["AWSH-KMS-001"] = _resource(
         "key", {"rotation": {"eligible": True, "enabled": False}}, service="kms"
     )
@@ -550,10 +554,12 @@ def _runtime_parity_resources() -> dict[str, Resource]:
         {
             "storage_encrypted": False,
             "publicly_accessible": True,
+            "minor_upgrades": "manual",
+            "zones": "one",
         },
         service="rds",
     )
-    cases.update({"AWSH-RDS-002": rds_instance, "AWSH-RDS-003": rds_instance})
+    cases.update({f"AWSH-RDS-{number:03}": rds_instance for number in range(2, 6)})
     cases["AWSH-GD-001"] = _resource(
         "regional-summary", {"enabled_detector_present": False}, service="guardduty"
     )

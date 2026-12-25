@@ -13,7 +13,7 @@ from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.models import Resource, ScanMetadata
 from awsherlock.scanner import parse_services
 from awsherlock.snapshot import Snapshot, capture_snapshot, snapshot_from_dict
-from awsherlock.reporting import render_json, render_html, render_console
+from awsherlock.reporting import render_json, render_html
 from awsherlock.sarif import render_sarif
 
 ACCOUNT = "123456789012"
@@ -47,6 +47,8 @@ class RDSClient:
     def get_paginator(self, operation):
         if operation == "describe_db_instances":
             return Paginator([{"DBInstances": []}], snapshot=False)
+        if operation == "describe_db_clusters":
+            return Paginator([{"DBClusters": []}], snapshot=False)
         if operation == "describe_db_snapshots":
             return Paginator(
                 [
@@ -119,7 +121,7 @@ def test_public_and_private_snapshot_types_paginate_and_roundtrip():
     }
     assert {f.id for f in report.findings} == {"AWSH-RDS-001"}
     assert report.coverage[0]["status"] == "COMPLETE"
-    assert result.completed_operations == ["DescribeDBInstances"]
+    assert result.completed_operations == ["DescribeDBInstances", "DescribeDBClusters"]
     assert len(snapshot_from_dict(snapshot.to_dict()).services["rds"].resources) == 3
     assert "rds" not in parse_services(None)
     assert parse_services("rds") == ["rds"]
@@ -180,7 +182,7 @@ def test_snapshot_rejects_non_boolean_restore_fact():
         raise AssertionError("invalid RDS fact accepted")
 
 
-def test_same_snapshot_name_has_distinct_types_and_report_outputs(capsys):
+def test_same_snapshot_name_has_distinct_types_and_report_outputs():
     result = collect(RDSClient())
     result.resources[-1] = replace(
         result.resources[-1],
@@ -196,15 +198,14 @@ def test_same_snapshot_name_has_distinct_types_and_report_outputs(capsys):
     for rendered in (render_json(report), render_html(report), render_sarif(report)):
         assert "AWSH-RDS-001" in rendered
         assert "secret-access-key-marker" not in rendered
-    render_console(report)
-    assert "AWSH-RDS-001" in capsys.readouterr().out
 
 
 def test_empty_lists_are_complete_and_no_findings():
     class EmptyClient(RDSClient):
         def get_paginator(self, operation):
-            if operation == "describe_db_instances":
-                return Paginator([{"DBInstances": []}], snapshot=False)
+            if operation in {"describe_db_instances", "describe_db_clusters"}:
+                kind = "DBInstances" if operation == "describe_db_instances" else "DBClusters"
+                return Paginator([{kind: []}], snapshot=False)
             key = "DBSnapshots" if operation == "describe_db_snapshots" else "DBClusterSnapshots"
             return Paginator([{key: []}])
 
@@ -216,8 +217,9 @@ def test_empty_lists_are_complete_and_no_findings():
 def test_live_capture_preserves_empty_instance_listing_completion():
     class EmptyClient(RDSClient):
         def get_paginator(self, operation):
-            if operation == "describe_db_instances":
-                return Paginator([{"DBInstances": []}], snapshot=False)
+            if operation in {"describe_db_instances", "describe_db_clusters"}:
+                kind = "DBInstances" if operation == "describe_db_instances" else "DBClusters"
+                return Paginator([{kind: []}], snapshot=False)
             key = "DBSnapshots" if operation == "describe_db_snapshots" else "DBClusterSnapshots"
             return Paginator([{key: []}])
 
@@ -229,7 +231,10 @@ def test_live_capture_preserves_empty_instance_listing_completion():
         client=lambda service, **kwargs: EmptyClient(),
     )
     snapshot = capture_snapshot(context, ["rds"])
-    assert snapshot.to_dict()["services"]["rds"]["completed_operations"] == ["DescribeDBInstances"]
+    assert snapshot.to_dict()["services"]["rds"]["completed_operations"] == [
+        "DescribeDBInstances",
+        "DescribeDBClusters",
+    ]
     replayed = evaluate_snapshot(snapshot_from_dict(snapshot.to_dict()))
     assert replayed.coverage[0]["status"] == "COMPLETE"
     assert not replayed.findings
@@ -242,6 +247,8 @@ def instance(name, encrypted, *, engine="postgres", cluster=None, public=False):
         "Engine": engine,
         "StorageEncrypted": encrypted,
         "PubliclyAccessible": public,
+        "AutoMinorVersionUpgrade": True,
+        "MultiAZ": True,
     }
     if cluster is not None:
         value["DBClusterIdentifier"] = cluster
@@ -294,13 +301,16 @@ def test_instance_encryption_pagination_and_replay():
     assert [
         f.to_dict() for f in evaluate_snapshot(snapshot_from_dict(snapshot.to_dict())).findings
     ] == [f.to_dict() for f in report.findings]
-    assert snapshot.to_dict()["services"]["rds"]["completed_operations"] == ["DescribeDBInstances"]
+    assert snapshot.to_dict()["services"]["rds"]["completed_operations"] == [
+        "DescribeDBInstances",
+        "DescribeDBClusters",
+    ]
 
 
 def test_instance_listing_denied_keeps_snapshot_finding_and_incomplete_coverage():
     result = collect(InstanceClient([], denied=True))
     report, _ = report_for(result)
-    assert not result.completed_operations
+    assert result.completed_operations == ["DescribeDBClusters"]
     assert {f.id for f in report.findings} == {"AWSH-RDS-001"}
     assert report.coverage[0]["status"] == "PARTIAL"
     assert any(
@@ -370,7 +380,7 @@ def test_malformed_public_access_flag_is_incomplete_not_a_finding():
 def test_malformed_instance_page_does_not_mark_listing_complete():
     result = collect(InstanceClient([{"Unexpected": []}]))
     report, _ = report_for(result)
-    assert not result.completed_operations
+    assert result.completed_operations == ["DescribeDBClusters"]
     assert report.coverage[0]["status"] == "PARTIAL"
     assert any(
         issue["operation"] == "DescribeDBInstances" and issue["message"] == "Invalid AWS response"
@@ -424,6 +434,8 @@ def test_mismatched_owner_is_an_issue_not_a_finding():
                 item = record("db", "foreign")
                 item["DBSnapshotArn"] = item["DBSnapshotArn"].replace(ACCOUNT, "999999999999")
                 return Paginator([{"DBSnapshots": [item]}])
+            if operation == "describe_db_clusters":
+                return Paginator([{"DBClusters": []}], snapshot=False)
             return Paginator([{"DBClusterSnapshots": []}])
 
     result = collect(WrongOwner())

@@ -1,5 +1,6 @@
 """Opt-in IAM governance keeps unknown joins and missing evidence incomplete."""
 
+from awsherlock.reporting import render_html
 import json
 from unittest.mock import Mock
 
@@ -142,15 +143,6 @@ def test_offline_json_console_html_keep_context_issue_safe(identity_context, mon
         for issue in issues
     )
     assert "private-marker" not in result.stdout
-    console = runner.invoke(app, ["scan", str(path), "--no-progress"])
-    assert (
-        console.exit_code == 1
-        and "AWSH-IAM-002 requires complete identity_policy_context" in console.output
-    )
-    html = tmp_path / "report.html"
-    result = runner.invoke(app, ["scan", str(path), "--output", "html", "--report-file", str(html)])
-    assert (
-        result.exit_code == 1
-        and "AWSH-IAM-002 requires complete identity_policy_context" in html.read_text()
-    )
+    html = render_html(evaluate_snapshot(read_snapshot(path)))
+    assert "AWSH-IAM-002 requires complete identity_policy_context" in html
     factory.assert_not_called()

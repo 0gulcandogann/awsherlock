@@ -62,6 +62,12 @@ def collect_cloudtrail(context: ScanContext) -> CollectionResult:
 
                 collect_fact(result, resource, "trail_settings", "TrailSettings", settings)
 
+                def encryption():
+                    key = trail.get("KmsKeyId")
+                    return key is not None and bool(text_field(key))
+
+                collect_fact(result, resource, "kms_encrypted", "TrailEncryption", encryption)
+
                 def status():
                     bucket = text_field(trail.get("S3BucketName"))
                     cache = context.trail_status_cache

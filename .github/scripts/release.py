@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from email.parser import Parser
 import hashlib
 from html.parser import HTMLParser
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -178,8 +177,15 @@ def smoke(dist: Path) -> None:
     import boto3
     from awsherlock.cli import app
     from awsherlock.collectors.common import CollectionIssue, CollectionResult
+    from awsherlock.diff import compare_snapshots
+    from awsherlock.evaluation import evaluate_snapshot
+    from awsherlock.html_report import HtmlScope
+    from awsherlock.investigation import build_evidence_pack, render_evidence_html
+    from awsherlock.investigation_engine import build_investigations
+    from awsherlock.leads import investigation_leads
     from awsherlock.models import Resource, ScanMetadata
-    from awsherlock.snapshot import Snapshot, write_snapshot
+    from awsherlock.reporting import render_contextual_html, render_html
+    from awsherlock.snapshot import Snapshot, read_snapshot, write_snapshot
     from typer.testing import CliRunner
 
     version, _ = artifacts(dist)
@@ -202,7 +208,7 @@ def smoke(dist: Path) -> None:
     if version not in result.stdout:
         raise ValueError("Installed CLI entrypoint failed")
     result = subprocess.run([str(executable), "-h"], capture_output=True, text=True)
-    if result.returncode != 0 or "Quick start" not in result.stdout or result.stderr:
+    if result.returncode != 0 or "Everything happens there" not in result.stdout or result.stderr:
         raise ValueError("Installed CLI short-help entrypoint failed")
 
     def forbidden(*args, **kwargs):
@@ -213,9 +219,9 @@ def smoke(dist: Path) -> None:
     runner = CliRunner()
     for args, marker in [
         (["--version"], version),
-        (["--help"], "Quick start"),
-        (["scan", "--help"], "--identity-governance"),
-        (["--list-checks"], "AWSH-IAM-012"),
+        (["--help"], "Everything happens there"),
+        (["scan", "--help"], "--fail-on"),
+        (["mcp", "--help"], "--snapshot"),
     ]:
         result = runner.invoke(
             app, args, terminal_width=160, env={"COLUMNS": "160", "NO_COLOR": "1", "TERM": "dumb"}
@@ -226,26 +232,6 @@ def smoke(dist: Path) -> None:
             )
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        planned = work / "preview.html"
-        result = runner.invoke(
-            app,
-            [
-                "scan",
-                "--preview",
-                "--profile",
-                "synthetic-profile",
-                "--output",
-                "html",
-                "--report-file",
-                str(planned),
-            ],
-        )
-        if (
-            result.exit_code != 0
-            or "Identity and credential availability: unverified" not in result.output
-            or planned.exists()
-        ):
-            raise ValueError("Local preview smoke failed or created an output file")
         metadata = ScanMetadata(
             scan_id="release-smoke",
             started_at=datetime(2026, 9, 17, tzinfo=timezone.utc),
@@ -280,16 +266,9 @@ def smoke(dist: Path) -> None:
             or "AccessDenied" not in result.stdout
         ):
             raise ValueError("Offline JSON/denial smoke failed")
-        output = work / "report.html"
-        result = runner.invoke(
-            app, ["scan", str(path), "--output", "html", "--report-file", str(output)]
-        )
-        html = output.read_text(encoding="utf-8")
-        if (
-            result.exit_code != 1
-            or "Incomplete scan coverage" not in html
-            or "AccessDenied" not in html
-        ):
+        report = evaluate_snapshot(snapshot)
+        html = render_html(report, scopes=[HtmlScope(snapshot, report)])
+        if "Incomplete scan coverage" not in html or "AccessDenied" not in html:
             raise ValueError("Offline HTML/denial smoke failed")
         OfflineAssets().feed(html)
         trail = Resource(
@@ -351,59 +330,14 @@ def smoke(dist: Path) -> None:
         write_snapshot(
             Snapshot(after_meta, {"ec2": CollectionResult([unsafe_volume], [])}), after_path
         )
-        result = runner.invoke(
-            app, ["diff", str(before_path), str(after_path), "--output", "json", "--fail-on", "new"]
-        )
-        if result.exit_code != 3 or json.loads(result.stdout)["summary"]["NEW"] != 1:
-            raise ValueError("Installed diff/new-threshold smoke failed")
-        result = runner.invoke(
-            app, ["history", str(before_path), str(after_path), "--output", "json"]
-        )
-        if (
-            result.exit_code != 0
-            or json.loads(result.stdout)["findings"][0]["first_scan_id"] != "release-after"
-        ):
-            raise ValueError("Installed finding-history smoke failed")
+        before, after = read_snapshot(before_path), read_snapshot(after_path)
+        if compare_snapshots(before, after)["summary"]["NEW"] != 1:
+            raise ValueError("Installed comparison smoke failed")
         result = runner.invoke(
             app, ["scan", str(after_path), "--output", "json", "--fail-on", "high"]
         )
         if result.exit_code != 3 or json.loads(result.stdout)["summary"]["findings"] != 1:
             raise ValueError("Installed scan threshold smoke failed")
-        suppressions = work / "suppressions.json"
-        suppressions.write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "suppressions": [
-                        {
-                            "check_id": "AWSH-EC2-006",
-                            "account_id": metadata.account_id,
-                            "region": metadata.region,
-                            "resource_id": "vol-smoke",
-                            "owner": "release-smoke",
-                            "reason": "Synthetic exception",
-                            "expires_on": "2099-12-31",
-                        }
-                    ],
-                }
-            ),
-            encoding="utf-8",
-        )
-        result = runner.invoke(
-            app,
-            [
-                "scan",
-                str(after_path),
-                "--output",
-                "json",
-                "--fail-on",
-                "high",
-                "--suppressions-file",
-                str(suppressions),
-            ],
-        )
-        if result.exit_code != 0 or json.loads(result.stdout)["summary"]["suppressed"] != 1:
-            raise ValueError("Installed suppression smoke failed")
         function_arn = (
             f"arn:aws:lambda:{metadata.region}:{metadata.account_id}:function:release-smoke"
         )
@@ -429,95 +363,21 @@ def smoke(dist: Path) -> None:
         write_snapshot(
             Snapshot(after_meta, {"lambda": CollectionResult([function], [])}), function_path
         )
-        result = runner.invoke(app, ["leads", str(function_path), "--output", "json"])
-        leads_document = json.loads(result.stdout)
-        if result.exit_code != 0 or leads_document["summary"]["leads"] != 1:
+        saved = read_snapshot(function_path)
+        leads = investigation_leads(saved)["leads"]
+        if len(leads) != 1:
             raise ValueError("Installed investigation-leads smoke failed")
-        result = runner.invoke(
-            app,
-            ["diff", str(before_path), str(function_path), "--include-leads", "--output", "json"],
-        )
-        lead_delta = json.loads(result.stdout)
-        if (
-            result.exit_code != 0
-            or lead_delta.get("schema_version") != 2
-            or "lead_delta" not in lead_delta
-        ):
-            raise ValueError("Installed Lead Delta smoke failed")
-        lead_id = leads_document["leads"][0]["lead_id"]
-        result = runner.invoke(
-            app, ["investigate", str(function_path), "--lead-id", lead_id, "--output", "json"]
-        )
-        evidence_pack = json.loads(result.stdout)
-        if (
-            result.exit_code not in {0, 1}
-            or evidence_pack.get("kind") != "investigation-evidence-pack"
-        ):
-            raise ValueError("Installed Investigation Evidence Pack JSON smoke failed")
-        pack_path = work / "evidence-pack.html"
-        result = runner.invoke(
-            app,
-            [
-                "investigate",
-                str(function_path),
-                "--lead-id",
-                lead_id,
-                "--output",
-                "html",
-                "--report-file",
-                str(pack_path),
-            ],
-        )
-        if result.exit_code not in {
-            0,
-            1,
-        } or "Investigation Evidence Pack" not in pack_path.read_text(encoding="utf-8"):
-            raise ValueError("Installed Investigation Evidence Pack HTML smoke failed")
-        result = runner.invoke(
-            app, ["investigate", str(function_path), "--contextual", "--output", "json"]
-        )
-        contextual = json.loads(result.stdout)
-        if (
-            result.exit_code != 1
-            or contextual.get("kind") != "contextual-investigations"
-            or contextual.get("schema_version") != 1
-            or len(contextual["investigations"]) != 1
-            or contextual["investigations"][0]["priority_status"] != "PROVISIONAL"
-            or contextual["investigations"][0]["priority_score"] != 4
-        ):
-            raise ValueError("Installed contextual JSON/historical-v1 coverage smoke failed")
-        context_path = work / "contextual.html"
-        result = runner.invoke(
-            app,
-            [
-                "investigate",
-                str(function_path),
-                "--contextual",
-                "--output",
-                "html",
-                "--report-file",
-                str(context_path),
-            ],
-        )
-        contextual_html = context_path.read_text(encoding="utf-8")
-        if (
-            result.exit_code != 1
-            or "Investigation Graph" not in contextual_html
-            or "Unknown" not in contextual_html
-        ):
+        pack = render_evidence_html(build_evidence_pack(saved, leads[0]["lead_id"]))
+        if "Investigation Evidence Pack" not in pack:
+            raise ValueError("Installed Investigation Evidence Pack smoke failed")
+        contextual = build_investigations(saved)
+        found = contextual.to_dict()["investigations"]
+        if len(found) != 1 or found[0]["priority_status"] != "PROVISIONAL":
+            raise ValueError("Installed contextual investigation smoke failed")
+        contextual_html = render_contextual_html(contextual)
+        if "Investigation Graph" not in contextual_html or "Unknown" not in contextual_html:
             raise ValueError("Installed contextual HTML smoke failed")
         OfflineAssets().feed(contextual_html)
-        if importlib.util.find_spec("anthropic") is None:
-            result = runner.invoke(app, ["agent", "Synthetic?", "--snapshot", str(function_path)])
-            if result.exit_code != 1 or "awsherlock[agent]" not in result.output:
-                raise ValueError("Installed agent without its extra did not explain the install")
-        result = runner.invoke(app, ["coverage", str(function_path), "--output", "json"])
-        coverage = json.loads(result.stdout)
-        if result.exit_code not in {0, 1} or coverage.get("kind") != "coverage-diagnostics":
-            raise ValueError("Installed Coverage Intelligence JSON smoke failed")
-        result = runner.invoke(app, ["coverage", str(function_path)])
-        if result.exit_code not in {0, 1} or "Coverage Intelligence" not in result.stdout:
-            raise ValueError("Installed Coverage Intelligence console smoke failed")
     print(
         f"PASS: installed {version} CLI, offline reports, evidence/contextual artifacts and thresholds"
     )

@@ -6,11 +6,9 @@ from pathlib import Path
 import re
 
 import pytest
-from typer.testing import CliRunner
 
 from awsherlock.agent.session import AgentSession
 from awsherlock.agent.tools import build_tools
-from awsherlock.cli import app
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.escalation import conclusion, escalation_paths, sentence, to_dict
 from awsherlock.models import (
@@ -213,13 +211,10 @@ def test_scan_without_iam_has_no_paths():
     assert to_dict(escalation_paths(snapshot))["paths"] == []
 
 
-def test_command_and_agent_tool():
-    result = CliRunner().invoke(app, ["paths", str(DEMO)], env={"COLUMNS": "200"})
-    assert result.exit_code == 0 and "2 identities are administrators" in result.output
-    data = json.loads(CliRunner().invoke(app, ["paths", str(DEMO), "--output", "json"]).output)
+def test_agent_tool():
+    data = to_dict(escalation_paths(read_snapshot(DEMO)))
     assert data["kind"] == "escalation-paths" and len(data["already_administrators"]) == 2
     assert data["policies_not_in_scan"] == []  # What AdministratorAccess allows is known.
-    assert CliRunner().invoke(app, ["paths", "missing.json"]).exit_code == 1
     session = AgentSession(snapshot=read_snapshot(DEMO))
     session.begin_question()
     tools = {tool.__name__: tool for tool in build_tools(session)}
@@ -244,17 +239,6 @@ def test_identities_whose_policies_were_not_read_are_named():
     assert paths.unread_identities == ("half-read",)
     assert to_dict(paths)["identities_not_read"] == ["half-read"]
     assert conclusion(paths).endswith("Identities whose policies could not be read: 1.")
-
-
-def test_command_says_that_an_identity_was_not_read(tmp_path):
-    data = json.loads(DEMO.read_text(encoding="utf-8"))
-    role = next(r for r in data["services"]["iam"]["resources"] if r["resource_type"] == "role")
-    del role["data"]["statements"]
-    path = tmp_path / "facts.json"
-    path.write_text(json.dumps(data), encoding="utf-8")
-    result = CliRunner().invoke(app, ["paths", str(path)])
-    assert result.exit_code == 0, result.output
-    assert "1 identities could not be read" in " ".join(result.output.split())
 
 
 def test_long_managed_policies_do_not_make_it_slow(monkeypatch):

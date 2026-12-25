@@ -6,10 +6,8 @@ import json
 from unittest.mock import Mock
 
 import pytest
-from typer.testing import CliRunner
 
 from awsherlock.aws.context import ScanContext
-from awsherlock.cli import app
 from awsherlock.collectors.iam import collect_iam
 from awsherlock.collectors.identity_events import normalize_activity
 from awsherlock.evaluation import evaluate_snapshot
@@ -579,54 +577,6 @@ def test_malformed_offline_identity_facts_rejected(identity_context, fact, value
     snapshot.services["iam"].resources[0].data[fact] = value
     with pytest.raises(SnapshotError):
         snapshot.to_dict()
-
-
-def test_offline_governance_and_inventory_without_aws(identity_context, tmp_path, monkeypatch):
-    snapshot = snapshot_at(identity_context[0])
-    path = tmp_path / "facts.json"
-    write_snapshot(snapshot, path)
-    registry = tmp_path / "inventory.json"
-    registry.write_text(
-        json.dumps(
-            inventory([declaration(ROLE, "ai", ["lambda.amazonaws.com"]), declaration(USER, "ai")])
-        )
-    )
-    factory = Mock(side_effect=AssertionError("Offline"))
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", factory)
-    result = CliRunner().invoke(
-        app,
-        [
-            "scan",
-            str(path),
-            "--identity-governance",
-            "--identity-inventory",
-            str(registry),
-            "--output",
-            "json",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    assert all(
-        i["ai_attribution"] == "declared_ai" for i in json.loads(result.stdout)["identities"]
-    )
-    factory.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["--identity-events"],
-        ["--identity-inventory", "missing.json"],
-        ["--identity-governance", "--identity-days", "91"],
-        ["--identity-governance", "--services", "s3"],
-        ["facts.json", "--identity-governance", "--identity-events"],
-    ],
-)
-def test_invalid_identity_options_fail_before_auth(monkeypatch, args):
-    factory = Mock()
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", factory)
-    assert CliRunner().invoke(app, ["scan", *args]).exit_code == 2
-    factory.assert_not_called()
 
 
 def test_old_snapshot_explicit_governance_missing_facts_visible(identity_context):

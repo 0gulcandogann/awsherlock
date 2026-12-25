@@ -1,9 +1,9 @@
 # AWSherlock reference
 
-Every command, option, check and permission. For a short introduction, start with the
+Everything about the screen, the checks and the permissions. For a short introduction, start with the
 [README](../README.md).
 
-[Installation](#installation) · [First scan](#first-scan) · [Commands](#command-reference) · [Screen](#the-interactive-screen) · [Pipelines](#check-your-pipelines) · [Load](#measure-load-and-scaling) · [Agent](#ask-the-agent) · [Reports](#reports) · [Checks and permissions](#checks-and-permissions) · [Troubleshooting](#troubleshooting)
+[Installation](#installation) · [First scan](#first-scan) · [Screen](#the-screen) · [Pipelines](#check-your-pipelines) · [Load](#measure-load-and-scaling) · [Questions](#ask-questions) · [In CI](#in-ci) · [Reports](#reports) · [Checks and permissions](#checks-and-permissions) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
@@ -111,707 +111,32 @@ On systems that package Python's virtual-environment support separately, install
 
 ## First scan
 
-AWSherlock uses the standard AWS SDK credential chain. Existing AWS CLI profiles, environment credentials, instance or container roles, and authenticated IAM Identity Center sessions can supply credentials. The AWS CLI is useful for setting up profiles and SSO; it is not required for every scan.
-
-If you use IAM Identity Center, sign in with your configured profile first:
-
 ```bash
-aws sso login --profile production
-awsherlock scan --profile production
+awsherlock
 ```
 
-Profiles that sign in through the browser with `aws login --profile production` work the same way.
+The screen opens. Choose a profile with `/profile` and type `/scan`.
 
-To use the default credential chain:
+AWSherlock uses the credentials of the AWS CLI and SDK: named profiles, environment variables, roles of
+instances and containers, and IAM Identity Center. If you use Identity Center, sign in first with
+`aws sso login --profile production`. Profiles that sign in with `aws login --profile production` work the
+same way.
 
-```bash
-awsherlock scan
-```
+The region comes from the profile or `AWS_DEFAULT_REGION`. `/region eu-west-1,us-east-1` chooses others. IAM
+is global, and S3 buckets are read in their own regions. Other regions are not looked at.
 
-Set the region in your profile or through `AWS_DEFAULT_REGION`, override it with
-`--region`, or select explicit regions with `--regions`. IAM is global, and S3
-buckets are inspected in their own regions. Regions are not automatically discovered.
-
-Your identity needs permission to read the configuration being inspected. See [checks and required permissions](#checks-and-permissions) before assigning access to an audit role. AWSherlock does not create roles or attach policies for you.
-
-### Preview a scan
-
-For a terminal-guided live single-account plan, run `awsherlock guide`. It
-lists locally configured profiles, lets you choose a profile, a region override
-and supported services, then prints the validated preview and an equivalent
-`awsherlock scan` command to run. The guide does not authenticate, scan, contact
-AWS, create files or change your AWS configuration. It requires an interactive
-terminal; scripts should use `scan --preview` with explicit options. Profile
-names and configured regions are local metadata, not verified credentials.
-The printed command uses PowerShell quoting on Windows and POSIX shell quoting
-elsewhere.
-
-```bash
-awsherlock guide
-```
-
-```bash
-awsherlock scan --preview --profile production --services iam,s3
-awsherlock scan organization --preview --accounts 123456789012
-awsherlock scan facts.json --preview
-awsherlock scan --preview --preview-format json --services iam,s3
-```
-
-The preview validates local options and shows targets, services, evaluation-only
-check/resource selectors, and intended report/snapshot destinations. Live identity,
-credentials and organization membership remain unverified; no AWS calls, resource
-collection, rule evaluation or output files occur. Offline preview reads snapshot
-metadata and checks requested services/checks locally. Preview prints a text plan
-even when `--output json` or `html` is selected; it never writes those reports.
-
-For a script that checks scan scope before execution, add `--preview-format json`.
-It writes one version-1 JSON object to stdout and no output file. This plan is
-separate from findings JSON: `--output` still names the intended report format.
-The top-level fields are `schema_version` (integer `1`), `kind` (`scan-preview`),
-`mode` (`single-account`, `organization`, or `offline`), and these objects:
-
-| Object | Fields and meaning |
-| --- | --- |
-| `verification` | `identity` is `unverified` or `snapshot_metadata`; `organization_membership` is `not_discovered` for organization plans, otherwise `null`. |
-| `target` | `profile`, `source_role`, `expected_account`, `snapshot_path`, `snapshot_account`, `snapshot_region`, `regions`, `region_source`, `organization_role_name`, `accounts`, `ous`. Snapshot account/region come from saved metadata, not live verification. `region_source` is `explicit`, `sdk_default` or `snapshot_metadata`. |
-| `collection` | `services` is the selected list, or the snapshot's saved services offline. |
-| `evaluation` | `checks` and `resources` are selected lists or `null` for all; `selectors_affect_collection` is always `false`; `fail_on` appears as `high` or `critical` only when requested. |
-| `destinations` | `report_format`, intended `report_file` and `snapshot` paths. Paths are not created. |
-| `options` | Booleans `external_id_supplied`, `identity_governance_requested` and `request_timeouts_configured`. External ID and inventory contents are never printed. |
-
-`null` means no explicit value or not applicable; it does not confirm an AWS
-default. An invalid option exits 2, unreadable/invalid offline snapshot exits 1,
-and a valid local plan exits 0. `--preview-format` requires `--preview`; `text`
-is the default. JSON output stays uncolored even with `--color always`.
+Your identity needs permission to read, see [checks and permissions](#checks-and-permissions). AWSherlock
+creates no roles and attaches no policies.
 
 ### Choose services
 
-A plain scan selects the seven default services. To limit the scan or opt in to RDS, pass a comma-separated list:
-
-```bash
-awsherlock scan --profile production --services iam,s3
-awsherlock scan --profile production --services ec2,lambda,kms
-awsherlock scan --profile production --services rds --region eu-west-1
-```
-
-Accepted names are `iam`, `s3`, `ec2`, `lambda`, `secretsmanager`, `cloudtrail`, and `kms`.
-
-### Control the startup display
-
-Interactive scans show the AWSherlock banner and a percentage bar. The percentage
-counts finished scan steps; it is not an estimate of remaining time.
-
-```bash
-awsherlock scan --no-banner
-awsherlock scan --no-progress
-```
-
-`--no-banner` hides the logo while keeping the bar. `--no-progress` hides both.
-
-```bash
-awsherlock scan --verbose
-awsherlock scan --summary-only
-awsherlock scan --region eu-west-1
-```
-
-`--verbose` writes scan stages and completed work units to stderr, including with
-`--no-progress` or redirected output. It does not enable SDK debug logs or print
-API payloads. JSON stdout remains unchanged.
-`--summary-only` keeps console counts, scan coverage and collection issues while
-hiding individual finding cards. Incomplete scans still exit with code 1.
-It requires console output and cannot be combined with `--output json` or `html`.
-
-`--region` overrides the SDK region for live regional services, including member
-accounts in `scan organization`. Without it, SDK configuration remains in effect.
-IAM remains global; S3 still discovers bucket locations rather than filtering
-buckets to the selected region. Other regions are outside the regional scan scope.
-The option validates syntax, not region availability or account opt-in status;
-AWS failures retain incomplete coverage. Offline snapshots cannot use `--region`.
-Session region selection uses the standard [Boto3 session API](https://docs.aws.amazon.com/boto3/latest/reference/core/session.html).
-
-```bash
-awsherlock scan --expect-account 123456789012 --save-snapshot facts.json
-awsherlock scan --regions eu-central-1,eu-west-1 --save-snapshot scan-facts --stats
-awsherlock scan organization --regions eu-central-1,eu-west-1 --save-snapshot org-facts
-awsherlock scan --connect-timeout 5 --read-timeout 30
-awsherlock scan --timeout 30 --color never
-awsherlock --color always --list-checks
-```
-
-`--expect-account` verifies the authenticated target account before collecting
-resources. In organization mode it checks the discovery/source account; member
-accounts come from discovery. With `--role` it checks the target role account.
-Offline scans check snapshot metadata before evaluating. A mismatch exits with
-code 1; malformed IDs fail as usage errors before AWS work.
-
-`--regions` scans explicit, comma-separated regions sequentially using the shared
-authenticated session. Repeated regions are removed in order. It cannot be combined
-with `--region` or an offline snapshot. IAM and S3 run once per account; regional
-coverage is labeled in console, JSON, HTML and SARIF, including denied/skipped accounts.
-Identical repeated findings (such as CloudTrail shadow trails) are shown once;
-different evidence is retained. Resource/check counts represent collection and
-evaluation observations across the selected scopes. Other regions remain outside
-the selected scope, and failures retain incomplete coverage and exit code 1.
-
-`--max-workers` says how many services a live scan reads at the same time inside one
-account/region scope. The default is `4`; `1` reads them one after the other. Inside a
-service, listed resources are read side by side too: up to four for IAM and eight for S3,
-Lambda, KMS, Secrets Manager and DynamoDB. Account and region loops
-remain sequential, results retain registry order, and relationships/evaluation run
-only after collection is assembled. The option bounds collector tasks, not AWS API
-requests per second; SDK retries and service throttling still apply. Offline replay
-does not accept it.
-
-`--save-snapshot` writes normalized facts, including collection issues, without
-another collection pass. A single live scan writes a new JSON file. Organization
-or `--regions` scans create a new directory of `ACCOUNT-SCOPE.json` files; replay
-an individual file with `awsherlock scan scan-facts/123456789012-eu-west-1.json`.
-Destinations must not exist; existing artifacts are never overwritten. Failed
-account authentication cannot produce a snapshot. A failed scan can leave the
-successfully saved subset in the new directory; review report coverage for omissions.
-
-`--connect-timeout` and `--read-timeout` accept finite positive seconds up to 3600
-for socket connection/read requests, including STS, organization discovery and
-collector auxiliary calls. Unspecified settings keep SDK defaults. `--timeout`
-sets both and cannot be combined with either separate option. Retries can make
-total elapsed time longer; these flags are not an overall scan deadline.
-The `snapshot` command also supports these timeouts, `--region`, `--expect-account`
-and `--color`.
-
-`--stats` writes measured elapsed time and resource/check/finding totals to stderr;
-it does not claim to count AWS API calls or alter JSON data.
-For live scans, `--measurements-file measurements.json` writes a separate, new
-JSON file with SDK invocation counts and collection timing samples by account,
-opaque identity scope, region and service. The schema starts at version 1.
-An invocation is one SDK operation call, including denied calls, not an HTTP
-attempt or retry. Authentication calls are excluded. The file contains no
-request/response payloads, credentials or caller ARNs. It is written after
-collection even when coverage is incomplete; offline replay and `--preview`
-reject the flag. Reports and snapshots keep their existing schemas.
-
-`--color auto|always|never` is available at the top level and on scan/snapshot.
-Place it before `--help` or `--version` to style eager output. `auto` detects the
-terminal; `always` explicitly allows ANSI colors even when redirected; `never`
-disables ANSI styling. `NO_COLOR` disables colors in every mode. Forcing colors
-does not enable the progress display on a redirected stream. JSON remains unstyled.
-These switches also work with organization and offline snapshot scans. They do
-not hide findings, permission failures or incomplete coverage, or change exit codes.
-
-### Inspect the active identity and local profiles
-
-```bash
-awsherlock profiles list
-awsherlock whoami --profile production
-awsherlock whoami --profile production --expect-account 123456789012
-```
-
-`whoami` verifies the effective account and principal through the same AWS SDK
-session layer used by scanning, without collecting resources. It contacts STS;
-credential resolution may also use SSO, credential_process or metadata providers.
-Its output shows account ID, principal type, caller ARN, profile and region.
-The profile is configuration metadata, not a separately verified source account.
-An assumed-role caller ARN is displayed as returned by STS, without inventing an
-IAM role path. Identity verification does not prove scanner permission coverage.
-
-`profiles list` shows a table of locally configured profile names and configured regions
-(or `unknown`), including profiles defined only in the shared credentials file.
-It uses SDK config parsing without resolving credentials, executing a credential
-process, checking SSO sessions or contacting AWS. It does not display credential
-fields; a listed profile is not proof of a usable login or access to an account.
-No profiles or credentials are changed.
-The table uses cyan profile names, green known regions and yellow unknown or
-unverified state, with a profile count and an explicit `Not verified` identity
-column. Region color indicates configured metadata, not authentication success.
-Use `--color never` or `NO_COLOR=1` for an uncolored table; redirected output is
-uncolored by default.
-
-Live scans now show verified identity and selected scope on stderr before
-collection. Organization scans distinguish discovery identity from each verified
-target identity. Offline replay labels the account as snapshot metadata and does
-not verify a live identity. These summaries remain visible with `--no-progress`
-and keep JSON stdout unchanged. Recognized SSO-session failures suggest an
-external login command; AWSherlock does not log in automatically.
-
-### Inspect the installation and available checks
-
-```bash
-awsherlock --doctor
-awsherlock --describe-check AWSH-CT-001
-awsherlock --list-checks
-awsherlock --list-services
-```
-
-`--describe-check ID` shows a supported check's title, service, required normalized
-fact, remediation and scope limitations. IDs are case-insensitive; unknown IDs
-fail with a usage error. This describes configuration indicators without evaluating
-resources. Use `--list-checks` to find IDs.
-
-Terminal output shares one palette: orange headings, cyan information, green
-completion/remediation, yellow cautions, red errors and purple borders/badges.
-Finding severity remains explicit in text: CRITICAL red, HIGH orange, MEDIUM
-yellow, LOW cyan and INFO green. Colors adapt to terminal support; redirected
-output is plain by default. Set `NO_COLOR=1` to disable colors. JSON, HTML and snapshot
-contents are unaffected by the terminal palette.
-
-These commands do not contact AWS or resolve credentials. `--doctor` shows the
-running Python, package location, PATH launcher, dependency versions and terminal
-information. Use it when the command appears to run an older installation.
-`--list-checks` lists the registered check IDs and titles; `--list-services` shows
-each supported service, its check count, and whether it is Default or Opt-in.
-Use one action at a time, without a subcommand.
-
-## Command reference
-
-Every supported option is listed below, including `--help`. Options belong to the
-command shown in each table; for example, use `awsherlock --doctor` and
-`awsherlock scan --stats`. `--color` is also available on `whoami`, `profiles list` and `guide`.
-
-```bash
-awsherlock --help
-awsherlock whoami --help
-awsherlock profiles list --help
-awsherlock guide --help
-awsherlock identities --help
-awsherlock diff --help
-awsherlock history --help
-awsherlock leads --help
-awsherlock coverage --help
-awsherlock scan --help
-awsherlock snapshot --help
-```
-
-### Top-level options: `awsherlock [OPTIONS]`
-
-| Option | Default | Usage |
-| --- | --- | --- |
-| `-h`, `--help` | Off | Show command help and exit without AWS calls. |
-| `--version` | Off | Print the installed version and exit without AWS calls. |
-| `--update` | Off | Install the newest release; requires network access. See [updates](#update-or-remove). |
-| `--update-main` | Off | Install unreleased changes from GitHub main; requires Git and network access. |
-| `--resume`, `-r` | Off | Open the screen with the list of earlier sessions. Needs a terminal. |
-| `--continue`, `-c` | Off | Open the screen with the last session. Needs a terminal. |
-| `--doctor` | Off | Show allowlisted local installation, dependency and terminal diagnostics; no AWS calls. |
-| `--list-checks` | Off | List all 75 registered AWS check IDs and titles; no AWS calls. Six identity governance checks, three RDS checks, one GuardDuty check, one DynamoDB check, two Bedrock checks, four CodeBuild checks, two CodePipeline checks and the 17 checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer are opt-in. |
-| `--list-services` | Off | List supported services, check counts, and Default/Opt-in status; no AWS calls. |
-| `--describe-check ID` | Not selected | Explain a supported check, required fact, remediation and scope; IDs are case-insensitive. Example: `AWSH-CT-001`. No AWS calls. |
-| `--color MODE` | `auto` | `auto`, `always` or `never`; honors `NO_COLOR`. Place before eager `--help`/`--version` to style them. |
-
-Choose one of `--update`, `--update-main`, `--doctor`, `--list-checks`, `--list-services` or
-`--describe-check`; these actions cannot be combined with each other or with a
-subcommand. `--version` exits eagerly rather than running other actions.
-
-### Identity options: `awsherlock whoami [OPTIONS]`
-
-| Option | Default | Usage |
-| --- | --- | --- |
-| `--profile NAME` | SDK credential chain | Select an AWS profile. |
-| `--role ARN` | Not selected | Assume this IAM role before STS identity verification. |
-| `--role-session-name NAME` | `AWSherlock` when assuming a role | Requires `--role`. |
-| `--external-id ID` | Not selected | Trust-policy external ID; requires `--role` and is not displayed. |
-| `--region REGION` | SDK configuration | Select the SDK region. |
-| `--expect-account ID` | Not selected | Require this 12-digit verified account; mismatch exits 1 without identity output. |
-| `--timeout SECONDS` | SDK defaults | Set both socket timeouts, greater than 0 and at most 3600; not an overall deadline. |
-| `--color MODE` | `auto` | `auto`, `always` or `never`. |
-| `--help` | Off | Show help without authentication. |
-
-Successful verification exits 0; session failures exit 1; invalid options exit 2.
-This command produces human-readable diagnostics, not a findings report.
-
-### Profile options: `awsherlock profiles list [OPTIONS]`
-
-| Option | Default | Usage |
-| --- | --- | --- |
-| `--color MODE` | `auto` | `auto`, `always` or `never`. |
-| `--help` | Off | Show local profile command help. |
-
-Missing config files or an empty profile list are normal (exit 0); unreadable or
-malformed configuration exits 1 with a sanitized error. SDK configuration paths,
-including `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE`, are respected.
-
-### Guided setup options: `awsherlock guide [OPTIONS]`
-
-| Option | Default | Usage |
-| --- | --- | --- |
-| `--color MODE` | `auto` | `auto`, `always` or `never`. |
-| `--help` | Off | Show guide help without reading profiles. |
-
-The guide requires an interactive terminal. It prints a local scan preview and
-an equivalent command, then exits without scanning.
-
-### Compare saved snapshots: `awsherlock diff BEFORE AFTER [OPTIONS]`
-
-Compare two normalized snapshot JSON files locally:
-
-```bash
-awsherlock diff before.json after.json
-awsherlock diff before.json after.json --output json
-```
-
-`NEW` means a finding appears in the later snapshot and the earlier service
-coverage was complete. `RESOLVED` means a finding is absent later and that
-service's later coverage was complete. A finding seen in both is `UNCHANGED`.
-Missing/denied service coverage or changed account/region scope makes an
-unmatched finding `UNKNOWN`, never `RESOLVED`. These statuses describe observed
-scanner findings, not verified remediation or effective AWS access. The
-comparison is intentionally conservative: a partial service can make an
-unrelated resource change unknown. No AWS calls or output files occur.
-
-`--output json` emits a version-1 `snapshot-diff` document with snapshot IDs,
-scope, service coverage, status counts and changes. It omits raw finding
-evidence and credentials. Exit 0 means both files were compared, including
-comparisons with unknown coverage; invalid options exit 2 and unreadable or
-invalid snapshots exit 1. This command does not apply suppression or CI
-thresholds.
-
-Use `diff BEFORE AFTER --fail-on new` for automation: confidently new findings
-exit 3. Changed scope, missing service or incomplete coverage exits 1 first;
-no new findings with complete coverage exits 0. The option does not alter JSON
-or console results.
-
-Add `--include-leads` to request the version-2 diff document with an
-evidence-aware Lead Delta. Lead identities are compared only within exactly
-paired account/region scopes. A Lead that appears or disappears without enough
-supporting finding, relationship or coverage evidence is `UNKNOWN`, not a new
-attack path or confirmed remediation. This option does not change the five Lead
-rules or add a Lead-based exit threshold.
-
-### Compare with the CIS benchmark
-
-`awsherlock cis facts.json` arranges findings by 25 requirements of the CIS AWS Foundations Benchmark 5.0.0.
-Give several snapshots of one account for several regions. The numbers follow
-[AWS's table](https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
-
-| Result | Means |
-| --- | --- |
-| FAIL | At least one finding |
-| PASS | The service was read completely and nothing was found |
-| UNKNOWN | Not scanned, only partly read, or our check answers only a part of the requirement |
-
-For all of them, scan `iam,s3,ec2,cloudtrail,config,kms,rds,efs,accessanalyzer`. The benchmark has more requirements, and this is
-not a certification.
-
-### Find ways to become administrator
-
-`awsherlock paths facts.json` reads the IAM policies of a saved scan and names every user, role and group
-that could make itself an administrator, with the actions that allow it and how to close the way:
-
-- attaching or writing a policy for itself, or rewriting a policy that is attached to it
-- a new key, password or group membership of an administrator, or the trust policy of an
-  administrator role
-- starting a function, instance, container, stack, build or Glue job with an administrator role
-- replacing the code of a function, or running commands on an instance, that has such a role
-
-Scan `iam`, `lambda` and `ec2` for all of them. `--output json` gives a `paths` list.
-
-**It reads, it does not try.** Allows with a condition do not count, and any matching deny closes a way.
-Permission boundaries, organization policies and trust policies are not read, so a way can still be
-closed. Members of a group and ways over several identities are not followed.
-
-### Correct findings
-
-`awsherlock fix facts.json` writes, for every finding, what to check first, the AWS CLI commands, a way
-back and Terraform. `--check AWSH-S3-001` and `--resource NAME` narrow it down. The output is Markdown.
-AWSherlock runs none of it.
-
-- Words in capitals, such as `YOUR-RANGE`, are yours to fill in.
-- Where a person has to decide, for example how to narrow a policy, it lists steps instead.
-- A resource name with characters that a shell could act on gets no command.
-- The commands were run with the AWS CLI against a local emulator, not against a live account.
-
-### Review observed finding history
-
-`awsherlock history first.json later.json [more.json...]` reads two or more
-saved normalized snapshots in increasing collection-time order. All inputs
-must describe the same account and region scope and have distinct scan IDs.
-Use `--output json` for a version-1 `finding-history` document. Console and
-JSON show per-snapshot service coverage plus the first and last timestamps
-where each stable check/resource finding was **observed**. No AWS calls or
-output files occur. Raw evidence is omitted.
-
-The timestamps are bounded by the supplied snapshots. A finding absent from
-a later input is not reported as remediated or continuously present; missing
-permissions and skipped services remain visible in coverage. Valid history
-exits 0 even with incomplete coverage; invalid options exit 2 and invalid or
-unreadable snapshots exit 1.
-
-### Explain recorded coverage and uncertainty
-
-`awsherlock coverage snapshot.json` derives a conservative, offline diagnostic
-from the normalized snapshot and its ordinary evaluation report. Use:
-
-```bash
-awsherlock coverage snapshot.json --output json
-awsherlock coverage snapshot.json --output json --report-file coverage.json
-```
-
-JSON output is the deterministic, version-1 `coverage-diagnostics` contract.
-It identifies recorded resources, Findings, positive Relationships, evaluated
-checks, sanitized limitations and registered services absent from the snapshot.
-The optional output file is created exclusively and is never overwritten.
-Incomplete service coverage is still written and exits 1; complete recorded
-evaluation exits 0. Invalid options exit 2 and invalid snapshots exit 1.
-
-`COMPLETE` means the registered checks had their required normalized evidence;
-it is not an account-wide or service-wide security result. Missing Findings are
-not a security PASS. Missing Relationships do not prove non-use, non-deployment,
-remediation or exhaustive inventory. Snapshot v1 reports relationship support
-as unavailable; snapshot v2 reports stored positive relationships only. The
-command needs no AWS credentials and never creates AWS clients.
-
-### Review conservative investigation Leads
-
-`awsherlock leads facts.json` reads one normalized snapshot offline and emits a
-schema-v2 `investigation-leads` document. Seven deterministic patterns correlate
-already-observed security signals:
-
-- `LAMBDA-URL-BROAD-ROLE` links a Lambda Function URL without IAM authentication
-  to the same function's broad AWS-managed execution-role policy signal.
-- `PUBLIC-EC2-IMDSV1-BROAD-ROLE` links public addressing, IMDSv1, the exact
-  `RUNS_AS` role relationship, and broad IAM permission findings for that role.
-- `UNOWNED-BROAD-IAM-WORKLOAD-ROLE` highlights an unowned role with broad IAM
-  permission findings when one or more observed workloads run as that role.
-- `STALE-BROAD-IAM-ROLE` combines stale-use and broad-permission findings on the
-  same IAM role.
-- `AI-WORKLOAD-BROAD-EXECUTION-ROLE` links a Bedrock Agent or AgentCore Runtime
-  Version to broad IAM permission findings on its exact execution role.
-- `PIPELINE-ENTRY-BROAD-ROLE` links a build that pull requests can start to the
-  broad AWS-managed policy of its own role.
-- `PUBLIC-ECS-SERVICE-BROAD-ROLE` links an ECS service with public addresses to
-  the broad role of its containers. Scan `iam,ecs` to include inline and custom
-  policies; `ecs` alone sees only attached AWS-managed ones.
-
-The output retains coverage and normalized supporting Finding and Relationship
-references; incomplete coverage exits 1. Relationship-dependent patterns need
-snapshot schema v2. Historical v1 snapshots remain readable, but cannot produce
-Leads that require relationships. AgentCore evidence covers the inventory-
-reported runtime version, not every historical endpoint-pinned version.
-
-Each Lead is an investigation hint, not a Finding. It does not prove anonymous
-or network reachability, effective permissions, exploitability, compromise, or
-an attack path. It creates no new security check or AWS call, and omits raw
-finding evidence. No match is not proof of safety when facts or coverage are
-missing. Invalid options exit 2; invalid or unreadable snapshots exit 1.
-
-To export one Lead's supporting context, run:
-
-```bash
-awsherlock investigate facts.json --lead-id LEAD_ID --output json
-awsherlock investigate facts.json --lead-id LEAD_ID --output html --report-file evidence-pack.html
-```
-
-The schema-v1 Investigation Evidence Pack is a standalone, minimized offline
-artifact. It resolves only that exact Lead's validated findings, relationships,
-resources, coverage and allowlisted operation provenance. `PARTIAL` means some
-required evidence or provenance was unavailable; it never upgrades uncertainty
-to an absence or security conclusion. JSON writes to stdout unless
-`--report-file` is supplied; HTML requires a new report file and remains
-self-contained.
-
-### Explain contextual investigations
-
-Save a snapshot with an authorized scan, then investigate it without credentials:
-
-```bash
-awsherlock scan --profile audit --region eu-west-1 --services ec2,iam,lambda --save-snapshot facts.json --output json --report-file findings.json --no-progress
-awsherlock investigate facts.json --contextual --output json --report-file investigations.json
-awsherlock investigate facts.json --contextual --output html --report-file investigations.html
-awsherlock scan facts.json --output html --report-file report.html --no-progress
-```
-
-Contextual JSON is a separate schema-v1 artifact with stable IDs, supporting
-references, `observed`, `inferred`, `unknown`, `coverage_gaps`, explained priority
-factors and manual actions. Priority is review urgency, independent from Finding
-severity or impact. It remains PROVISIONAL because effective permissions,
-reachability and asset criticality are unverified. Identity conflicts produce
-UNASSESSED/BLOCKED. Missing evidence never subtracts points or means safety.
-
-The HTML graph supports investigation selection, node highlighting and inferred
-association filtering. Solid edges describe observed configuration/support;
-dashed edges describe inferred associations, never a verified attack path.
-All essential evidence remains readable as text. Graph limits and omitted counts
-prevent unbounded rendering. No backend, CDN, network request or AWS call is used.
-
-Add `--lead-id` to contextual mode to select one exact Lead. Existing
-`investigate facts.json --lead-id PATTERN:FULL_SHA256` still exports Evidence Pack
-v1. JSON defaults to stdout; HTML requires `--report-file`. Existing paths are
-refused. Incomplete exports exit 1; usage errors exit 2. Provisional priority
-alone does not indicate an export error. See the
-[schema and priority methodology](contextual-investigations.md) and
-[validation procedure](investigation-validation.md).
-
-### Record expiring suppressions
-
-Pass `--suppressions-file exceptions.json` to a live or offline `scan` when a
-finding has an approved temporary exception. The file is local version-1 JSON:
-
-```json
-{
-  "schema_version": 1,
-  "suppressions": [
-    {
-      "check_id": "AWSH-EC2-006",
-      "account_id": "123456789012",
-      "region": "eu-west-1",
-      "resource_id": "vol-123",
-      "owner": "platform",
-      "reason": "Migration tracked in change ticket",
-      "expires_on": "2026-12-31"
-    }
-  ]
-}
-```
-
-`resource_id` matches a finding's exact resource ID or ARN. The account,
-region (use `null` for a global finding), and check ID must also match.
-Expiry is a UTC calendar date, inclusive. Findings remain in every report;
-matching active entries annotate them, and console/JSON/HTML show applied,
-unmatched and expired entries plus counts. Suppression never changes incomplete
-coverage or the scan exit status. Do not put credentials or secrets in owner or
-reason. SARIF rejects this option because its current export has no suppression
-audit. This file does not create or update a baseline automatically.
-
-### Offline identity view: `awsherlock identities SNAPSHOT [OPTIONS]`
-
-Read IAM role/user summaries from an existing normalized snapshot without AWS
-calls or file writes. Example: `awsherlock identities identity-facts.json`.
-Console output includes identities and collection coverage; an empty IAM
-inventory is stated explicitly. `--output json` prints a separate version-1
-identity-view document with `schema_version`, `kind`, `account_id`, `coverage`
-and `identities`. It is not the scan report schema. `--color` accepts `auto`,
-`always` or `never`. The command exits 0 for complete coverage and 1 for
-incomplete coverage or input errors. The snapshot must contain IAM; old
-snapshots lacking governance facts remain incomplete, not empty proof of safety.
-
-`--view ai|unowned|stale|shared` filters displayed identities while keeping full
-IAM coverage. `ai` matches explicit AI declarations or native Bedrock/AgentCore
-bindings, never identity names or User-Agent guesses; `unowned` and `stale`
-match existing IAM-007 and IAM-009 review findings; `shared` matches an
-explicit shared declaration. For example,
-`awsherlock identities identity-facts.json --view stale --output json` emits a
-version-2 identity-view document with `view`, `total_identities` and
-`matched_identities` in addition to the version-1 fields. The default `all`
-view keeps version 1. No match is not proof that no such identities exist:
-missing facts, limited usage windows and incomplete coverage still matter.
-
-### Scan options: `awsherlock scan [OPTIONS] [snapshot_path]`
-
-Omit `snapshot_path` for a live account scan, use `organization` for discovered
-member accounts, or pass a normalized JSON file for offline evaluation.
-`awsherlock scan --help` groups options by target, selection, identity evidence,
-reports and execution. It works locally without contacting AWS.
-On narrow terminals, Typer may shorten long labels; the table below lists every
-option name in full.
-
-| Option | Default | Usage |
-| --- | --- | --- |
-| `--help` | Off | Show scan help without contacting AWS. |
-| `--profile NAME` | SDK credential chain | Use a named AWS profile for live authentication. |
-| `--role ARN` | No assumed role | Assume an IAM role for a single-account scan, or for organization discovery/source authentication. |
-| `--role-session-name NAME` | `AWSherlock` | Name the assumed-role session; requires `--role` in a single-account scan. In organization mode, applies to member-account roles. |
-| `--external-id ID` | Not supplied | External ID for the assumed role; requires `--role` in a single-account scan. In organization mode, applies to member-account roles. |
-| `--services LIST` | Seven default services | Comma-separated supported service names; RDS, GuardDuty, DynamoDB, Bedrock, CodeBuild, CodePipeline, AWS Config, ECR, ECS, EKS, SQS, SNS and API Gateway are opt-in. Offline selection must exist in the snapshot. |
-| `--checks LIST` | All checks | Evaluate comma-separated registered IDs, such as `AWSH-S3-001,AWSH-S3-003`. Collection is unchanged; IDs must belong to the selected services/snapshot. Excluded checks remain visible in coverage. |
-| `--accounts LIST` | All discovered accounts | Organization-only: scan comma-separated 12-digit IDs. Discovery still lists all accounts; excluded and undiscovered requested accounts are `NOT_SCANNED`. |
-| `--ous LIST` | No OU restriction | Organization-only: comma-separated OU IDs and all descendants; intersects `--accounts`. Requires paginated `organizations:ListChildren`. Failed membership discovery prevents role assumption for uncertain accounts. |
-| `--resources LIST` | All discovered resources | Evaluate exact comma-separated resource IDs or ARNs, case-sensitive; collection/saved snapshots remain unchanged. No wildcards or tags. Exclusions and unmatched selectors remain visible; works offline. |
-| `--preview` | Off | Validate and print a local scan plan without AWS calls, rule evaluation or output files. Offline mode reads snapshot metadata. Identity and organization membership remain unverified. |
-| `--preview-format FORMAT` | `text` with `--preview` | `text` or version-1 `json`; requires `--preview`. Independent of `--output`, which still describes the intended findings report. |
-| `--identity-governance` | Off | Collect IAM role/user ownership, purpose, trust, usage and joined policy evidence, plus regional Lambda/EC2 role bindings. Live scans require IAM in `--services`; offline scans expose missing facts. Saved governance evidence is evaluated automatically. |
-| `--identity-inventory FILE` | Not supplied | Version-1 exact ARN declarations/approvals; requires `--identity-governance`. Works live/offline. Missing, partial or out-of-scope approval evidence remains unknown. |
-| `--identity-events` | Off | Live opt-in regional CloudTrail management-event attribution, including role chains. Requires `--identity-governance`. No raw events or credential identifiers are exported. |
-| `--identity-ai-services` | Off | Live Bedrock/AgentCore execution-role metadata through the shared session; requires `--identity-governance`. No agent invocation or prompt/model-log reads. |
-| `--identity-ai-production` | Off | Live AgentCore endpoint routing (`liveVersion`/`targetVersion`) and exact routed runtime-version roles; requires `--identity-governance --identity-ai-services`. Configuration does not prove traffic, reachability or successful invocation. |
-| `--identity-analyzers` | Off | Read active findings from existing regional Access Analyzer instances. Requires live `--identity-governance`; never creates analyzers or query jobs. |
-| `--identity-days N` | 30 | CloudTrail lookback, 1–90 days; a non-default value requires `--identity-events`. |
-| `--identity-max-pages N` | 20 | Evidence page/read budget, 1–1000, shared across regions within each supplemental collector. Requires live `--identity-governance`. |
-| `--identity-max-seconds N` | 60 | Evidence time budget between requests, 1–3600 seconds, within each supplemental collector. In-flight SDK timeouts/retries may exceed it. Requires live `--identity-governance`. |
-| `--output FORMAT` | `console` | `console`, `json`, `html` or `sarif`. JSON/SARIF goes to stdout unless `--report-file` is supplied. HTML defaults to a new `awsherlock-report.html`. |
-| `--report-file PATH` | Not supplied | Write a new JSON/HTML/SARIF report; requires `--output json`, `--output html` or `--output sarif`. Existing files are not overwritten. |
-| `--suppressions-file PATH` | Off | Read an exact, expiring local suppression JSON file for console/JSON/HTML. Findings and coverage remain visible; unavailable with SARIF. |
-| `--fail-on LEVEL` | Off | `high` or `critical`: exit 3 if any unsuppressed finding meets the level. Incomplete coverage still exits 1 first. |
-| `--role-name NAME` | `AWSherlockAuditRole` | Member-account role name/path, such as `audit/Reader`; only valid with `scan organization`. |
-| `--no-progress` | Off | Hide the banner and progress bar; explicit `--verbose` messages still appear. |
-| `--no-banner` | Off | Hide the banner while retaining interactive progress. |
-| `--verbose` | Off | Write sanitized scan stages and work units to stderr; does not enable raw SDK debug logging. |
-| `--summary-only` | Off | Console totals, coverage and issues without individual finding cards; requires console output. |
-| `--region REGION` | SDK-configured region | Select one live region for regional services. Mutually exclusive with `--regions`. |
-| `--regions LIST` | Not selected | Explicit comma-separated live regions, deduplicated in order; IAM/S3 run once per account. Mutually exclusive with `--region`. |
-| `--expect-account ID` | Not supplied | Require the resolved 12-digit target account ID. Organization mode checks the discovery/source account; offline mode checks snapshot metadata. |
-| `--save-snapshot PATH` | Off | Live scans only. Write a new file for a single-account scan, or a new directory for organization/`--regions` scans. Destination must differ from the report path. |
-| `--connect-timeout SECONDS` | SDK default | Finite positive socket connection timeout, at most 3600 seconds. |
-| `--read-timeout SECONDS` | SDK default | Finite positive socket read timeout, at most 3600 seconds. |
-| `--timeout SECONDS` | SDK defaults | Set both request timeouts; cannot be combined with either separate timeout flag. Not an overall scan deadline. |
-| `--max-workers N` | `4` | Maximum concurrent service collectors per live scope. `1` reads one service after the other; account and region traversal stays sequential. This bounds collector tasks, not AWS API request rate, and is unavailable for offline replay. |
-| `--color MODE` | `auto` / inherited top-level preference | Override terminal colors with `auto`, `always` or `never`. JSON payloads remain unstyled. |
-| `--stats` | Off | Write measured elapsed time and resource/check/finding counts to stderr; no API-call count claims. |
-| `--measurements-file PATH` | Off | Live scans only: write version-1 SDK invocation counts and collection timing samples to a new JSON file, separate from reports and snapshots. Authentication calls and HTTP retries are excluded. |
-
-Offline scans reject authentication options (`--profile`, `--role`,
-`--role-session-name`, `--external-id`), regional selection, request timeouts and
-`--save-snapshot` and `--measurements-file`. They support service selection,
-account verification, report formats and display/statistics options.
-`--role-name` is organization-only.
-
-```bash
-# Live: verify account, select regions, retain facts and write an HTML report
-awsherlock scan --profile production --expect-account 123456789012 --regions eu-central-1,eu-west-1 --save-snapshot scan-facts --output html --report-file audit.html --timeout 30 --stats
-
-# Organization: assume a configurable member-account role
-awsherlock scan organization --profile audit --role-name audit/Reader --role-session-name audit-session --external-id configured-trust-id --regions eu-central-1,eu-west-1
-
-# Offline: show only a compact console summary from one saved scope
-awsherlock scan scan-facts/123456789012-eu-west-1.json --summary-only --no-progress --color never
-```
-
-Replace the account ID, profile and role trust values with your actual configuration.
-Explicit exclusions make coverage incomplete and retain exit code 1. These selectors
-do not suppress findings after scanning. Exact resource ID/ARN and descendant OU selection are implemented; tag selection remains deferred.
-
-```bash
-awsherlock scan facts.json --checks AWSH-S3-001,AWSH-S3-003 --output json
-awsherlock scan organization --accounts 123456789012,999999999999 --services iam,s3
-awsherlock scan organization --ous ou-abcd-12345678 --services iam,s3
-awsherlock scan facts.json --resources arn:aws:s3:::example-bucket --output json
-```
-Saved directories contain individually replayable files; pass a file, not the
-directory, to offline `scan`. Coverage and error exit codes remain visible in all modes.
-
-### Snapshot options: `awsherlock snapshot [OPTIONS]`
-
-This command collects one live account's normalized facts without evaluating
-security rules. `--output` is required and always names a JSON snapshot file;
-it is different from scan's `--output FORMAT`.
-
-| Option | Default | Usage |
-| --- | --- | --- |
-| `--help` | Off | Show snapshot help without contacting AWS. |
-| `--output PATH` | Required | Write a new normalized JSON snapshot file; existing files are not overwritten. |
-| `--services LIST` | Seven default services | Select supported services using a comma-separated list; RDS, GuardDuty, DynamoDB, Bedrock, CodeBuild, CodePipeline, AWS Config, ECR, ECS, EKS, SQS, SNS and API Gateway are opt-in. |
-| `--profile NAME` | SDK credential chain | Authenticate with a named AWS profile. |
-| `--role ARN` | No assumed role | Assume this IAM role before collecting facts. |
-| `--role-session-name NAME` | `AWSherlock` | Set the role session name; requires `--role`. |
-| `--external-id ID` | Not supplied | External ID required by the role trust policy; requires `--role`. |
-| `--region REGION` | SDK-configured region | Override the region for regional services. IAM remains global; S3 uses bucket locations. |
-| `--expect-account ID` | Not supplied | Stop before collection if the resolved account differs from this 12-digit ID. |
-| `--connect-timeout SECONDS` | SDK default | Finite positive socket connection timeout, at most 3600 seconds. |
-| `--read-timeout SECONDS` | SDK default | Finite positive socket read timeout, at most 3600 seconds. |
-| `--timeout SECONDS` | SDK defaults | Set both request timeouts; cannot be combined with either separate timeout flag. |
-| `--max-workers N` | `4` | Maximum concurrent service collectors for this live snapshot capture; bounds collector tasks, not AWS API request rate. |
-| `--color MODE` | `auto` / inherited top-level preference | `auto`, `always` or `never`; honors `NO_COLOR`. |
-
-```bash
-awsherlock snapshot --output facts.json --profile production --services iam,s3,ec2 --region eu-central-1 --expect-account 123456789012 --timeout 30
-awsherlock scan facts.json --output html --report-file offline-audit.html
-```
-
-Snapshot does not accept scan-only `--regions`, `--save-snapshot`, `--role-name`,
-`--stats`, `--verbose`, `--summary-only`, `--no-banner`, `--no-progress` or
-`--report-file`. For organization or multi-region fact capture, use
-`awsherlock scan ... --save-snapshot PATH` instead.
+`/scan` reads the seven default services: `iam`, `s3`, `ec2`, `lambda`, `secretsmanager`, `cloudtrail` and
+`kms`. Name others to read them: `/scan iam,ecs,sqs`. The menu lists all of them.
 
 ## Reading the results
 
-Terminal output starts with finding totals, severity counts, and a coverage table. Findings follow in order of severity. Each card identifies the resource and shows its exact normalized evidence, risk, remediation and configuration-only verification limit. Scan issues, including collection errors, appear in a separate section.
+Findings come in order of severity. A number opens one, with its evidence, the risk and what to do.
+`/coverage` says what could not be checked, why, and which permission is missing.
 
 Severity describes the reported configuration risk. Coverage tells you whether the scanner had enough information to evaluate the selected checks. Read both before drawing a conclusion from the results.
 
@@ -825,20 +150,21 @@ Severity describes the reported configuration risk. Coverage tells you whether t
 
 A failed resource listing can hide resources the scanner never learned about. The count of checks not scanned covers known resources only.
 
+[In CI](#in-ci) the result is an exit code too:
+
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Evaluation completed. Findings may still exist. |
-| `1` | Coverage was incomplete, or an operational error occurred. |
+| `1` | Something could not be read, or an error occurred. |
 | `2` | The command or its arguments were invalid. |
 | `3` | A requested `--fail-on` threshold was met with complete coverage. |
 
 > [!IMPORTANT]
 > Exit code `0` does not mean there are no security findings. If a scan is partial, AWSherlock still writes the available report before returning `1`.
 
-## The interactive screen
+## The screen
 
-Type `awsherlock` on its own to open a place to work: scan, read findings and ask questions
-without learning options first.
+`awsherlock` opens the place where everything happens: scans, findings, corrections and questions.
 
 ```bash
 awsherlock
@@ -920,23 +246,64 @@ other text is a question, which needs a model you choose
 with `/model`. No model is called before that. A ChatGPT, Kiro or Claude plan works; Bedrock and the
 Anthropic API bill each question.
 
-The screen opens only in a terminal. In scripts and pipes, `awsherlock` alone still prints
-help, and every other command works as before.
+The screen needs a terminal. For scripts there are [two commands](#in-ci).
+
+### Compare with the CIS benchmark
+
+`/cis` arranges findings by 28 requirements of the CIS AWS Foundations Benchmark 5.0.0. The numbers follow
+[AWS's table](https://docs.aws.amazon.com/securityhub/latest/userguide/cis-aws-foundations-benchmark.html).
+
+| Result | Means |
+| --- | --- |
+| FAIL | At least one finding |
+| PASS | The service was read completely and nothing was found |
+| UNKNOWN | Not scanned, only partly read, or our check answers only a part of the requirement |
+
+For all of them, type `/scan iam,s3,ec2,cloudtrail,config,kms,rds,efs,accessanalyzer`. The benchmark has more requirements, and this is
+not a certification.
+
+### Find ways to become administrator
+
+`/paths` reads the IAM policies of the scan and names every user, role and group
+that could make itself an administrator, with the actions that allow it and how to close the way:
+
+- attaching or writing a policy for itself, or rewriting a policy that is attached to it
+- a new key, password or group membership of an administrator, or the trust policy of an
+  administrator role
+- starting a function, instance, container, stack, build or Glue job with an administrator role
+- replacing the code of a function, or running commands on an instance, that has such a role
+
+Scan `iam`, `lambda` and `ec2` for all of them.
+
+**It reads, it does not try.** Allows with a condition do not count, and any matching deny closes a way.
+Permission boundaries, organization policies and trust policies are not read, so a way can still be
+closed. Members of a group and ways over several identities are not followed.
+
+### Correct findings
+
+`/fix 3` writes what to check first, the AWS CLI commands, a way back and Terraform. `/copy` puts the
+commands on the clipboard, and `/fix all` saves the fixes of every finding as Markdown. AWSherlock runs none
+of it.
+
+- Words in capitals, such as `YOUR-RANGE`, are yours to fill in.
+- Where a person has to decide, for example how to narrow a policy, it lists steps instead.
+- A resource name with characters that a shell could act on gets no command.
+- The commands were run with the AWS CLI against a local emulator, not against a live account.
+
 
 ## Check your pipelines
 
-A delivery pipeline is a way into an AWS account that needs no AWS password. `cicd` shows
+A delivery pipeline is a way into an AWS account that needs no AWS password. `/cicd` shows
 who can start your pipelines and which AWS roles they enter.
 
-```bash
-awsherlock cicd .                                             # workflow files only
-awsherlock cicd . --profile production --regions eu-west-1    # and the roles behind them
-awsherlock cicd . --fail-on high                              # exit 3 in a pull request check
+```text
+/cicd                      workflow files of this folder
+/cicd path/to/repo         or of another repository
+/scan iam,codebuild,codepipeline, then /cicd again: and what the roles behind them can do
 ```
 
-The first form reads `.github/workflows` in a local folder. It needs no AWS account, GitHub
-token or network. With `--profile` or `--regions` it also scans IAM, CodeBuild and
-CodePipeline and says what each role can do.
+It reads `.github/workflows` in a local folder and needs no AWS account, GitHub token or network. After a
+scan it also says what each role can do.
 
 | Check | Finding | Severity |
 | --- | --- | --- |
@@ -950,22 +317,15 @@ CodePipeline and says what each role can do.
   and job conditions. They are not evaluated, so a finding is a reason to look.
 - A role is linked only when the workflow names its exact ARN. An ARN kept in a GitHub
   secret or variable is reported as unknown.
-- **Options:** `--output json`, `--fail-on high` or `medium`, `--expect-account`, `--color`.
-- **Exit codes:** `0` done, `1` a file or AWS read failed, `3` `--fail-on` matched.
-- **With the agent:** add `--workflows .` to `awsherlock agent` or `awsherlock mcp`. The model
-  can then read workflow findings from that folder only.
+- **With a model:** a question can use the workflow findings of the folder you opened with `/cicd`. For an MCP
+  client, add `--workflows .` to `awsherlock mcp`.
+- **In CI:** `awsherlock cicd . --fail-on high`, see [below](#in-ci).
 
 ## Measure load and scaling
 
-`awsherlock load` reads the last 14 days of CloudWatch metrics for Lambda, DynamoDB, RDS, EC2
-Auto Scaling and CodeBuild. It finds growing load, limits that are close and busy resources
-that cannot scale by themselves.
-
-```bash
-awsherlock load --profile production --regions eu-west-1
-awsherlock load --profile production --save load.json      # keep what was measured
-awsherlock load --from load.json --snapshot facts.json     # mark resources that are also a risk
-```
+`/load` reads the last 14 days of CloudWatch metrics for Lambda, DynamoDB, RDS, EC2 Auto Scaling and
+CodeBuild. It finds growing load, limits that are close and busy resources that cannot scale by
+themselves. After a scan it marks resources that are also a risk.
 
 | Check | Finds | Severity |
 | --- | --- | --- |
@@ -984,49 +344,38 @@ awsherlock load --from load.json --snapshot facts.json     # mark resources that
   made. See [CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/).
 - **Permission:** `cloudwatch:GetMetricStatistics` is not in `SecurityAudit`. Add
   `CloudWatchReadOnlyAccess` or that one action. A missing permission is shown as a gap.
-- **Options:** `--limit` (50 resources per service), `--expect-account`, `--output json`,
-  `--fail-on high` or `medium`, `--color`.
-- **Exit codes:** `0` done, `1` something could not be measured, `3` `--fail-on` matched.
 - **Not evaluated:** causes, cost, short spikes, other quotas, DynamoDB indexes, scheduled
   scaling, ECS and EKS.
 
-## Ask the agent
+## Ask questions
 
-Ask questions about an account in plain language. The agent chooses which read-only scans
-to run, reads the evidence and cites the check IDs behind its answer.
+Type a question on the screen in plain language. The model chooses which read-only scans to run, reads the
+evidence and cites the check IDs behind its answer. `/model` chooses who answers:
 
-| You use | Command | You also need |
+| You use | Choose | You also need |
 | --- | --- | --- |
-| ChatGPT plan | `awsherlock agent --provider codex` | Codex, signed in |
-| Kiro plan | `awsherlock agent --provider kiro` | Kiro CLI, signed in |
-| Claude plan | `awsherlock claude` | Claude Code, signed in |
-| Amazon Bedrock | `awsherlock agent` | AWS access to the model |
-| Anthropic API | `awsherlock agent --provider anthropic` | An API sign-in or key |
+| ChatGPT plan | `/model codex` | Codex, signed in |
+| Kiro plan | `/model kiro` | Kiro CLI, signed in |
+| Claude plan | `/model claude` | Claude Code, signed in |
+| Amazon Bedrock | `/model bedrock` | AWS access to the model |
+| Anthropic API | `/model anthropic` | An API sign-in or key |
 | Kiro, Codex or another MCP client | `awsherlock mcp`, started by the client | The client |
 
 > [!IMPORTANT]
 > **Findings leave the scanner.** Account IDs, ARNs, resource names and finding evidence
-> are sent to the model you choose: through Amazon Bedrock, the Anthropic API, or the
-> provider your MCP client uses. Secret values are never collected. All other commands work
-> without a model.
+> are sent to the model you choose. Secret values are never collected. Everything else works without a
+> model.
 
 > [!NOTE]
-> **New and lightly tested.** The agent has been tested with scripted model responses and
-> demo data, and one live question through Codex, not yet with a live AWS account. Please
-> report surprising answers.
+> **Lightly tested.** Codex answered real questions about demo data. The other ways were tried with scripted
+> answers. Please report surprising ones.
 
 ### With a subscription you already have
 
 No API key and no second bill. AWSherlock starts the official program you are signed in to,
 and the question counts toward your plan's usage limits.
 
-```bash
-awsherlock agent "Which role should I fix first?" --provider codex
-awsherlock agent "Which role should I fix first?" --provider kiro
-awsherlock claude
-```
-
-In the screen, type `/model`. AWSherlock asks Codex, Claude Code and Kiro whether they are signed in
+`/model` asks Codex, Claude Code and Kiro whether they are signed in
 and lists what is ready; that sends no question and shows no name or email address. Type a number to
 choose. If you ask a question first, it is sent after you choose.
 
@@ -1037,52 +386,29 @@ choose. If you ask a question first, it is sent after you choose.
   Claude Code, which reads the question and saves its answer through AWSherlock's tools. Type `/exit`
   there, and the answer is on AWSherlock's page with its citations checked. It opens a window and does not
   run in the background, because Anthropic does not clearly allow other products to use a Claude plan that
-  way. `/claude` and `awsherlock claude` open it without a question; those answers are not checked.
+  way. `/claude` opens it without a question; those answers are not checked.
 - AWSherlock never reads or stores your sign-in. Codex runs without your own Codex settings
   and with its shell, file, browser and web tools off; Kiro sees only AWSherlock's tools.
 - **Lightly tested:** one real question through Codex on a ChatGPT plan, with demo data. Kiro
   was written from its documentation only. The way to Claude Code and back was tried with a
   stand-in, not with a real answer.
 
-### In the terminal
+### With your own API access
 
-```bash
-awsherlock agent "Which role should I fix first?" --profile production --regions eu-west-1
-awsherlock agent --profile production              # conversation; type exit to leave
-awsherlock agent "What is public?" --snapshot facts.json
-```
+**Amazon Bedrock** uses your AWS credentials. You need access to the model and the `bedrock:InvokeModel`
+permission. `AWS_BEARER_TOKEN_BEDROCK`, if set, is used instead of a profile.
 
-**Amazon Bedrock** is the default and uses your AWS credentials. You need access to the
-model and the `bedrock:InvokeModel` permission.
-
-**Anthropic API:** run `ant auth login`, or set `ANTHROPIC_API_KEY`, then add
-`--provider anthropic`. The `ant` CLI is described in the
+**Anthropic API:** run `ant auth login`, or set `ANTHROPIC_API_KEY`. The `ant` CLI is described in the
 [Claude documentation](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart).
-AWSherlock never switches provider on its own because it finds a key.
+AWSherlock never switches to it on its own because it finds a key.
 
-Your provider bills each question.
+Your provider bills each question. `/model bedrock MODEL-ID` names another model. The defaults are Claude Opus
+5.5 on Bedrock and Claude Opus 5.6 on the Anthropic API. Opus 5.6 needs 30-day data retention, which you must
+turn on for a Bedrock account first.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `--profile` | AWS default | Profile to scan with, and to call Bedrock with. |
-| `--regions` | Profile region | Regions the agent may scan. It cannot scan others. |
-| `--snapshot` | Off | Answer from a saved snapshot. No AWS scan runs. |
-| `--expect-account` | Off | Stop unless the scan belongs to this account. |
-| `--provider` | `bedrock` | `bedrock`, `anthropic`, `codex` or `kiro`. |
-| `--model` | Bedrock: Claude Opus 5.5. Anthropic: Claude Opus 5.6 | Model ID, or Bedrock inference profile ID. |
-| `--model-profile` | `--profile` | Call Bedrock from another account. |
-| `--model-region` | First scanned region | Bedrock region. By default requests stay in its geography where a regional profile exists. |
-| `--max-turns` | `15` | Model turns allowed per question. Not used by `codex` and `kiro`, which stop after 15 minutes. |
-
-- **Checks on the answer:** AWSherlock itself lists cited check IDs that no scan reported,
-  and prints what a scan could not check. The explanation is still written by a model, so
-  review it before you act.
-- **Limits:** 15 model turns, 3 scans and 200,000 tokens per question.
-- **Exit codes:** `0` answered, `1` not answered, `130` cancelled. Findings do not change
-  the exit code; use `scan --fail-on` in pipelines.
-- `AWS_BEARER_TOKEN_BEDROCK`, if set, is used for Bedrock instead of a profile.
-- Claude Opus 5.6 needs 30-day data retention. On Bedrock you must turn that on for the
-  account first, which is why Opus 5.5 is the default there.
+- **Checks on the answer:** AWSherlock itself lists cited check IDs that no scan reported, and says what a
+  scan could not check. The explanation is still written by a model, so review it before you act.
+- **Limits:** 15 model turns, 3 scans and 200,000 tokens per question. Codex and Kiro stop after 15 minutes.
 
 ### In Kiro and Codex
 
@@ -1118,143 +444,93 @@ Then ask, for example, "Use awsherlock to find which role I should fix first."
 - If your AWS sign-in has expired, the first scan says so. Sign in and ask again; the client
   does not need a restart.
 - Your client's model writes the answer. AWSherlock cannot check its citations there, and
-  coverage gaps appear in the tool results rather than under the answer. Use
-  `awsherlock agent` when you want those checks.
+  coverage gaps appear in the tool results rather than under the answer. The screen has those checks.
 
-### What the agent can and cannot do
+### What a model can and cannot do
 
 It can read. It has no tool to change AWS, run commands or write files, and it cannot leave
 the regions you allow. It cannot prove that something is reachable or exploitable: findings
-are configuration indicators, as in every other command.
+are configuration indicators, as everywhere else.
+
+## In CI
+
+Two commands write JSON for other programs. A person who types them in a terminal is sent to the screen.
+
+```bash
+awsherlock scan --profile production --fail-on high > findings.json
+awsherlock scan --regions eu-central-1,us-east-1 --output sarif --report-file findings.sarif
+awsherlock cicd . --fail-on high > pipelines.json
+```
+
+`awsherlock scan --help` and `awsherlock cicd --help` list every option. The most useful ones of `scan`:
+
+| Option | Does |
+| --- | --- |
+| `--profile`, `--role`, `--external-id` | Choose the identity. `--role` is assumed first |
+| `--region` or `--regions` | One region, or several one after the other |
+| `--expect-account 123456789012` | Stop before anything is read if this is another account |
+| `--services`, `--checks`, `--resources` | Narrow the scan. Checks and resources change what is judged, not what is read, and what is left out stays visible as not checked |
+| `--output json` or `sarif` | The format, JSON without it |
+| `--report-file`, `--save-snapshot` | Write to new files. Existing files are never replaced. `/open` shows a saved scan on the screen; with `--regions` it is a folder with one file per scope |
+| `--fail-on high` or `critical` | Exit with 3 when there is such a finding. `cicd` takes `high` or `medium` |
+| `--timeout`, `--max-workers` | Seconds for each request, and services read at the same time |
+
+`awsherlock scan facts.json` judges a saved scan again without asking AWS.
+
+An exit code of 1 comes before 3: when something could not be read, a missing finding means nothing. See the
+[exit codes](#reading-the-results) and the [versions of the JSON](output-contracts.md).
+
+In SARIF every finding becomes a result with its check ID and a logical AWS resource location. AWS resources
+are no source files, so there is no file and line. `properties.coverage` keeps what was not checked. This is a
+conversion, not an integration with GitHub code scanning.
+
+### Commands of earlier versions
+
+Up to v0.20 most pages of the screen were commands too. They are gone, and typing one says where it is now:
+
+| Before | Now |
+| --- | --- |
+| `scan`, `leads`, `paths`, `cis`, `fix`, `diff`, `coverage`, `load`, `claude` | The same word with a slash, on the screen |
+| `snapshot`, `profiles`, `whoami`, `guide` | `/save`, `/profile`, `/profile`, `/scan` |
+| `agent` | A question on the screen |
+| `scan organization`, `--suppressions-file`, `--identity-governance`, `history`, `identities`, `investigate` | Not possible in this version. They are planned for the screen |
+
+`scan` and `cicd` in scripts keep working. Without `--output` they now write JSON.
 
 ## Reports
 
-| Terminal | HTML | JSON | SARIF |
-| --- | --- | --- | --- |
-| Review findings while scanning | Explore findings in your browser | Process structured scan data | Exchange findings with SARIF readers |
-| Severity-ordered cards and coverage | Search, filters, evidence and remediation | Metadata, findings and collection issues | Logical AWS resource locations and full coverage properties |
-| Default output | `--output html` | `--output json` | `--output sarif` |
+`/report`, or `/report production.html`, saves everything as one HTML file: an overview, leads, resources and
+their relationships, findings with evidence and corrections, and what was not checked. It needs no server and
+no connection, and all findings are readable without JavaScript. Existing files are never replaced.
 
-### HTML
-
-```bash
-# Generate a standalone browser report
-awsherlock scan --profile production --output html
-```
-
-Open `awsherlock-report.html` in your browser. To choose a file name:
-
-```bash
-awsherlock scan --profile production --output html --report-file production.html
-```
-
-The report uses a light theme with bordered cards and an investigation-first flow: overview, conservative Leads, positive resource relationships, collected resources, findings and coverage. Lead priority is distinct from finding severity, and each Lead links to its exact supporting findings and relationships. AgentCore runtime-version references can appear as relationship-only identities without a fabricated resource or ARN. Use the search field and severity, service, and account filters to narrow findings; sorting is available by severity, service, resource, or check ID. Partial collection and `AccessDenied` remain visible, and an empty relationship list is not presented as proof that no relationship exists.
-
-> [!TIP]
-> HTML reports are single files with embedded styles and JavaScript. They need no server or internet connection. All findings remain readable with JavaScript disabled.
-
-### JSON
-
-Write structured JSON to stdout:
-
-```bash
-awsherlock scan --profile production --output json
-```
-
-Or save it directly:
-
-```bash
-awsherlock scan --profile production --output json --report-file findings.json
-```
-
-JSON includes metadata, summary counts, normalized findings, coverage, and collection issues. `--report-file` is supported for JSON, HTML and SARIF output. Existing report files are never overwritten; choose a new name or move the earlier report.
-
-For current scan/diff exit statuses and machine-readable artifact versions, see
-[Output contracts](https://github.com/0gulcandogann/awsherlock/blob/main/docs/output-contracts.md).
-
-### SARIF
-
-Export existing findings as [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html):
-
-```bash
-awsherlock scan facts.json --output sarif --report-file findings.sarif
-```
-
-Each finding becomes a result with its check ID and a logical AWS resource
-location. AWS resources are not source files, so no physical file/line location
-is fabricated. The run's `properties.coverage` and `properties.incomplete` retain
-all coverage states, even when results are empty. This is a report conversion,
-not GitHub code-scanning integration, and it omits raw finding evidence. The
-existing incomplete-scan exit code remains `1`; complete scans exit `0` even
-when findings exist, unless `--fail-on high|critical` is requested and met.
+A report contains account IDs, resource names and policies. Treat it as internal and clean it before you share
+it.
 
 ## Scan another account
 
-Use a source profile to assume an audit role in the target account:
+A profile with `role_arn` and `source_profile` in `~/.aws/config` assumes a role in another account, and
+`/profile` can choose it like any other. In CI, `--role` does the same without a profile:
 
 ```bash
-awsherlock scan --profile production --role arn:aws:iam::123456789012:role/AWSherlockAuditRole
+awsherlock scan --profile production --role arn:aws:iam::123456789012:role/Audit --external-id audit-id
 ```
 
-Replace the account ID and role name with your target role. The source identity needs `sts:AssumeRole`, the target role must trust that source, and the role needs the service read permissions listed in [checks and permissions](#checks-and-permissions).
-
-If the trust policy requires an external ID, or you want a specific session name:
-
-```bash
-awsherlock scan --profile production --role arn:aws:iam::123456789012:role/AWSherlockAuditRole --external-id audit-external-id --role-session-name security-review
-```
-
-Temporary credentials stay in memory. Explicit assumed-role credentials do not automatically refresh during a scan. Interactive MFA arguments are not supported; use an already authenticated source session.
-
-## Scan an organization
-
-```bash
-awsherlock scan organization --profile management --output html --report-file organization.html
-```
-
-The source account needs access to `organizations:ListAccounts` and permission to assume the audit roles in member accounts. With `--ous`, it also needs `organizations:ListChildren` to discover descendant OUs/accounts. OU and account selectors intersect; excluded accounts remain visible. If any OU branch fails, OU membership is treated as unverified and no selected member roles are assumed. AWSherlock discovers accounts and scans active accounts sequentially using `AWSherlockAuditRole` by default.
-
-Choose another role name or path, and limit services if needed:
-
-```bash
-awsherlock scan organization --profile management --role-name audit/Reader --services iam,s3 --output html --report-file organization-s3-iam.html
-```
-
-Each member role must trust the source identity and allow the required reads. Accounts that cannot be accessed are recorded in the report while scanning continues for the remaining accounts. Non-active accounts are marked `NOT_SCANNED`.
-
-For organization scans, `--external-id` and `--role-session-name` apply to the member-account roles. Use `--role` to assume a source discovery role first. The HTML account filter lets you review findings from one account at a time.
-
-## Capture a snapshot for offline analysis
-
-Collect configuration facts without evaluating security rules:
-
-```bash
-awsherlock snapshot --profile production --services iam,s3 --output snapshot.json
-```
-
-Evaluate that file later, or generate a report without contacting AWS:
-
-```bash
-awsherlock scan snapshot.json
-awsherlock scan snapshot.json --output html --report-file offline.html
-```
-
-Offline scans use the same rules as live scans. Authentication arguments such as `--profile` and `--role` cannot be used with a snapshot. `--services` can select services already present in the file. Existing snapshot files are never overwritten.
-
-Snapshots reflect the time of collection. They contain account IDs, resource names, policies, and security metadata. Treat snapshots and reports as internal audit data and sanitize them before sharing. Organization scans can save per-account/scope snapshots with `scan organization --save-snapshot`; replay individual files, not the directory.
+The source identity needs `sts:AssumeRole`, the role must trust it, and the role needs the permissions of the
+[checks](#checks-and-permissions). Temporary credentials stay in memory and are not renewed during a scan. A
+prompt for a second factor is not supported.
 
 ## Checks
 
 | Service | Count | Configuration reviewed |
 | --- | ---: | --- |
-| IAM | 16 | Six default policy/credential checks, two for the root user and two for the password policy; six opt-in ownership, purpose, stale role, trust and approval checks |
-| S3 | 5 | Public access safeguards, default encryption, versioning, access logging, public policy status |
-| EC2 | 8 | Internet-wide SSH, RDP and database ingress; IMDSv1; public addresses; EBS encryption and its default; VPC flow logs |
+| IAM | 17 | Six default policy/credential checks, two for the root user, two for the password policy and one for policies of single users; six opt-in ownership, purpose, stale role, trust and approval checks |
+| S3 | 6 | Public access safeguards, default encryption, versioning, access logging, public policy status, TLS |
+| EC2 | 10 | Internet-wide SSH, RDP and database ingress; IMDSv1; public addresses; EBS encryption and its default; VPC flow logs; default security groups; network ACLs |
 | Lambda | 3 | Public function URLs, broad managed execution-role policies, deprecated runtimes |
 | Secrets Manager | 3 | Rotation, broad resource-policy principals, custom encryption key state |
-| CloudTrail | 4 | Usable trail, multi-region/global logging, log validation and management-event read/write or source gaps |
+| CloudTrail | 5 | Usable trail, multi-region/global logging, log validation, KMS key of the log files and management-event read/write or source gaps |
 | KMS | 2 | Eligible key rotation, broad key-policy principals |
-| RDS (opt-in) | 3 | Public manual snapshot restore, non-cluster DB instance storage encryption and public-access setting |
+| RDS (opt-in) | 5 | Public manual snapshot restore; encryption, public access, minor upgrades and Availability Zones of instances and clusters |
 | GuardDuty (opt-in) | 1 | Regional detector enabled status |
 | DynamoDB (opt-in) | 1 | Table point-in-time recovery status |
 | Bedrock (opt-in) | 2 | Agents Classic DRAFT Guardrail association; Bedrock Runtime model invocation logging configuration |
@@ -1281,10 +557,8 @@ Use these permissions to review the access needed by your audit identity. They d
 
 ### S3 scanner
 
-```bash
-awsherlock scan --services s3
-awsherlock scan --profile production --services s3
-awsherlock scan --role arn:aws:iam::123456789012:role/AWSherlockAuditRole --services s3
+```text
+/scan s3
 ```
 
 Service names can be combined, for example `--services iam,s3`. The S3 collector lists general-purpose
@@ -1347,7 +621,7 @@ are downloaded.
 
 ### IAM scanner
 
-`awsherlock scan --services iam` runs six IAM configuration checks: directly
+`/scan iam` runs six IAM configuration checks: directly
 attached AWS AdministratorAccess, wildcard/complement Allow actions, wildcard/
 complement Allow resources, console users without MFA, active keys older than 90
 days, and active keys unused for more than 90 days (including never-used keys).
@@ -1370,28 +644,9 @@ documents are not included in these explanations.
 
 ### Identity governance and AI attribution
 
-Start with IAM governance, then opt into additional evidence:
-
-```bash
-awsherlock scan --services iam --region eu-central-1 --identity-governance
-awsherlock scan --services iam --regions eu-central-1,eu-west-1 --identity-governance --identity-inventory identities.json --identity-events --identity-ai-services --identity-analyzers --save-snapshot identity-facts
-awsherlock scan --services iam --region eu-central-1 --identity-governance --identity-ai-services --identity-ai-production --save-snapshot ai-production.json
-awsherlock scan identity-facts/123456789012-global-bucket.json --identity-governance --identity-inventory identities.json --output html --report-file identities.html
-```
-
-The JSON report contains an `identities` inventory; console and standalone HTML
-show classification, approval and observed connection mechanisms. HTML includes
-the normalized trust, policy source, usage, workload and event evidence. Excluded
-identities remain visible with `NOT_SCANNED` evaluation scope. Saved evidence is
-replayed offline without AWS calls; requesting governance on old snapshots exposes
-missing facts. Governance capture uses `scan --save-snapshot`.
-Use `awsherlock identities SNAPSHOT` for the same normalized identity inventory
-as a dedicated offline console or JSON view. It does not resolve credentials.
-Missing owner/profile, role usage/trust or approval facts name the affected
-governance check in coverage. If a managed-policy or group join is incomplete,
-IAM-002/003 remain incomplete even when no broad grant was found in known
-statements. Confirmed broad grants are still reported; incomplete joins never
-establish that no other broad grants exist.
+> [!NOTE]
+> These checks cannot be started in this version. They are planned for the screen. This section describes what
+> they read and judge.
 
 | Check | Finding trigger | Severity |
 | --- | --- | --- |
@@ -1500,7 +755,7 @@ effective-permission decisions. No live agent is executed during scanning.
 
 ### EC2 scanner
 
-`awsherlock scan --services ec2` scans the SDK-configured region (configure
+`/scan ec2` scans the SDK-configured region (configure
 `AWS_DEFAULT_REGION` or your profile region). It checks internet-wide SSH, RDP,
 and common database ports; IMDSv1; public IPv4/global IPv6 addresses; and EBS
 encryption. IPv4/IPv6 CIDRs, port ranges, and protocol -1 are supported. SSH uses
@@ -1546,8 +801,9 @@ Required reads: `lambda:ListFunctions`, `lambda:ListFunctionUrlConfigs`,
 
 Use `--services cloudtrail,kms`. CloudTrail includes organization and shadow trails,
 reads status in the home region, and checks for a usable trail visible in the
-configured region, multi-region/global-event settings, log file validation and
-management-event selectors (`AWSH-CT-004`). Usability requires applicable regional
+configured region, multi-region/global-event settings, log file validation,
+management-event selectors (`AWSH-CT-004`) and whether the trail names a KMS key (`AWSH-CT-005`).
+Without one, S3 still encrypts the files with its own keys. The key itself is not read or saved. Usability requires applicable regional
 coverage and management events in addition to logging and no reported delivery error.
 Basic ReadWriteType and advanced eventCategory/readOnly selectors are supported, along
 with documented trail eventSource NotEquals exclusions for `kms.amazonaws.com`
@@ -1587,12 +843,11 @@ remain outside the key-policy check.
 
 ### RDS snapshot sharing and instance posture (opt-in)
 
-Run `awsherlock scan --services rds --region eu-west-1` to check account-owned
+Run `/scan rds` to check account-owned
 manual DB-instance and Aurora/DB-cluster snapshots. `AWSH-RDS-001` is HIGH when
 the snapshot's `restore` attribute includes `all`. It means public restore is
 configured; the scan does not observe a copy, restore, or data read. Automatic
-and shared snapshots, DB-instance network access, and storage encryption are
-outside this snapshot-sharing check. RDS is not part of the seven-service default scan.
+and shared snapshots are outside this check. RDS is not part of the seven-service default scan.
 
 Required reads: `rds:DescribeDBSnapshots`, `rds:DescribeDBSnapshotAttributes`,
 `rds:DescribeDBClusterSnapshots`, and `rds:DescribeDBClusterSnapshotAttributes`.
@@ -1600,28 +855,34 @@ The collector requests manual snapshots with pagination. A denied or missing
 attribute produces incomplete coverage, never a passing check. The normalized
 snapshot stores only the resource identity and a `restore_public` boolean.
 
-`AWSH-RDS-002` is MEDIUM when a non-cluster RDS DB instance reports
-`StorageEncrypted=false`. It reads paginated `rds:DescribeDBInstances` using the
-same opt-in service. The check covers RDS Db2, MariaDB, MySQL, Oracle,
-PostgreSQL and SQL Server instance families, including RDS Custom. Aurora,
-Multi-AZ DB cluster members, Neptune and DocumentDB are excluded. It does not
-verify key policies, encryption in transit, backups or application access.
-Missing or malformed flags and denied reads leave coverage incomplete. Old RDS
-snapshots without a successful instance-listing marker remain readable but
-cannot establish complete coverage for this new check. An empty successful
-listing is recorded explicitly, so it is distinct from missing evidence.
+The other checks read `rds:DescribeDBInstances` and `rds:DescribeDBClusters`, both with pagination:
 
-`AWSH-RDS-003` is MEDIUM when the same instance scope reports
-`PubliclyAccessible=true`. It uses the existing paginated
-`rds:DescribeDBInstances` read. This is a configuration indicator: the check
-does not establish internet reachability because it does not evaluate security
-groups, routes, subnet gateways, DNS or application controls. A missing or
-malformed flag, denied listing, or old instance snapshot without the fact is
-incomplete coverage, never proof of private access.
+| Check | Finding | Judged for |
+| --- | --- | --- |
+| `AWSH-RDS-002` (MEDIUM) | Storage is not encrypted | Instances with storage of their own, clusters |
+| `AWSH-RDS-003` (MEDIUM) | `PubliclyAccessible` is true | Every instance |
+| `AWSH-RDS-004` (MEDIUM) | Automatic minor version upgrades are off | Every instance |
+| `AWSH-RDS-005` (LOW) | One Availability Zone only | Instances with storage of their own, clusters |
+
+They cover Db2, MariaDB, MySQL, Oracle, PostgreSQL, SQL Server and Aurora, and Multi-AZ DB clusters.
+Neptune and DocumentDB answer the same requests and are left out. RDS Custom is not judged for upgrades
+and zones, because it has neither setting.
+
+- **Encryption:** storage that is encrypted with a key AWS owns counts as encrypted. AWS reports
+  `StorageEncrypted=false` for it, together with the encryption type `sse-rds`. Key policies, encryption in
+  transit and backups are not checked.
+- **Public access** is a setting, and no proof that somebody can reach the database. Security groups, routes
+  and DNS are not looked at.
+- **Upgrades:** an Aurora cluster has this setting too. Only the one of the instances is read.
+- **Zones** are about availability. For a test database one zone can be fine.
+
+A missing or malformed answer, a denied request, or a scan from before this check leaves the question open and
+never counts as passed. Empty lists are recorded, so they differ from lists that were not read. Scans up to
+v0.20.0 did not read clusters, so `/cis` asks for a new scan before it answers 2.2.1 to 2.2.4.
 
 ### GuardDuty detector posture (opt-in)
 
-Run `awsherlock scan --services guardduty --region eu-west-1` to check one
+Run `/scan guardduty` to check one
 account and region. `AWSH-GD-001` is MEDIUM when paginated
 `guardduty:ListDetectors` and `guardduty:GetDetector` show no enabled detector.
 An empty detector list and disabled detectors both produce a finding. Denied or
@@ -1632,7 +893,7 @@ Regions are covered. No GuardDuty setting is changed.
 
 ### DynamoDB point-in-time recovery (opt-in)
 
-Run `awsherlock scan --services dynamodb --region eu-west-1` to check tables
+Run `/scan dynamodb` to check tables
 in one account and region. `AWSH-DDB-001` is MEDIUM when PITR is `DISABLED`.
 The scanner uses paginated `dynamodb:ListTables` and per-table
 `dynamodb:DescribeContinuousBackups`; it does not read table items or change
@@ -1643,7 +904,7 @@ owner action, so review recovery needs and pricing before changing a table.
 
 ### Amazon Bedrock security scanning (opt-in)
 
-Run `awsherlock scan --services bedrock --region us-east-1`. `AWSH-BEDROCK-001`
+Run `/scan bedrock`. `AWSH-BEDROCK-001`
 is MEDIUM when a successfully validated Amazon Bedrock Agents Classic current
 DRAFT configuration has no associated Guardrail. It does not make a claim about
 published versions, deployed aliases, reachability or exploitability.
@@ -1662,7 +923,7 @@ seven-service default scan.
 
 ### CodeBuild and CodePipeline (opt-in)
 
-Run `awsherlock scan --services iam,codebuild,codepipeline --region eu-west-1`.
+Run `/scan iam,codebuild,codepipeline`.
 
 | Check | Finding | Severity |
 | --- | --- | --- |
@@ -1682,7 +943,7 @@ attached AWS-managed policies are read; inline and custom policies need the IAM 
 
 ### AWS Config, containers, queues, topics, APIs, EFS and Access Analyzer (opt-in)
 
-Run `awsherlock scan --services config,ecr,ecs,eks,sqs,sns,apigateway,efs,accessanalyzer --region eu-west-1`, or only the ones you use.
+Run `/scan config,ecr,ecs,eks,sqs,sns,apigateway,efs,accessanalyzer`, or only the ones you use.
 
 | Check | Finding | Severity |
 | --- | --- | --- |
@@ -1765,27 +1026,24 @@ service's containers. Security groups are not evaluated.
 | AWSH-CT-002 | Multi-region or global service event logging is disabled | MEDIUM |
 | AWSH-CT-003 | Log file validation is disabled | MEDIUM |
 | AWSH-CT-004 | Management read/write events or supported KMS/RDS Data API sources are excluded | MEDIUM |
+| AWSH-CT-005 | The trail names no KMS key for its log files | LOW |
 | AWSH-KMS-001 | Eligible customer key has automatic rotation disabled | MEDIUM |
 | AWSH-KMS-002 | Customer key policy allows a broad principal | MEDIUM |
 | AWSH-RDS-001 | Manual DB or DB-cluster snapshot permits public restore | HIGH |
-| AWSH-RDS-002 | Non-cluster RDS DB instance storage encryption is disabled | MEDIUM |
-| AWSH-RDS-003 | Non-cluster RDS DB instance public-access setting is enabled | MEDIUM |
+| AWSH-RDS-002 | Storage of a DB instance or cluster is not encrypted | MEDIUM |
+| AWSH-RDS-003 | Public-access setting of a DB instance is enabled | MEDIUM |
+| AWSH-RDS-004 | Automatic minor version upgrades of a DB instance are off | MEDIUM |
+| AWSH-RDS-005 | A DB instance or cluster runs in one Availability Zone | LOW |
 | AWSH-GD-001 | No enabled GuardDuty detector in scanned region | MEDIUM |
 | AWSH-DDB-001 | DynamoDB table point-in-time recovery is disabled | MEDIUM |
 | AWSH-BEDROCK-001 | Bedrock Agents Classic DRAFT configuration has no associated Guardrail | MEDIUM |
 | AWSH-BEDROCK-002 | Bedrock Runtime model invocation logging has no active configuration in scanned region | LOW |
 
-### Validation and limits
+### What was tried where
 
-The public deterministic regression suite contains more than 1,700 tests for the v0.5.0 source, primarily with mocked AWS responses, including three standalone-browser report tests. Scanner CI runs the non-browser suite on Linux/Python 3.11 and 3.13, Windows/Python 3.13 and macOS/Python 3.13, plus the browser tests on Linux/Python 3.13. A bounded real-AWS read-only pilot for v0.3.0 exercised empty RDS and DynamoDB listings and the no-detector GuardDuty case in one account and `eu-central-1`; it did not validate Bedrock, relationship, Lead, AgentCore production-routing, Coverage Intelligence, HTML or concurrency features against live AWS. See the [42-check validation matrix](validation-matrix.md) and [pilot guide](pilot.md).
-
-A historical LocalStack run for the earlier 28-check baseline collected all seven services without collection errors. All 25 selected secure and insecure fixture resources matched their expected finding sets. Live JSON and independently captured snapshot/offline JSON agreed on findings, coverage and summary. HTML, console output, AssumeRole and actual HTTP permission-denial scenarios were also checked. Denied reads produced incomplete coverage and exit code 1.
-
-Positive scenarios exercised 27 of the 28 checks. IAM key-age and stale-key scenarios used the collector's controlled clock advanced by 91 days. The S3 missing-default-encryption scenario could not be reproduced because the emulator retained automatic encryption after deletion. Pagination and organization multi-account behavior were not validated in that integration run. Lambda execution, secret rotation execution and actual log delivery were not tested.
-
-LocalStack's ready-made AWS-managed policies added findings outside the selected test resources. The 25-resource match count excludes those ambient policies; it is not an overall accuracy score. IAM wildcard findings also need context because some AWS actions require wildcard resources. Emulator validation does not establish identical behavior in a real AWS account.
-
-Deterministic test modules and synthetic fixtures are published in the repository but excluded from wheel and source archives. Screenshots, local reports and development notes remain local. The commands in this README work with your own AWS profiles or snapshots; no AWS credentials or real AWS calls are required by the public regression suite.
+The [README](../README.md#what-has-been-tested) says what was tried on a live account, on an emulator and with
+scripted answers only. The [validation matrix](validation-matrix.md) has every check with its limits. The test
+suite needs no AWS account and runs on Linux, Windows and macOS for every change.
 
 ## Docker
 
@@ -1794,25 +1052,26 @@ Build the image from the cloned repository:
 ```bash
 docker build -t awsherlock:local .
 docker run --rm awsherlock:local --version
+docker run --rm -it -v "$HOME/.aws:/home/scanner/.aws:ro" awsherlock:local   # the screen
 ```
 
-For a live scan with a host AWS profile on Linux or macOS:
+For the JSON of a scan with a host AWS profile on Linux or macOS:
 
 ```bash
-docker run --rm -v "$HOME/.aws:/home/scanner/.aws:ro" -e AWS_DEFAULT_REGION=eu-central-1 awsherlock:local scan --profile production --output json
+docker run --rm -v "$HOME/.aws:/home/scanner/.aws:ro" -e AWS_DEFAULT_REGION=eu-central-1 awsherlock:local scan --profile production
 ```
 
 On PowerShell:
 
 ```powershell
-docker run --rm --mount "type=bind,source=$env:USERPROFILE/.aws,target=/home/scanner/.aws,readonly" -e AWS_DEFAULT_REGION=eu-central-1 awsherlock:local scan --profile production --output json
+docker run --rm --mount "type=bind,source=$env:USERPROFILE/.aws,target=/home/scanner/.aws,readonly" -e AWS_DEFAULT_REGION=eu-central-1 awsherlock:local scan --profile production
 ```
 
-To save an HTML report, mount an output directory at `/work`. On Linux or macOS:
+To save it as a file, mount an output directory at `/work`. On Linux or macOS:
 
 ```bash
 mkdir -p reports
-docker run --rm -v "$HOME/.aws:/home/scanner/.aws:ro" -v "$PWD/reports:/work" --user "$(id -u):$(id -g)" -e HOME=/home/scanner -e AWS_DEFAULT_REGION=eu-central-1 awsherlock:local scan --profile production --output html --report-file /work/report.html
+docker run --rm -v "$HOME/.aws:/home/scanner/.aws:ro" -v "$PWD/reports:/work" --user "$(id -u):$(id -g)" -e HOME=/home/scanner -e AWS_DEFAULT_REGION=eu-central-1 awsherlock:local scan --profile production --report-file /work/findings.json
 ```
 
 The image normally runs as UID `10001`. The output mount must be writable by the container user; the command above uses your host UID and GID. The credentials mount must also be readable. Supply authentication at runtime, never during the image build. SSO sessions must already be authenticated, and any external credential helper used by a profile must be available inside the container.
@@ -1874,25 +1133,16 @@ For the default Linux/macOS script install, remove the `~/.local/bin/awsherlock`
 
 **Credentials are missing or expired.** Check your selected profile and sign in again if it uses SSO. AWSherlock does not perform an interactive login. To confirm the source account with the AWS CLI, run `aws sts get-caller-identity --profile production`.
 
-**The report says `AccessDenied`.** Review the specific operation in the collection issues, then compare your role permissions with [checks and permissions](#checks-and-permissions). Other checks can still produce findings, but denied checks have not been evaluated.
+**A request was denied.** `/coverage` names the action to allow. Compare your role permissions with [checks and permissions](#checks-and-permissions). Other checks can still produce findings, but denied checks have not been evaluated.
 
 **A regional service could not be scanned.** Set a region through your profile,
-`AWS_DEFAULT_REGION`, `--region` or `--regions`; review per-region coverage and
-permissions. Only explicitly selected or configured regional scope is inspected.
+`AWS_DEFAULT_REGION` or `/region`; look at `/coverage` for each region. Only explicitly selected or configured regional scope is inspected.
 
 **A report file cannot be created.** Check the output directory and choose a file name that does not already exist. AWSherlock refuses to overwrite reports and snapshots.
 
-For the complete argument list:
-
-```bash
-awsherlock --help
-awsherlock scan --help
-awsherlock snapshot --help
-```
-
 ## Issues and contributions
 
-For bugs, include the AWSherlock version, the command, the affected check ID, expected versus actual behavior, and a sanitized reproduction. A false positive or missing detection can be reported in a public issue with synthetic facts. Do not attach credentials or unsanitized snapshots or reports.
+For bugs, include the output of `awsherlock --doctor`, what you typed, the affected check ID, expected versus actual behavior, and a sanitized reproduction. A false positive or missing detection can be reported in a public issue with synthetic facts. Do not attach credentials or unsanitized snapshots or reports.
 
 For code changes, use Python 3.11 or newer in a virtual environment:
 
@@ -1935,7 +1185,7 @@ Version [0.4.0](releases/v0.4.0.md) adds opt-in Amazon Bedrock security scanning
 
 Important limits remain: AWSherlock does not simulate effective IAM permissions or prove attack paths. The Agents Classic Guardrail check evaluates only the current DRAFT configuration. Bedrock Runtime logging evidence covers that facility, not every Bedrock inference endpoint. AgentCore relationships cover the inventory-reported runtime version, not every historical or endpoint-pinned version. Worker count bounds service collector tasks, not AWS API requests per second. Missing relationships and incomplete coverage do not prove security.
 
-Version [0.3.0](https://pypi.org/project/awsherlock/0.3.0/) adds five opt-in security checks across RDS, GuardDuty and DynamoDB: public manual RDS snapshot restore access, non-cluster RDS instance storage encryption and public-access settings, regional GuardDuty detector posture, and DynamoDB table point-in-time recovery status. The seven-service default scan remains unchanged. Missing or denied reads remain incomplete coverage. See [validation and limits](#validation-and-limits) for the bounded live pilot and untested resource cases.
+Version [0.3.0](https://pypi.org/project/awsherlock/0.3.0/) adds five opt-in security checks across RDS, GuardDuty and DynamoDB: public manual RDS snapshot restore access, non-cluster RDS instance storage encryption and public-access settings, regional GuardDuty detector posture, and DynamoDB table point-in-time recovery status. The seven-service default scan remains unchanged. Missing or denied reads remain incomplete coverage. See [validation and limits](#what-was-tried-where) for the bounded live pilot and untested resource cases.
 
 Version [0.2.0](https://pypi.org/project/awsherlock/0.2.0/) is published on GitHub, PyPI and TestPyPI. It adds offline `diff`, observed `history` and bounded investigation
 `leads`; exact expiring suppression records; opt-in automation exit thresholds;

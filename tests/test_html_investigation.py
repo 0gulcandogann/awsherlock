@@ -15,10 +15,7 @@ from awsherlock.models import (
     ScanMetadata,
 )
 from awsherlock.reporting import render_html
-from awsherlock.snapshot import Snapshot, SnapshotError, write_snapshot
-from awsherlock.cli import app
-from typer.testing import CliRunner
-from unittest.mock import Mock
+from awsherlock.snapshot import Snapshot, SnapshotError
 
 ACCOUNT = "123456789012"
 REGION = "us-east-1"
@@ -317,25 +314,9 @@ def test_relationship_locator_enriches_collected_resource_without_fabricating_on
     assert worker["resource_arn"] == f"arn:aws:iam::{ACCOUNT}:role/worker"
 
 
-def test_offline_html_cli_supplies_snapshot_investigation_context(monkeypatch, tmp_path):
-    source = tmp_path / "snapshot.json"
-    output = tmp_path / "report.html"
-    write_snapshot(snapshot(), source)
-    factory = Mock(side_effect=AssertionError("offline HTML created an AWS session"))
-    monkeypatch.setattr("awsherlock.cli.create_scan_context", factory)
-    result = CliRunner().invoke(
-        app,
-        [
-            "scan",
-            str(source),
-            "--output",
-            "html",
-            "--report-file",
-            str(output),
-        ],
-    )
-    assert result.exit_code == 0
-    html = output.read_text(encoding="utf-8")
+def test_report_of_a_saved_scan_has_its_investigations():
+    saved = snapshot()
+    report = evaluate_snapshot(saved)
+    html = render_html(report, scopes=[HtmlScope(saved, report)])
     assert "AI-WORKLOAD-BROAD-EXECUTION-ROLE" in html
     assert "relationship-only reference" in html
-    factory.assert_not_called()

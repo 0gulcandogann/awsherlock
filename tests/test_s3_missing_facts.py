@@ -1,5 +1,6 @@
 """S3 missing-fact explanations preserve collection and selection semantics."""
 
+from awsherlock.reporting import render_html
 import json
 from unittest.mock import Mock
 
@@ -115,9 +116,6 @@ def test_offline_json_console_and_html_show_safe_explanation(s3_context, monkeyp
         issue["operation"] == "RequiredFact" and "AWSH-S3-004 requires logging" in issue["message"]
         for issue in issues
     )
-    console = runner.invoke(app, ["scan", str(path), "--no-progress"])
-    assert console.exit_code == 1 and "AWSH-S3-004 requires logging" in console.output
-    html = tmp_path / "report.html"
-    result = runner.invoke(app, ["scan", str(path), "--output", "html", "--report-file", str(html)])
-    assert result.exit_code == 1 and "AWSH-S3-004 requires logging" in html.read_text()
+    html = render_html(evaluate_snapshot(read_snapshot(path)))
+    assert "AWSH-S3-004 requires logging" in html
     factory.assert_not_called()

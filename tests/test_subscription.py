@@ -8,12 +8,10 @@ import sys
 from time import monotonic
 
 import pytest
-from typer.testing import CliRunner
 
 from awsherlock.agent import exchange, subscription
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.agent.subscription import CodexAgent, KiroAgent
-from awsherlock.cli import app
 from awsherlock.snapshot import read_snapshot
 
 DEMO = Path(__file__).resolve().parents[1] / "examples/demo-investigation-snapshot.json"
@@ -265,20 +263,6 @@ def test_claude_code_is_opened_unmodified_with_the_tools(monkeypatch):
     assert seen["options"] == {}
     assert "--session-dir" in seen["config"]["mcpServers"]["awsherlock"]["args"]
     assert list(session.scans) == ["scan-1", "scan-2"]
-
-
-def test_agent_command_uses_the_plan(program):
-    pytest.importorskip("mcp")
-    result = CliRunner().invoke(
-        app, ["agent", "Which key?", "--provider", "codex", "--snapshot", str(DEMO)]
-    )
-    assert result.exit_code == 0, result.output
-    assert "Fix it" in result.stdout and "ChatGPT plan" in result.stderr
-
-
-def test_claude_is_not_a_provider():
-    result = CliRunner().invoke(app, ["agent", "Hi", "--provider", "claude"])
-    assert result.exit_code == 2 and "awsherlock claude" in " ".join(result.output.split())
 
 
 def test_codex_gets_our_instructions_instead_of_its_own(program):
