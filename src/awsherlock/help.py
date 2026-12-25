@@ -72,8 +72,9 @@ _MOVED = {  # Commands of earlier versions, and where they are now.
     "whoami": "/profile",
     "guide": "/scan",
     "history": "/history",
+    "investigate": "/leads",
 }
-_GONE = {"identities", "investigate"}
+_GONE = {"identities"}
 
 
 def name() -> Text:

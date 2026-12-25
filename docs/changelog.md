@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `/evidence 1` saves the evidence of a lead in a folder of its own, to hand it on: a page that works offline, the same
+  as JSON, and the commands that correct it. The page is new and says in plain words what the scan saw and
+  what it does not show. This replaces `investigate` of v0.20.0.
 - `/history` shows how long each finding has been there, what is gone and what came back. With `/keep on` every
   scan of AWS leaves a short note for it, without evidence, and `/keep off` deletes the notes too. This replaces
   the `history` command of v0.20.0, which compared files.

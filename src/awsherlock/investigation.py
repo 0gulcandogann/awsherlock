@@ -495,6 +495,19 @@ def render_evidence_json(pack: dict) -> str:
     return json.dumps(pack, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 
+_WORDS = {
+    "API_OPERATION_UNAVAILABLE": "Findings do not record which AWS request they were read with.",
+    "EFFECTIVE_PERMISSIONS_NOT_EVALUATED": "What the role can really do was not worked out: "
+    "conditions, boundaries and organization policies were not combined.",
+    "IAM_INCARNATION_CONTINUITY_UNAVAILABLE": "Whether the role was deleted and created again under "
+    "the same name cannot be told.",
+    "RELATIONSHIP_INVENTORY_NOT_EXHAUSTIVE": "There may be more connections than the ones shown.",
+    "PROVENANCE_FIELD_UNAVAILABLE": "For a part of the evidence it is not recorded where it was read.",
+    "COLLECTION_OR_EVALUATION_INCOMPLETE": "A service was not read completely.",
+    "ACCESS_DENIED": "AWS refused some of the requests.",
+}
+
+
 def render_evidence_html(pack: dict) -> str:
     from awsherlock.html_report import _safe_https_url
 
@@ -512,6 +525,7 @@ def render_evidence_html(pack: dict) -> str:
         environment.get_template("investigation.html").render(
             pack=pack,
             links=links,
+            words=_WORDS,
             evidence_text={
                 index: json.dumps(finding["evidence"], sort_keys=True, indent=2, ensure_ascii=False)
                 for index, finding in enumerate(pack["findings"])

@@ -47,6 +47,7 @@ AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS
 | --- | --- |
 | `/scan` | Findings in IAM, S3, EC2, Lambda, Secrets Manager, CloudTrail and KMS. [Fifteen more services](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services) on request |
 | `/leads` | Findings on one function, server or build that are worse together with its role |
+| `/evidence 1` | The evidence of a lead in a folder of its own, with a page to hand on |
 | `/paths` | Users, roles and groups that could make themselves an administrator |
 | `/cicd` | Who can start your GitHub workflows, and the AWS role each one enters |
 | `/load` | Refused requests, limits that are close, and resources that cannot scale |
@@ -134,7 +135,8 @@ DynamoDB, ECS and SQS, answered with empty lists there. Their checks are tested 
 
 `/accept` and `/history` were tried on the same live account. Accepted findings stayed out of the list after a
 new scan, and the report and `/cis` still had them. Nothing was corrected there, so `/history` saw findings
-disappear and come back in tests only. The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data
+disappear and come back in tests only. It has no leads either, so `/evidence` was tried on the emulator and the
+demo data. The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data
 and met a `/goal` there in one round; going on for more rounds was tried with stand-ins. Kiro is untested.
 
 If you use one of those services, a scan of yours is worth more than another test of ours. Is a result

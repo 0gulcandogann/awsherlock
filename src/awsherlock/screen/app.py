@@ -52,6 +52,12 @@ from awsherlock.compliance import SERVICES, benchmark
 from awsherlock.escalation import escalation_paths
 from awsherlock.fixes import document, fix_for
 from awsherlock.html_report import HtmlScope
+from awsherlock.investigation import (
+    InvestigationError,
+    build_evidence_pack,
+    render_evidence_html,
+    render_evidence_json,
+)
 from awsherlock.investigation_engine import build_investigations
 from awsherlock.load.models import LoadError, Measurement, read_measurements
 from awsherlock.load.rules import evaluate, security_links
@@ -196,6 +202,7 @@ class HarnessApp(App[str]):
         ] = []
         self.previous: list[Scan] = []  # The scans before the ones on the page.
         self.opened: views.FindingItem | None = None
+        self.opened_lead: views.LeadItem | None = None
         self.commands_to_copy = ""
         self.loads: list[Measurement] = []
         self.workflows: WorkflowReport | None = None
@@ -240,6 +247,7 @@ class HarnessApp(App[str]):
             "/findings": self.command_findings,
             "/more": self.command_more,
             "/leads": self.command_leads,
+            "/evidence": self.command_evidence,
             "/coverage": self.command_coverage,
             "/paths": self.command_paths,
             "/cis": self.command_cis,
@@ -600,6 +608,12 @@ class HarnessApp(App[str]):
                 if isinstance(item, views.FindingItem)
             ]
             found += [("all", "every finding, saved as Markdown")] if self.scans else []
+        elif command == "/evidence":
+            found = [
+                (str(number), item.lead["title"])
+                for number, item in enumerate(self.items, start=1)
+                if isinstance(item, views.LeadItem)
+            ]
         elif command == "/accept":
             for number, item in enumerate(self.items, start=1):
                 if isinstance(item, views.FindingItem) and item.accepted is None:
@@ -999,6 +1013,7 @@ class HarnessApp(App[str]):
         self.session, self.agent = session, None
         self.scans, self.items, self.shown = [], [], 0
         self.previous, self.opened, self.commands_to_copy = [], None, ""
+        self.opened_lead = None
         self.record, self.kept, self.goal = sessions.Session(), False, None
         if session is not None:
             session.progress = lambda stage, completed, total: self.step(
@@ -1131,7 +1146,49 @@ class HarnessApp(App[str]):
         result = build_investigations(item.scan.snapshot, report=item.scan.report)
         lead_id = item.lead["lead_id"]
         match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
+        self.opened_lead = item
         self.show(views.lead_view(item, match.to_dict()))
+
+    def command_evidence(self, value: str) -> None:
+        """Put everything that supports one lead into a new folder, to hand it on."""
+        if not self.need_scans():
+            return
+        item = self.opened_lead
+        if value:
+            listed = value.isdecimal() and 1 <= int(value) <= len(self.items)
+            item = self.items[int(value) - 1] if listed else None
+        if not isinstance(item, views.LeadItem):
+            self.problem("Name a lead from /leads, for example /evidence 1.")
+            return
+        try:
+            pack = build_evidence_pack(item.scan.snapshot, item.lead["lead_id"])
+        except InvestigationError as error:
+            self.problem(
+                f"The evidence of this lead does not fit together, so nothing was saved: {error}"
+            )
+            return
+        named = {(entry["check_id"], entry["resource_id"]) for entry in item.lead["findings"]}
+        findings = [f for f in item.scan.report.findings if (f.id, f.resource_id) in named]
+        name = item.lead["pattern_id"].lower()
+        folder = self._new_file(f"awsherlock-{name}", "").resolve()
+        folder.mkdir()  # Never into one that is there already.
+        for file, content in (
+            ("evidence.html", render_evidence_html(pack)),
+            ("evidence.json", render_evidence_json(pack)),
+            ("corrections.md", document(findings)),
+        ):
+            with (folder / file).open("x", encoding="utf-8", newline="\n") as output:
+                output.write(content)
+        partly = (
+            "" if pack["status"] == "COMPLETE" else " A part is missing, and the page says which."
+        )
+        self.show(
+            views.notice(
+                f"Evidence saved: {folder}\nOpen evidence.html in a browser. evidence.json is the same for "
+                f"programs, and corrections.md has the commands.{partly}\nAccount IDs, ARNs and names "
+                "are in there, so look through it before you share it."
+            )
+        )
 
     def command_paths(self, value: str) -> None:
         if not self.need_scans():
