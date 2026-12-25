@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Making the window smaller keeps the last result in view. Before, this only worked within a second of
+  the command. The name of the model is no longer cut off either.
 - The README shows the demo as a short clip, and the [walkthrough](walkthrough.md) covers sessions and
   Claude Code. `scripts/draw_demo.py` records the clip again when the screen changes.
 

@@ -1431,3 +1431,50 @@ async def test_particles_never_cover_text_that_was_not_part_of_an_update(screen)
         await screen.enter(line)
         after = [bytes(row[facts.x : facts.right]) for row in screen.app.backdrop._open]
         assert after == before
+
+
+@screen(size=(110, 40))
+async def test_an_answer_stays_in_view_when_the_window_changes_later(screen):
+    app = screen.app
+
+    async def resize(*size):
+        await screen.pilot.resize_terminal(*size)
+        await screen.pilot.pause(0.1)
+        await screen.pilot.pause()
+
+    await screen.enter("/help")  # So that there is a page to scroll.
+    await screen.enter("/scan")
+    await screen.enter("/profile")
+    asked = app.asked
+    app._following = 0.0  # As a second later.
+    log = app.query_one("#log")
+    assert round(log.scroll_y) == log.max_scroll_y
+    await resize(90, 24)
+    assert round(log.scroll_y) == min(log.max_scroll_y, round(asked.virtual_region.y))
+    await resize(110, 40)
+    assert round(log.scroll_y) == min(log.max_scroll_y, round(asked.virtual_region.y))
+
+    app.action_scroll_log(-1)  # Somebody reads further up: the page stays there.
+    await screen.pilot.pause()
+    place = round(log.scroll_y)
+    assert place < log.max_scroll_y
+    await resize(110, 30)
+    assert round(log.scroll_y) == place
+
+
+@screen(size=(110, 30))
+async def test_a_smaller_window_shortens_the_profile_and_not_the_model(screen):
+    app = screen.app
+    app.profile = "a-very-long-profile-name-of-some-account-in-an-organization"
+    app.refresh_status()
+    await screen.enter("/help")
+
+    def line():
+        lines = ["".join(letter for letter, _ in row) for row in cells(app)]
+        return next(line for line in lines if "a-very-long" in line)
+
+    assert app.profile in line() and "no model" in line()
+    await screen.pilot.resize_terminal(70, 30)
+    await screen.pilot.pause(0.1)
+    await screen.pilot.pause()
+    assert "…" in line() and "no model" in line(), line()

@@ -83,6 +83,13 @@ UPDATE = "update"  # Returned when the person leaves in order to update.
 _REPAIR = "pipx install --force awsherlock"
 
 
+class Log(VerticalScroll):
+    """The page. Only after its own resize is known how much of it fits."""
+
+    def on_resize(self) -> None:
+        self.app.follow()
+
+
 class Prompt(Input):
     """The input line. The app decides what the arrow keys mean."""
 
@@ -187,6 +194,7 @@ class HarnessApp(App[str]):
         self.snapshot_name: str | None = None
         self.agent: Any = None
         self._following = 0.0  # Until when the page follows the content.
+        self._placed: float | None = None  # Where it put the page. Elsewhere, a person did.
         self._more, self._telling = False, None  # Whether the page goes on below.
         self._shown_parts: dict[str, object] = {}  # What the parts around the log say now.
         self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
@@ -266,7 +274,7 @@ class HarnessApp(App[str]):
             with Vertical(id="main"):
                 yield Static(classes="space")
                 yield Static(id="hero")  # The words are drawn here, by the backdrop.
-                log = VerticalScroll(id="log")
+                log = Log(id="log")
                 log.can_focus = False
                 yield log
                 with Vertical(id="dock"):
@@ -313,7 +321,9 @@ class HarnessApp(App[str]):
         width, height = event.size  # self.size still has the old one here.
         self.query_one("#page").set_class(width >= views.WIDE, "wide")
         self.query_one("#hero").styles.height = max(7, min(14, height - 14))
-        self.refresh_status()
+        if monotonic() < self._following or self.query_one("#log").scroll_y == self._placed:
+            self.show_answer()  # Or a smaller window would hide it below.
+        self.call_after_refresh(self.refresh_status)
         self.call_after_refresh(self.fit_backdrop)
         for delay in (0.3, 1.2):  # Some terminals drop what was drawn while they change size.
             self.set_timer(delay, self.redraw_all)
@@ -735,7 +745,8 @@ class HarnessApp(App[str]):
     def follow(self) -> None:
         if monotonic() < self._following and self.asked is not None and self.asked.is_attached:
             log = self.query_one("#log")
-            log.scroll_to_widget(self.asked, top=True, animate=False, force=True)
+            log.scroll_to_widget(self.asked, top=True, animate=False, force=True, immediate=True)
+            self._placed = log.scroll_y
         self.tell_more_soon()
 
     def agree(self, line: str) -> bool:
