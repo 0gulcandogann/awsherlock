@@ -39,6 +39,7 @@ class Session:
     provider: str | None = None
     model: str | None = None
     exchanges: list[list[str]] = field(default_factory=list)  # Questions with their answers.
+    goal: str | None = None  # One that was not met yet.
     session_id: str = field(default_factory=_new_id)
     saved: float = 0.0  # When it was written last. Taken from the file.
 
@@ -115,7 +116,13 @@ def _read(path: Path) -> Session:
         *session.regions,
         *(text for pair in session.exchanges for text in pair),
     )
-    optional = (session.profile, session.snapshot_name, session.provider, session.model)
+    optional = (
+        session.profile,
+        session.snapshot_name,
+        session.provider,
+        session.model,
+        session.goal,
+    )
     if (
         session.session_id != path.stem
         or type(session.findings) is not int

@@ -40,4 +40,6 @@ How to answer
 - Cite the check ID in square brackets after each claim that comes from a finding, for
   example [AWSH-S3-001]. Name the affected resource.
 - Be brief: a few short paragraphs or a short list. Do not list every finding unless asked.
+- When the user wants another form, such as a table with certain columns, a grouping or an order,
+  give exactly that in Markdown. Fill it from the tools and say which cells they cannot fill.
 """

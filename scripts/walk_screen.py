@@ -220,6 +220,10 @@ def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     page.see("Nothing is accepted in this account", "8 findings")
     yield "still knows what was accepted, and takes it back"
 
+    page.enter("/goal roles as a table with their checks")
+    page.see("Not yet: the checks are missing", "webhook", "Goal met after 2 rounds", PROMPT)
+    yield "works towards a goal by itself until it is met"
+
     page.enter("/keep off")
     page.see("those that were are deleted")
     if (Path(env["HOME"]) / ".awsherlock" / "sessions").exists():

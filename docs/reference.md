@@ -201,6 +201,7 @@ it shows the account, the model and what is known so far.
 | `/model` | See which AI plans on this computer are ready, with their models; a number chooses |
 | `/model codex`, `claude`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model. The choice is kept in `~/.awsherlock/screen.json` |
 | `/claude` | Open your Claude Code with these scans, then come back |
+| `/goal what you want` | [Let the model work until it is done](#let-the-model-work-towards-a-goal). `/goal` shows how it stands, `/goal pause`, `resume` and `clear` hold it, go on and end it |
 | `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
 | `/update` | Install the newest version and leave |
 | `/resume`, `/new` | Go on with an earlier session, or start an empty one |
@@ -249,6 +250,30 @@ with `/model`. No model is called before that. A ChatGPT, Kiro or Claude plan wo
 Anthropic API bill each question.
 
 The screen needs a terminal. For scripts there are [two commands](#in-ci).
+
+### Let the model work towards a goal
+
+A question gets one answer. With a goal the model goes on by itself, as in Claude Code and Codex, until it
+has what you asked for. The goal also decides what the result looks like:
+
+```text
+/goal findings as a table by service, with what each correction costs
+/goal every public resource, with its role and the command that closes it
+```
+
+- **It needs a model** (`/model`), and each round costs as much as a question. After five rounds it waits
+  for you, and `/goal resume` gives it five more.
+- **It ends** when the model says that the goal is met or impossible. The model that does the work also
+  decides this, so read the result. AWSherlock checks one thing itself: an answer that names a finding no scan has
+  is not accepted as done.
+- **Esc or `/goal pause` holds it**, and so does an error, such as a used-up plan. What you type meanwhile goes
+  first.
+- **It reads, like every question.** A goal that needs a change in AWS ends with commands for you.
+- One goal at a time: a new one replaces it. `/new`, `/open` and another profile or region end it. In a kept
+  session it waits for `/goal resume`.
+- With Claude Code, which opens in the terminal, each round waits for you.
+
+For one table a question is enough: `Which roles are too powerful? As a table with who uses them.`
 
 ### Compare with the CIS benchmark
 

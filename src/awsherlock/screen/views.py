@@ -13,6 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from awsherlock.agent.citations import Citations
+from awsherlock.agent.goal import PAUSED, ROUNDS, Goal
 from awsherlock.agent.plans import Model, Plan
 from awsherlock.agent.session import Scan, coverage_gaps, coverage_rows
 from awsherlock.branding import terminal_text
@@ -38,6 +39,10 @@ COMMANDS = (
     ("/accept", "Live with a finding for now, for example /accept 3 public on purpose"),
     ("/diff", "What changed since the scan before, or since a saved file"),
     ("/coverage", "What could not be checked, why, and what to do"),
+    (
+        "/goal",
+        "Let the model go on until it is done, for example /goal findings as a table by team",
+    ),
     ("/cicd", "Who can start your pipelines; add a repository folder"),
     ("/load", "What is growing, near a limit or unable to scale"),
     ("/cis", "Findings by the CIS AWS Foundations Benchmark"),
@@ -185,7 +190,8 @@ def took(work: str, seconds: float) -> Text:
         "Measuring": "Measured",
         "Looking": "Looked",
     }
-    return Text(f"✓ {past.get(work, 'Worked')} for {seconds:.0f}s", style=MUTED)
+    word = past.get(work.partition(",")[0], "Worked")
+    return Text(f"✓ {word} for {seconds:.0f}s", style=MUTED)
 
 
 def name() -> Text:
@@ -257,12 +263,17 @@ def side(
     items: list[FindingItem],
     leads: int,
     accepted: int = 0,
+    goal: Goal | None = None,
 ) -> RenderableType:
     """The cards beside the conversation: where you are and what is known so far."""
     where = [Text(part, style=INK, overflow="ellipsis", no_wrap=True) for part in scope]
     cards = [Card("Account", *where)]
     if model is not None:
         cards.append(Card("Model", *(Text(part.strip(), style=INK) for part in model.split(","))))
+    if goal is not None:
+        what = safe(goal.text)
+        what = what if len(what) <= 80 else f"{what[:79].rstrip()}…"
+        cards.append(Card("Goal", Text(what, style=INK), Text(goal_state(goal), style=MUTED)))
     if not scans:
         return stack(*cards, Card("Findings", Text("no scan yet", style=MUTED)))
     counts = Counter(item.finding.severity for item in items)
@@ -957,6 +968,32 @@ def coverage_view(
 def _some(names: Sequence[str], most: int = 4) -> str:
     left = len(names) - most
     return safe(", ".join(names[:most])) + (f" and {left} more" if left > 0 else "")
+
+
+def goal_state(goal: Goal) -> str:
+    if goal.state == PAUSED:
+        return f"paused after {count(goal.rounds, 'round')}"
+    return f"round {ROUNDS - goal.left + 1} of {ROUNDS}"
+
+
+def goal_view(goal: Goal | None, seconds: float) -> RenderableType:
+    if goal is None:
+        text = Text(
+            "No goal is set. The model works towards one by itself, round after round, until it is "
+            f"met. After {ROUNDS} rounds it asks you.\n\n",
+            style=MUTED,
+        )
+        for example in (
+            "/goal findings as a table by service, with what each correction costs",
+            "/goal every public resource, with its role and the command that closes it",
+        ):
+            text.append(f"{example}\n", style=INK)
+        text.rstrip()
+        return section("Goal", text)
+    rows = [("Goal", goal.text), ("Now", goal_state(goal)), ("Since", f"{seconds:.0f}s")]
+    rows += [("Missing", goal.missing)] if goal.missing else []
+    ways = "/goal resume goes on, " if goal.state == PAUSED else "esc or /goal pause holds it, "
+    return section("Goal", facts(rows), Text(f"\n{ways}/goal clear ends it.", style=MUTED))
 
 
 def checks_view(citations: Citations, gaps: list[str]) -> Text | None:
