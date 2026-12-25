@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The README shows the demo as a short clip, and the [walkthrough](walkthrough.md) covers sessions and
+  Claude Code. `scripts/draw_demo.py` records the clip again when the screen changes.
+
 ## v0.20.0 — 2026-12-25
 
 - Sessions: `awsherlock --resume` lists the earlier ones and `awsherlock --continue` opens the last, with its

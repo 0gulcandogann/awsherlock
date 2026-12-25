@@ -22,7 +22,9 @@ cd awsherlock
 awsherlock
 ```
 
-Then type these in the screen that opens:
+![Five commands on the demo account: /open lists eight findings, /leads joins those that belong together, /cicd shows a workflow that enters an administrator role, and /fix 3 writes the commands that correct it](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/demo.gif)
+
+Type these in the screen that opens:
 
 ```text
 /open examples/demo-investigation-snapshot.json
@@ -32,8 +34,8 @@ Then type these in the screen that opens:
 ```
 
 Type the number of a line to open it. You get the evidence, the risk, and what AWSherlock could not check.
-
-![The /cicd page: two of the three workflow findings enter example-webhook-role, which has AdministratorAccess](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-cicd.png)
+The [walkthrough](https://github.com/0gulcandogann/awsherlock/blob/main/docs/walkthrough.md) tells the whole
+story in ten minutes. It costs nothing, because the demo reaches neither AWS nor a model.
 
 ## Scan your own account
 
