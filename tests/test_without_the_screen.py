@@ -111,7 +111,7 @@ def test_older_switches_of_scripts_still_work():
     [
         (["scan", DEMO, "--services", "rds"], "does not have all of these services"),
         (["scan", DEMO, "--expect-account", "111122223333"], "account"),
-        (["scan", "missing.json"], "Check the paths"),
+        (["scan", "missing.json"], "read or write a file: missing.json"),
     ],
 )
 def test_a_saved_scan_that_does_not_fit(arguments, problem_text):
@@ -148,3 +148,15 @@ def test_colors_are_the_readable_ones_and_signs_fit_the_encoding(monkeypatch):
     assert f"38;2;{red};{green};{blue}" not in text
     plain = printed(lambda: note("● – … ▁█ ü"), monkeypatch, encoding="ascii", color_system=None)
     assert plain == "  * - . 18 ?\n"
+
+
+@pytest.mark.parametrize("option", ["--report-file", "--save-snapshot"])
+def test_a_wrong_folder_is_said_before_the_scan(option, monkeypatch, tmp_path):
+    def scanned(**_):
+        raise AssertionError("AWS was asked")
+
+    monkeypatch.setattr("awsherlock.cli.create_scan_context", scanned)
+    result = run("scan", "--report-file", str(tmp_path / "ok.json"), option, "no-folder/x.json")
+    assert result.exit_code == 2 and "There is no folder no-folder" in " ".join(
+        result.stderr.replace("│", " ").split()
+    )

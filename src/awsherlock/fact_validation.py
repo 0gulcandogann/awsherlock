@@ -27,6 +27,8 @@ SCHEMAS = {
     ("ec2", "metadata"): {"endpoint": str, "tokens": str},
     ("ec2", "addresses"): [str],
     ("ec2", "encrypted"): bool,
+    ("ec2", "name"): str,
+    ("efs", "name"): str,
     ("ec2", "ebs_default_encryption"): bool,
     ("ec2", "flow_logs"): bool,
     ("ec2", "default_rules"): {"vpc": str, "inbound": int, "outbound": int, "untouched": bool},

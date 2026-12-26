@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from awsherlock.aws.context import ScanContext
+from awsherlock.collectors.ec2 import name_fact
 from awsherlock.collectors.common import (
     AWS_ERRORS,
     CollectionIssue,
@@ -46,6 +47,7 @@ def collect_efs(context: ScanContext) -> CollectionResult:
                 region=context.region,
                 resource_id=name,
                 resource_arn=text_field(entry.get("FileSystemArn")),
+                data=name_fact(entry),
             )
         except AWS_ERRORS as error:
             result.issues.append(CollectionIssue(name, _LIST, error_message(error)))

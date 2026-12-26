@@ -20,6 +20,14 @@ from awsherlock.collectors.pipeline_roles import InstanceProfiles, runs_as
 from awsherlock.models import Resource
 
 
+def name_fact(entry: dict) -> dict:
+    """What people call it: its Name tag, or the name of a group. No other tag is kept."""
+    tags = entry.get("Tags") if isinstance(entry.get("Tags"), list) else []
+    named = [tag.get("Value") for tag in tags if isinstance(tag, dict) and tag.get("Key") == "Name"]
+    name = entry.get("GroupName") or (named[0] if named else None)
+    return {"name": name.strip()} if isinstance(name, str) and name.strip() else {}
+
+
 def ingress_facts(entry: dict) -> dict:
     permissions = []
     for permission in items(entry, "IpPermissions"):
@@ -196,6 +204,7 @@ def _read_settings(context: ScanContext, client: Any) -> CollectionResult:
                 name = text_field(entry.get("VpcId") if isinstance(entry, dict) else None)
                 place = f"arn:{context.partition}:ec2:{context.region}:{context.account_id}"
                 vpc = resource("vpc", name, f"{place}:vpc/{name}")
+                vpc.data.update(name_fact(entry))
                 result.resources.append(vpc)
                 collect_fact(
                     result,
@@ -272,6 +281,7 @@ def collect_ec2(context: ScanContext) -> CollectionResult:
                             region=context.region,
                             resource_id=resource_id,
                             resource_arn=f"arn:{context.partition}:ec2:{context.region}:{context.account_id}:{kind}/{resource_id}",
+                            data=name_fact(entry),
                         )
                         result.resources.append(resource)
                         if kind == "instance":

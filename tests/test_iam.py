@@ -245,7 +245,8 @@ def test_an_inline_policy_list_of_another_kind_is_still_refused(context):
     "arn, count",
     [
         ("arn:aws:iam::aws:policy/aws-service-role/AWSSupportServiceRolePolicy", 0),
-        ("arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole", 2),
+        ("arn:aws:iam::aws:policy/AdministratorAccess", 0),  # The roles that have it are.
+        ("arn:aws:iam::aws:policy/service-role/SomeServiceRole", 1),  # Never for its resources.
         ("arn:aws:iam::123456789012:policy/aws-service-role/mine", 2),
     ],
 )
@@ -254,6 +255,28 @@ def test_policies_only_aws_can_change_are_not_reported(arn, count):
     item = resource({"statements": policy_statements(wide)})
     item = replace(item, resource_type="policy", resource_arn=arn)
     assert sum(len(rule.evaluate(item)) for rule in IAM_RULES[1:3]) == count
+
+
+@pytest.mark.parametrize(
+    ("statement", "count"),
+    [
+        ({"Action": ["ec2:Describe*", "s3:Get*", "iam:List*"]}, 0),
+        ({"Action": ["ec2:Describe*", "s3:*"]}, 1),
+        ({"Action": ["kms:Decrypt*"]}, 1),
+        ({"NotAction": ["iam:*"]}, 1),
+        ({"Action": ["s3:PutObject"]}, 0),
+    ],
+)
+def test_a_policy_of_aws_counts_if_a_narrower_one_could_be_chosen(statement, count):
+    facts = {
+        "statements": policy_statements(
+            {"Statement": {"Effect": "Allow", "Resource": "*"} | statement}
+        )
+    }
+    of_aws = replace(
+        resource(facts), resource_type="policy", resource_arn="arn:aws:iam::aws:policy/Some"
+    )
+    assert sum(len(rule.evaluate(of_aws)) for rule in IAM_RULES[1:3]) == count
 
 
 LOGS = ["logs:CreateLogGroup", "logs:createlogstream", "logs:PutLogEvents"]

@@ -19,14 +19,16 @@ _SENTENCES = {
 }
 
 
-def sentence(lead: dict) -> str:
+def sentence(lead: dict, names: dict[tuple[str, str], str] | None = None) -> str:
+    first = lead["subjects"][0]
+    known = (names or {}).get((first.get("service"), first["resource_id"]))
     related = lead["related_resources"]
     role = next((entry for entry in related if entry["resource_type"] == "role"), None)
     broad = (
         f"{role['resource_id']}, a role with broad rights" if role else "a role with broad rights"
     )
     return _SENTENCES[lead["pattern_id"]].format(
-        it=lead["subjects"][0]["resource_id"],
+        it=f"{known} ({first['resource_id']})" if known else first["resource_id"],
         role=broad,
         user=related[0]["resource_id"] if related else "something",
     )

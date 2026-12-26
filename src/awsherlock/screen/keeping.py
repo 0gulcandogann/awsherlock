@@ -101,6 +101,8 @@ class Keeping:
         item = self.items[place]
         if undo:
             self.take_back(place)
+        elif isinstance(item, views.GroupItem):
+            self.problem(f"That row has several findings. Type {number}, then accept one of them.")
         elif not isinstance(item, views.FindingItem):
             self.problem("Only findings of a scan can be accepted. Type /findings first.")
         else:

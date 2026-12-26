@@ -1,8 +1,12 @@
 """The page must not mislead: about filters, what was not read, and what /fix is about."""
 
+from dataclasses import replace
+
 import pytest
 
+from awsherlock.registry import SERVICE_SPECS
 from awsherlock.scanner import DEFAULT_SERVICES, SERVICES, parse_services
+from awsherlock.screen import app as screen_app, views
 from test_screen import DEMO, aws, screen
 
 __all__ = ["aws"]
@@ -82,3 +86,64 @@ def test_all_is_every_service():
     assert parse_services(None) == list(DEFAULT_SERVICES)
     with pytest.raises(ValueError):
         parse_services("iam,all")
+
+
+def crowded(screen, number=8):
+    """The demo scan with one check that many roles share, and an instance with a name."""
+    scan = screen.app.scans[0]
+    one = next(f for f in scan.report.findings if f.id == "AWSH-IAM-001")
+    for place in range(number):
+        name = f"copy-{place}"
+        about = {"resource_id": name, "resource_arn": f"arn:aws:iam::000000000000:role/{name}"}
+        scan.report.findings.append(replace(one, id="AWSH-IAM-003", **about))
+    ec2 = scan.snapshot.services["ec2"].resources
+    index = next(i for i, item in enumerate(ec2) if item.resource_type == "instance")
+    ec2[index] = replace(ec2[index], data={**ec2[index].data, "name": "shop-bastion"})
+    screen.app._known = ((), [], 0, 0)
+    return ec2[index].resource_id
+
+
+@screen(size=(120, 60))
+async def test_many_findings_of_one_check_share_a_row(screen):
+    await screen.enter(f"/open {DEMO}")
+    crowded(screen)
+    page = await fresh(screen, "/findings")
+    (place,) = [n for n, i in enumerate(screen.app.items, 1) if isinstance(i, views.GroupItem)]
+    assert (
+        "8 resources: copy-0, copy-1 and 6 more" in page and "● 12 high" in page
+    )  # Every one counts.
+    assert "several findings" in await fresh(screen, f"/accept {place} later")
+    page = await fresh(screen, str(place))
+    assert "Findings, awsh-iam-003" in page and len(screen.app.items) == 8
+    await fresh(screen, "/accept 1 known")
+    await fresh(screen, "/findings high")
+    page = await fresh(screen, str(len(screen.app.items)))
+    assert "Findings, high awsh-iam-003" in page and len(screen.app.items) == 7
+
+
+@screen(size=(120, 60))
+async def test_a_resource_shows_the_name_people_gave_it(screen):
+    await screen.enter(f"/open {DEMO}")
+    identifier = crowded(screen)
+    page = await fresh(screen, "/findings bastion")
+    assert f"shop-bastion ({identifier})" in page and len(screen.app.items) == 2
+    assert f"shop-bastion ({identifier})" in await fresh(screen, "1")
+
+
+def test_what_the_internet_may_reach_comes_first():
+    assert {check.split("-")[1] for check in views._FROM_OUTSIDE} >= {"S3", "EC2", "LAMBDA", "SQS"}
+    known = {check.identifier for spec in SERVICE_SPECS for check in spec.checks}
+    assert views._FROM_OUTSIDE <= known
+
+
+@screen()
+async def test_the_particles_rest_when_nobody_types(screen, monkeypatch):
+    app, moved = screen.app, []
+    monkeypatch.setattr(app.backdrop, "advance", moved.append)
+    app._touched -= screen_app.REST + 1
+    app.drift()
+    assert moved == []
+    await screen.pilot.press("a")
+    app._rest = 0
+    app.drift()
+    assert len(moved) >= 1
