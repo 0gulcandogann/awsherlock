@@ -375,12 +375,16 @@ def _encrypt_new_volumes(finding: Finding) -> Fix:
 
 
 def _volume(finding: Finding) -> Fix:
-    return replace(
-        _encrypt_new_volumes(finding),
-        careful="This protects new volumes only. The volume in this finding has to be replaced.",
+    volume = {"VolumeIds": [_plain(finding.resource_id)]}
+    return Fix(
+        careful="An existing volume cannot be encrypted. It has to be replaced, and its instance "
+        "stops for a while.",
+        check=(Call("ec2", "DescribeVolumes", volume, finding.region),),
         steps=(
-            "Make a snapshot of the volume and copy it with encryption.",
-            "Create a volume from the copy, stop the instance and swap the volumes.",
+            "Make a snapshot of the volume, and copy the snapshot with encryption.",
+            "Create a volume from the copy in the same Availability Zone.",
+            "Stop the instance, swap the volumes under the same device name, and start it again.",
+            "Delete the old volume and the snapshot that is not encrypted once everything works.",
         ),
     )
 

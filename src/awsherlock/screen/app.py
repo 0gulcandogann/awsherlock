@@ -506,6 +506,7 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
                 for word in (item.finding.severity.value.lower(), item.finding.service)
             )
             found = [(word, views.count(number, "finding")) for word, number in counts.items()]
+            found += [(name, "region") for name in sorted(views.scanned(self.scans)[1])]
         elif command == "/coverage":
             partial = {row["service"]: "" for row in self._coverage() if row["issues"]}
             found = list(partial.items())

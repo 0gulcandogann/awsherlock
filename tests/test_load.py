@@ -223,7 +223,7 @@ def test_invalid_metric_values_are_a_gap(bad):
 def test_large_accounts_are_bounded_and_say_so():
     result = run(Fake(functions=7), limit=3)
     assert Counter(subject.kind for subject in result.subjects)["function"] == 3
-    assert "Measured 3 of 7 functions" in " ".join(result.gaps())
+    assert "Measured 3 of 7 functions. /load all" in " ".join(result.gaps())
 
 
 def rule_ids(subject):
@@ -260,6 +260,16 @@ def test_closeness_to_a_limit():
     assert severity == "HIGH" and "96% of the 100 limit" in detail
     database = Subject("rds", "instance", "db", "arn:db", {}, {"cpu": [99.0] * 14})
     assert rule_ids(database)["2"][0] == "MEDIUM"
+
+
+def test_a_limit_that_is_near_and_soon_reached_is_not_the_lesser_problem():
+    disk = {"storage_gib": 100, "storage_max_gib": None}
+    free = [value * 2**30 for value in line(50, 11)]
+    full = Subject("rds", "instance", "db", "arn:db", disk, {"free_storage_bytes": free})
+    found = rule_ids(full)
+    severity, detail = found["2"]
+    assert severity == "HIGH" and "89% of the" in detail and "days away (estimate)" in detail
+    assert "3" not in found  # One problem, one row.
 
 
 def test_forecast_needs_a_clear_trend():

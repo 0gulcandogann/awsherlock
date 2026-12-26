@@ -12,7 +12,10 @@ GROUPS = (
     (
         "Look closer",
         (
-            ("/findings", "Findings by severity; add high, medium or a service"),
+            (
+                "/findings",
+                "Findings by severity; add high, a service, a region or a part of a name",
+            ),
             ("/paths", "How an identity could make itself administrator"),
             ("/cicd", "Who can start your pipelines; add a repository folder"),
             ("/load", "What is growing, near a limit or unable to scale"),

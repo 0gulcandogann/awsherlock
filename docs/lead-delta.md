@@ -46,12 +46,12 @@ predicate means any of `AWSH-IAM-001`, `002`, `003` on the exact role.
 
 | Pattern | Positive requirements | Permitted negative witness |
 | --- | --- | --- |
-| `LAMBDA-URL-BROAD-ROLE` | Exact function: `LAMBDA-001` AND `002`. `RUNS_AS` is optional context. | Registered evaluator returns no Finding for validated `urls` or `role_policies`. |
+| `LAMBDA-URL-BROAD-ROLE` | Exact function: `LAMBDA-001`, AND `002` or a broad finding of its powerful role (or of that role's policies). A lead that stood on the role is not called gone because `002` is false. `RUNS_AS` is optional context. | Registered evaluator returns no Finding for validated `urls` or `role_policies`. |
 | `PUBLIC-EC2-IMDSV1-BROAD-ROLE` | Exact instance: `EC2-004` AND `005`, positive `RUNS_AS` to an exact IAM role with a broad Finding. | Validated `metadata` falsifies `EC2-004` or `addresses` falsifies `005`. Missing instance-profile/role edges never falsify the Lead. Policy absence alone cannot prove the workload has no broad role. |
 | `UNOWNED-BROAD-IAM-WORKLOAD-ROLE` | Exact role: `IAM-007` AND broad Finding AND incoming workload `RUNS_AS`. | Validated owner/profile plus approval declarations falsify `007`, or all three broad evaluators return no Finding with complete policy context. |
 | `STALE-BROAD-IAM-ROLE` | Exact role: `IAM-009` AND broad Finding. | Recorded usage falsifies `009`, or complete policy facts falsify all three broad checks. Unknown/no-record tracking cannot establish a negative usage witness. |
 | `AI-WORKLOAD-BROAD-EXECUTION-ROLE` | Bedrock agent or exact AgentCore runtime-version positive `RUNS_AS` to global IAM role with a broad Finding. | Authoritative, unambiguous exact role binding plus complete role policy facts falsify all three broad checks. Bedrock requires the collected execution-role fact and consistent positive edge; AgentCore requires a validated version-specific identity binding. No latest-version or production-traffic assumptions. |
-| `PIPELINE-ENTRY-BROAD-ROLE` | Exact project: `CB-001` AND `004`. `RUNS_AS` is optional context. | Registered evaluator returns no Finding for validated `pull_request_access` or `role_policies`. |
+| `PIPELINE-ENTRY-BROAD-ROLE` | Exact project: `CB-001`, AND `004` or a broad finding of its powerful role, as for a function. `RUNS_AS` is optional context. | Registered evaluator returns no Finding for validated `pull_request_access` or `role_policies`. |
 | `PUBLIC-ECS-SERVICE-BROAD-ROLE` | Exact service: `ECS-003`, positive `RUNS_AS` to an exact IAM role, and either `ECS-004` on the task definition it `USES` or a broad Finding on that role. | Validated `public_ip` falsifies `003`. A narrower task role alone does not: a policy that was not read may still be broad. |
 
 Negative witnesses require a unique collected resource, a validated locator,

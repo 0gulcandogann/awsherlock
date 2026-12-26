@@ -18,7 +18,7 @@ from awsherlock.collectors.common import (
 )
 from awsherlock.load.models import DAYS, LoadIssue, Measurement, Subject
 
-DEFAULT_LIMIT = 50
+DEFAULT_LIMIT = 200  # Of each kind, with about four requests for each.
 _WORKERS = 8
 _HOUR = 3600
 _QUARTER = 900  # The shortest period that fits 14 days in one CloudWatch answer.
@@ -98,7 +98,10 @@ class _Region:
         except AWS_ERRORS as error:
             self.problem(service, f"Listing {noun}: {error_message(error)}")
         if len(rows) > self.limit:
-            self.problem(service, f"Measured {self.limit} of {len(rows)} {noun}; raise --limit")
+            self.problem(
+                service,
+                f"Measured {self.limit} of {len(rows)} {noun}. /load all measures every one",
+            )
         return rows[: self.limit]
 
     def days(self, namespace: str, dimensions: dict[str, str], spec: tuple) -> list[float | None]:

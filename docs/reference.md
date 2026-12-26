@@ -131,7 +131,8 @@ creates no roles and attaches no policies.
 ### Choose services
 
 `/scan` reads the seven default services: `iam`, `s3`, `ec2`, `lambda`, `secretsmanager`, `cloudtrail` and
-`kms`. Name others to read them: `/scan iam,ecs,sqs`. The menu lists all of them.
+`kms`, and says which ones it did not read. `/scan all` reads all 22. Name some to read only those:
+`/scan iam,ecs,sqs`. The menu lists them. In CI it is `scan --services all`.
 
 ## Reading the results
 
@@ -186,9 +187,9 @@ it shows the account, the model and what is known so far.
 | Type | To |
 | --- | --- |
 | `/demo` | Look around in an example account, without AWS and without cost |
-| `/scan`, or `/scan iam,lambda` | Scan now, read-only. Without a region it asks for one |
-| `/findings`, `/findings high`, `/findings s3` | List findings, most severe first |
-| `/leads` | List related findings worth reviewing together |
+| `/scan`, `/scan all`, `/scan iam,lambda` | Scan the seven default services, all 22, or those you name, read-only. Without a region it asks for one |
+| `/findings`, `/findings high s3` | List findings, most severe first. Each word is a severity, a service, a region, `global`, a check, or a part of a resource name |
+| `/leads` | List related findings worth reviewing together, such as a public function whose role can do nearly everything or could make itself administrator |
 | `/evidence 1`, or `/evidence` for the open lead | [Save its evidence](#hand-a-lead-on) in a new folder |
 | `/cis` | Findings by the CIS AWS Foundations Benchmark 5.0.0 |
 | `/paths` | How an IAM identity could make itself an administrator |
@@ -202,7 +203,7 @@ it shows the account, the model and what is known so far.
 | `/save`, or `/save before.json` | Save this scan for `/open` and `/diff` |
 | A number | Open that item from the last list |
 | `/coverage`, or `/coverage s3` | See what could not be checked, why, and what to do, such as the IAM action to allow |
-| `/load`, or `/load load.json` | What is growing, near a limit or unable to scale |
+| `/load`, `/load all`, `/load load.json` | What is growing, near a limit or unable to scale. Without `all` it stops at 200 resources of a kind in a region, and says so |
 | `/cicd`, or `/cicd path/to/repo` | Check GitHub Actions files |
 | `/report`, or `/report name.html` | Save the HTML report. Existing files are never replaced. |
 | `/open facts.json` | Read a saved snapshot, without AWS |
@@ -430,7 +431,7 @@ themselves. After a scan it marks resources that are also a risk.
 | Check | Finds | Severity |
 | --- | --- | --- |
 | AWSH-LOAD-001 | Requests refused in the last 7 days | HIGH, or MEDIUM below 1% of calls |
-| AWSH-LOAD-002 | Peak at 80% of a limit or more | HIGH from 95%; CPU stays MEDIUM |
+| AWSH-LOAD-002 | Peak at 80% of a limit or more | HIGH from 95%, or if the limit is less than 8 days away; else MEDIUM. CPU stays MEDIUM |
 | AWSH-LOAD-003 | A clear trend that reaches the limit within 30 days | HIGH within 7 days, else MEDIUM |
 | AWSH-LOAD-004 | A busy resource without automatic scaling | MEDIUM |
 | AWSH-LOAD-005 | Load up by half or more in a week | LOW |

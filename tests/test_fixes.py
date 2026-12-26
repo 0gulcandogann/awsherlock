@@ -77,6 +77,13 @@ def finding(check, **changes):
     return Finding(**{**values, **changes})
 
 
+def test_a_volume_is_replaced_and_no_setting_of_the_region_is_touched():
+    """Its Undo once switched off a protection that may have been on before."""
+    text = to_markdown(fault := finding("AWSH-EC2-006", resource_id="vol-1"), fix_for(fault))
+    assert "describe-volumes --volume-ids vol-1" in text and "copy the snapshot" in text
+    assert "ebs-encryption-by-default" not in text
+
+
 def test_every_check_has_a_fix():
     assert set(_WRITERS) == set(CHECKS)
 
