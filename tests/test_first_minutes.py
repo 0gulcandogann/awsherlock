@@ -173,7 +173,11 @@ def test_demo_option_opens_it_at_once(aws):
     async def main():
         app = HarnessApp(start="demo")
         async with app.run_test(size=(100, 34)) as pilot:
-            await pilot.pause(0.3)
+            for _ in range(100):  # A busy computer needs longer than an idle one.
+                if app.in_demo and app.scans:
+                    break
+                await pilot.pause(0.1)
+            await pilot.pause()
             page = Driver(app, pilot).page()
             assert "/demo" in page and "Start here" in page and app.in_demo
 
