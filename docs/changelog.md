@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.26.0 — 2026-12-26
 
 - Leads know a powerful role by all its policies: its own, those of your company and those of AWS. Before, only
   `AdministratorAccess` or `PowerUserAccess` counted for a function or a build, and only the role's own policies for an

@@ -63,7 +63,7 @@ def test_matching_tag_and_dry_run(tmp_path):
 def test_release_candidate_version_matches_tag():
     source = ROOT / "src/awsherlock/__init__.py"
 
-    assert release.check_tag(source, "v0.25.0") == "0.25.0"
+    assert release.check_tag(source, "v0.26.0") == "0.26.0"
 
 
 @pytest.mark.parametrize("version", ["0.1.10rc1", "0.1", "", "0.1.10+dev"])
