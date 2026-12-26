@@ -14,6 +14,16 @@
 - `/load` measures 200 resources of a kind instead of 50, and `/load all` every one. A disk that is nearly full now
   also says when it will be, and is HIGH if that is less than 8 days away.
 - `/leads` names the resource on a narrow screen too.
+- More than five findings of one check share a row in `/findings`; its number opens them. Within a severity, what the
+  internet may reach comes first.
+- Security groups, instances, volumes and EFS file systems are shown with their name. A scan keeps the name of a group
+  and the `Name` tag for that, and no other tag.
+- Policies that AWS owns are no longer reported for wildcard resources, and for wildcard actions only if these do more
+  than read. Nobody can change them. In `/history` such findings appear as gone.
+- The EC2 and IAM checks each say their own risk and what to do, where all of them had one sentence.
+- In the HTML report the findings come before the tables of relationships and resources.
+- In CI, `--report-file` and `--save-snapshot` in a folder that does not exist fail before the scan, with its name.
+- The particles stand still after a minute without a key or the mouse. They used about a fifth of a processor core.
 - The reference no longer ends with the notes of v0.1 to v0.6. What they said about new things is in this file now.
 
 ## v0.25.0 — 2026-12-26

@@ -184,8 +184,12 @@ def _chosen_regions(region: str | None, regions: str | None) -> list[str] | None
 
 
 def _new_file(path: Path | None, option: str) -> None:
-    if path is not None and path.exists():
+    if path is None:
+        return
+    if path.exists():
         raise typer.BadParameter("This file exists. Choose a new name.", param_hint=option)
+    if not path.absolute().parent.is_dir():  # Better now than after the whole scan.
+        raise typer.BadParameter(f"There is no folder {path.parent}.", param_hint=option)
 
 
 @app.command(hidden=True)
@@ -388,8 +392,9 @@ def scan(
     except SnapshotError as error:
         problem(str(error))
         raise typer.Exit(code=1) from None
-    except OSError:
-        problem("Could not read or write a file. Check the paths.")
+    except OSError as error:
+        about = f": {error.filename}" if error.filename else ". Check the paths"
+        problem(f"Could not read or write a file{about}.")
         raise typer.Exit(code=1) from None
     raise typer.Exit(code=_exit_code(report, fail_on))
 

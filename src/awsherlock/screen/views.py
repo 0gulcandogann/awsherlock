@@ -60,6 +60,23 @@ class FindingItem:
     scan: Scan
     finding: Finding
     accepted: dict | None = None  # Why a person lives with it, and until when.
+    name: str | None = None  # What people call the resource, if its ID says nothing.
+
+    @property
+    def resource(self) -> str:
+        known = self.finding.resource_id
+        return f"{self.name} ({known})" if self.name and self.name != known else known
+
+
+@dataclass(frozen=True)
+class GroupItem:
+    """Many findings of one check, which would fill the page with the same sentence."""
+
+    items: tuple[FindingItem, ...]
+
+    @property
+    def finding(self) -> Finding:
+        return self.items[0].finding
 
 
 @dataclass(frozen=True)
@@ -341,9 +358,20 @@ def rank(severity: str) -> int:
 
 
 _SEVERITIES = {severity.value.lower() for severity in Severity}
+_SAME = 5  # More findings of one check share a row.
+# Somebody outside the account may get to these. They come first within their severity.
+_FROM_OUTSIDE = frozenset(
+    f"AWSH-{check}"
+    for check in (
+        "S3-005 EC2-001 EC2-002 EC2-003 EC2-005 LAMBDA-001 SECRET-002 KMS-002 RDS-001 RDS-003 "
+        "CB-001 ECR-001 ECS-003 EKS-001 SQS-001 SNS-001 APIGW-001 IAM-010"
+    ).split()
+)
 
 
-def _about(word: str, finding: Finding, services: set[str], regions: set[str]) -> bool:
+def _about(
+    word: str, finding: Finding, name: str | None, services: set[str], regions: set[str]
+) -> bool:
     """A severity, service or region has only that meaning. Else it is a part of a name."""
     if word in _SEVERITIES:
         return word == finding.severity.value.lower()
@@ -351,7 +379,18 @@ def _about(word: str, finding: Finding, services: set[str], regions: set[str]) -
         return word == finding.service
     if word in regions:
         return word == (finding.region or "global")
-    return word in finding.id.lower() or word in finding.resource_id.lower()
+    names = (finding.id, finding.resource_id, name or "")
+    return any(word in text.lower() for text in names)
+
+
+def resource_names(scan: Scan) -> dict[tuple[str, str], str]:
+    return {
+        (service, resource.resource_id): resource.data["name"]
+        for service, collection in scan.snapshot.services.items()
+        if service in ("ec2", "efs")
+        for resource in collection.resources
+        if "name" in resource.data
+    }
 
 
 def scanned(scans: list[Scan]) -> tuple[set[str], set[str]]:
@@ -372,15 +411,42 @@ def ordered_findings(
     words = (word or "").split()
     services, regions = scanned(scans) if words else (set(), set())
     for scan in scans:
+        names = resource_names(scan)
         for index, finding in enumerate(scan.report.findings):
             entry = scan.report.suppression_matches.get(index)
             key = json.dumps(finding.to_dict(), sort_keys=True)
             if key in seen or (entry is not None) is not accepted:
                 continue
             seen.add(key)
-            if all(_about(part, finding, services, regions) for part in words):
-                items.append(FindingItem(scan, finding, entry))
-    return sorted(items, key=lambda item: _ORDER[item.finding.severity])
+            name = names.get((finding.service, finding.resource_id))
+            if all(_about(part, finding, name, services, regions) for part in words):
+                items.append(FindingItem(scan, finding, entry, name))
+    return sorted(
+        items,
+        key=lambda item: (_ORDER[item.finding.severity], item.finding.id not in _FROM_OUTSIDE),
+    )
+
+
+def grouped(items: list[FindingItem]) -> list[FindingItem | GroupItem]:
+    """One row for a check with many findings, at the place of its first one."""
+    many = {
+        check for check, number in Counter(i.finding.id for i in items).items() if number > _SAME
+    }
+    if len(many) == 1 and len({item.finding.id for item in items}) == 1:
+        return list(items)  # Somebody opened this group.
+    rows, seen = [], set()
+    for item in items:
+        check = item.finding.id
+        if check not in many:
+            rows.append(item)
+        elif check not in seen:
+            seen.add(check)
+            rows.append(GroupItem(tuple(i for i in items if i.finding.id == check)))
+    return rows
+
+
+def findings_of(rows: Sequence[FindingItem | GroupItem]) -> list[FindingItem]:
+    return [i for row in rows for i in (row.items if isinstance(row, GroupItem) else (row,))]
 
 
 def unknown_word(scans: list[Scan], word: str) -> str | None:
@@ -465,7 +531,7 @@ def _accepted_line(number: int) -> Text:
 
 
 def findings_view(
-    items: list[FindingItem], title: str, *, start: int = 0, accepted: int = 0
+    items: Sequence[FindingItem | GroupItem], title: str, *, start: int = 0, accepted: int = 0
 ) -> RenderableType:
     if not items:
         nothing = Text("No findings. This does not mean the account is secure.", style=MUTED)
@@ -474,7 +540,12 @@ def findings_view(
     wide = listing("Finding", "Resource", "Region", "Check")
     for number, item in enumerate(items[start : start + PAGE], start + 1):
         finding = item.finding
-        name, resource = safe(finding.title), safe(finding.resource_id)
+        name, region = safe(finding.title), safe(finding.region or "global")
+        if isinstance(item, GroupItem):
+            names = [safe(one.name or one.finding.resource_id) for one in item.items]
+            resource, region = f"{len(names)}: {_some(names, 2)}", ""
+        else:
+            resource = safe(item.resource)
         body = Text(name, style=INK)
         body.append(f"\n{resource}  {safe(finding.id)}", style=MUTED)
         severity = label(finding.severity)
@@ -485,16 +556,19 @@ def findings_view(
             Text(name, style=INK),
             Text(resource, style=INK),
             "",
-            Text(safe(finding.region or "global"), style=MUTED),
+            Text(region, style=MUTED),
             Text(safe(finding.id), style=MUTED),
         )
-    parts: list[RenderableType] = [tally(items), Text(), Wide(table, wide)]
+    parts: list[RenderableType] = [tally(findings_of(items)), Text(), Wide(table, wide)]
     if accepted:
         parts += [Text(), _accepted_line(accepted)]
     left = len(items) - start - PAGE
-    hint = "Type a number to open a finding."
+    what = "a finding"
+    if any(isinstance(item, GroupItem) for item in items):
+        what = "a finding, or a row with several"
+    hint = f"Type a number to open {what}."
     if left > 0:
-        hint = f"{left} more. Type /more to continue, or a number to open a finding."
+        hint = f"{left} more. Type /more to continue, or a number to open {what}."
     return section(title, *parts, Text(f"\n{hint}", style=MUTED))
 
 
@@ -556,7 +630,7 @@ def finding_view(item: FindingItem, since: str | None = None) -> RenderableType:
                     [
                         ("Severity", finding.severity.value),
                         ("Check", finding.id),
-                        ("Resource", finding.resource_id),
+                        ("Resource", item.resource),
                         ("Service", finding.service),
                         ("Region", finding.region or "global"),
                         ("Account", finding.account_id),
@@ -848,7 +922,12 @@ def leads_view(items: list[LeadItem]) -> RenderableType:
         priority = item.lead["priority"]
         title, pattern = safe(item.lead["title"]), safe(item.lead["pattern_id"])
         body = Text(title, style=INK)
-        subject = safe(item.lead["subjects"][0]["resource_id"])
+        subject = item.lead["subjects"][0]
+        subject = safe(
+            resource_names(item.scan).get(
+                (subject["service"], subject["resource_id"]), subject["resource_id"]
+            )
+        )
         body.append(f"\n{subject}  {pattern}", style=MUTED)
         dot = label(Severity(priority))
         table.add_row(str(number), dot, body)

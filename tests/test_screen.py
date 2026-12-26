@@ -912,7 +912,8 @@ def test_long_lists_continue_with_more():
         report = screen.app.scans[0].report
         first = report.findings[0]
         for number in range(30):
-            clone = type(first)(**{**first.__dict__, "resource_id": f"copy-{number}"})
+            other = {"id": f"AWSH-X-{number}", "resource_id": f"copy-{number}"}  # No group.
+            clone = type(first)(**{**first.__dict__, **other})
             report.findings.append(clone)
         await screen.enter("/findings")
         assert "18 more" in screen.page()

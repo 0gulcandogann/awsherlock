@@ -180,7 +180,8 @@ AWS is not asked, and nothing of it is kept unless you ask a model about it. `/s
 any, else the first lead, else the worst finding. What you accepted is left out. The sentence says what was read
 and not that somebody can get in. `/fix` without a number then stands for it.
 
-The first command turns the opening page into a conversation. Set `TEXTUAL_ANIMATIONS=none` to
+The first command turns the opening page into a conversation. After a minute without a key or the mouse the
+particles stand still, which spares the processor. Set `TEXTUAL_ANIMATIONS=none` to
 keep the particles still. On a wide terminal a column beside
 it shows the account, the model and what is known so far.
 
@@ -188,7 +189,7 @@ it shows the account, the model and what is known so far.
 | --- | --- |
 | `/demo` | Look around in an example account, without AWS and without cost |
 | `/scan`, `/scan all`, `/scan iam,lambda` | Scan the seven default services, all 22, or those you name, read-only. Without a region it asks for one |
-| `/findings`, `/findings high s3` | List findings, most severe first. Each word is a severity, a service, a region, `global`, a check, or a part of a resource name |
+| `/findings`, `/findings high s3` | List findings, most severe first. Each word is a severity, a service, a region, `global`, a check, or a part of a resource name. What the internet may reach comes first within a severity, and more than five findings of one check share a row: type its number to see them |
 | `/leads` | List related findings worth reviewing together, such as a public function whose role can do nearly everything or could make itself administrator |
 | `/evidence 1`, or `/evidence` for the open lead | [Save its evidence](#hand-a-lead-on) in a new folder |
 | `/cis` | Findings by the CIS AWS Foundations Benchmark 5.0.0 |
@@ -735,7 +736,9 @@ global and scanned once. Group attachments are reported on the group. Policy
 checks are risk indicators, not effective-permission simulation: conditions,
 explicit denies, boundaries, and SCPs may restrict access. Wildcard resources
 are necessary for some actions. Statements that only allow writing logs are not
-reported for them. Stale passwords are not checked.
+reported for them. A policy that AWS owns is reported only for wildcard actions that do
+more than read, such as `s3:*` in `AmazonS3FullAccess`: there a narrower one could be
+chosen. For `AdministratorAccess` the identities that have it are reported. Stale passwords are not checked.
 
 Required reads: `iam:GetAccountAuthorizationDetails`, `iam:GetLoginProfile`,
 `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`,

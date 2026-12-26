@@ -56,7 +56,7 @@ class Looking:
         if isinstance(item, views.LeadItem):
             self.opened_lead = item
             ways = ("/leads", "shows why"), ("/fix", "shows how to correct it")
-            self.show(views.start_view(sentence(item.lead), *ways))
+            self.show(views.start_view(sentence(item.lead, views.resource_names(item.scan)), *ways))
         elif item is not None:
             self.opened = item
             ways = ("1", "shows why"), ("/fix", "shows how to correct it")
@@ -120,7 +120,7 @@ class Looking:
             if strange := views.unknown_word(self.scans, word):
                 self.problem(strange)
                 return
-        self.items, self.shown = found, views.PAGE
+        self.items, self.shown, self.word = views.grouped(found), views.PAGE, word
         title = f"Findings, {word}" if word else "Findings"
         self.show(views.findings_view(self.items, title, accepted=lived_with))
         try:
@@ -175,6 +175,9 @@ class Looking:
                 )
                 return
             item = item.item
+        if isinstance(item, views.GroupItem):
+            self.show_findings(f"{self.word or ''} {item.finding.id}".strip().lower())
+            return
         if isinstance(item, views.FindingItem):
             self.opened = item
             self.show(views.finding_view(item, self.known_since(item)))

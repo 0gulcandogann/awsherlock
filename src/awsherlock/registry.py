@@ -279,7 +279,6 @@ _EC2_CHECKS = _numbered(
     EC2_RULES[: -len(EC2_SETTING_RULES)],
     (Severity.HIGH, Severity.HIGH, Severity.HIGH, Severity.MEDIUM, Severity.MEDIUM, Severity.HIGH),
     "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-security.html",
-    remediation="Restrict ingress and public addressing; require IMDSv2 and use encrypted EBS volumes as applicable.",
 ) + _written(EC2_SETTING_RULES)
 _LAMBDA_CHECKS = _numbered(
     "lambda",
@@ -443,11 +442,11 @@ SERVICE_SPECS = (
         collector=collect_ec2,
         resource_facts=_resource_facts(
             {
-                "security-group": {"ingress"},
-                "instance": {"metadata", "addresses"},
-                "volume": {"encrypted"},
+                "security-group": {"ingress", "name"},
+                "instance": {"metadata", "addresses", "name"},
+                "volume": {"encrypted", "name"},
                 "regional-settings": {"ebs_default_encryption"},
-                "vpc": {"flow_logs"},
+                "vpc": {"flow_logs", "name"},
                 "default-security-group": {"default_rules"},
                 "network-acl": {"remote_admin"},
             }
@@ -674,7 +673,7 @@ SERVICE_SPECS = (
         scope=_SCOPES["efs"],
         default_enabled=False,
         collector=collect_efs,
-        resource_facts=_resource_facts({"file-system": {"encrypted"}}),
+        resource_facts=_resource_facts({"file-system": {"encrypted", "name"}}),
         evaluators=EFS_RULES,
         checks=_written(EFS_RULES),
     ),

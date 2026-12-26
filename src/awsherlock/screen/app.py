@@ -12,7 +12,7 @@ from typing import Any
 from botocore.exceptions import BotoCoreError
 from rich.console import COLOR_SYSTEMS, RenderableType
 from rich.text import Text
-from textual import on
+from textual import events, on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -56,6 +56,7 @@ _NEEDS_VALUE = {"/open", "/region", "/resume"}
 _AT_ONCE = {"/help", "/theme"}  # They change nothing a running step works with.
 _GOAL_AT_ONCE = {"/goal", "/goal pause", *(f"/goal {word}" for word in NO_GOAL)}
 FRAMES_PER_SECOND = 24
+REST = 60  # Seconds without a key or the mouse, after which the particles stand still.
 
 
 def remembered_model() -> tuple[str | None, str | None]:
@@ -87,6 +88,7 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         self.scans: list[Scan] = []
         self.items: list[
             views.FindingItem
+            | views.GroupItem
             | views.AcceptedItem
             | views.HistoryItem
             | views.LeadItem
@@ -96,6 +98,7 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
             | views.PlanItem
         ] = []
         self.previous: list[Scan] = []  # The scans before the ones on the page.
+        self.word: str | None = None  # The filter of the list of findings.
         self.opened: views.FindingItem | None = None
         self.opened_lead: views.LeadItem | None = None
         self.commands_to_copy = ""
@@ -125,7 +128,7 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         self._drafted, self._drafted_at = "", 0.0
         self.busy: Activity | None = None
         self.backdrop = Backdrop()
-        self._drawn = monotonic()
+        self._drawn = self._touched = monotonic()
         self._rest = self._late = 0.0
         self._row = 0
         self._fitted: tuple[Size, Region] | None = None
@@ -248,6 +251,11 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         for delay in (0.3, 1.2):  # Some terminals drop what was drawn while they change size.
             self.set_timer(delay, self.redraw_all)
 
+    async def on_event(self, event: events.Event) -> None:
+        if isinstance(event, events.InputEvent | events.Paste | events.Resize | events.AppFocus):
+            self._touched = monotonic()
+        await super().on_event(event)
+
     def on_app_focus(self) -> None:
         self.redraw_all()
 
@@ -282,6 +290,8 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         waited, self._drawn = now - self._drawn, now
         if not self.open or not self.app_focus or self._batch_count:
             return
+        if self.busy is None and now - self._touched > REST:
+            return  # Nobody is looking closely. The next key or mouse move wakes it.
         if self._rest > 0:  # A slow computer gets fewer frames, not a slower flow.
             self._rest -= waited
             self._late += waited
