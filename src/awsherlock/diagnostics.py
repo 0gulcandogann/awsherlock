@@ -1,6 +1,5 @@
 """Allowlisted local diagnostics; no AWS calls or credential inspection."""
 
-from importlib.metadata import PackageNotFoundError, version
 import platform
 import shutil
 import sys
@@ -25,6 +24,8 @@ def runtime_diagnostics() -> dict[str, str]:
         "Stdout encoding": getattr(sys.stdout, "encoding", None) or "Unknown",
         "Stderr encoding": getattr(sys.stderr, "encoding", None) or "Unknown",
     }
+    from importlib.metadata import PackageNotFoundError, version
+
     for name in ("boto3", "typer", "rich", "jinja2"):
         try:
             data[name] = version(name)

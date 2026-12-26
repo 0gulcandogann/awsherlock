@@ -31,7 +31,7 @@ still block reads. Check selection restricts evaluation, not collection, so
 | Bundle | Required discovery/read actions |
 | --- | --- |
 | S3 | `s3:ListAllMyBuckets`, `s3:GetBucketLocation`; account context also reads `s3:GetAccountPublicAccessBlock` once per collection using S3 Control GetPublicAccessBlock |
-| IAM | `iam:GetAccountAuthorizationDetails`; default IAM collection also reads `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:GetAccountSummary`, `iam:GetAccountPasswordPolicy` |
+| IAM | `iam:GetAccountAuthorizationDetails`; default IAM collection also reads `iam:GetLoginProfile`, `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:GetAccountSummary`, `iam:GetAccountPasswordPolicy`, and `iam:ListPolicies` with `iam:GetPolicyVersion` where they are allowed |
 | EC2 | `ec2:DescribeSecurityGroups`, `ec2:DescribeInstances`, `ec2:DescribeVolumes`, `ec2:GetEbsEncryptionByDefault`, `ec2:DescribeVpcs`, `ec2:DescribeFlowLogs`, `ec2:DescribeNetworkAcls`, `iam:GetInstanceProfile` |
 | Lambda | `lambda:ListFunctions` |
 | Secrets | `secretsmanager:ListSecrets` |

@@ -216,9 +216,10 @@ it shows the account, the model and what is known so far.
 | `/update` | Install the newest version and leave |
 | `/resume`, `/new` | Go on with an earlier session, or start an empty one |
 | `/keep on` or `/keep off` | Whether sessions stay on this computer |
-| `/help`, `/clear`, `/exit` | |
+| `/help`, `/help all` | The six commands for every day, or all of them in groups with the keys |
+| `/clear`, `/exit` | Empty the page, or leave |
 
-Type `/` to see the commands. Any part of a name finds one, and so does a word about what it does,
+Type `/` to see the commands, the ones for every day first. Any part of a name finds one, and so does a word about what it does,
 such as `/administrator`. After a command the menu offers what it can take: services, regions,
 profiles, files, findings and models.
 
@@ -738,7 +739,9 @@ reported for them. Stale passwords are not checked.
 
 Required reads: `iam:GetAccountAuthorizationDetails`, `iam:GetLoginProfile`,
 `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`,
-`iam:GetAccountSummary`, `iam:GetAccountPasswordPolicy`. For the ten core checks, a missing normalized fact names its check ID in
+`iam:GetAccountSummary`, `iam:GetAccountPasswordPolicy`. With `iam:ListPolicies` and
+`iam:GetPolicyVersion` the scan is faster: without them it takes the managed policies of AWS from a list that has all
+their old versions, often many megabytes. `SecurityAudit` includes all of these. For the ten core checks, a missing normalized fact names its check ID in
 coverage. A matching per-resource policy, console-MFA or key-last-used failure
 is reported separately; otherwise the fact is absent from the snapshot.
 Inactive keys are excluded from the stale-key check. Key IDs and raw policy

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from awsherlock.investigation import InvestigationError
-from awsherlock.screen import views
+from awsherlock.screen.commands import COMMANDS
 from test_screen import DEMO, aws, screen
 
 __all__ = ["aws"]
@@ -97,4 +97,4 @@ async def test_the_menu_offers_the_leads(screen):
     await screen.enter("/leads")
     entries, _ = screen.app.offers("/evidence ")
     assert [entry.line for entry in entries] == ["/evidence 1", "/evidence 2"]
-    assert "/evidence" in {name for name, _ in views.COMMANDS}
+    assert "/evidence" in {name for name, _ in COMMANDS}

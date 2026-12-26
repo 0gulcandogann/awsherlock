@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Scans are faster. On a live account `awsherlock scan` took 5.7 seconds instead of 10.0, and 6.0 instead of 12.1 for
+  all 22 services, from the command to the result, which was the same:
+  - The managed policies of AWS are read in their current version only. Before, IAM sent every old version too. Without
+    `iam:ListPolicies` and `iam:GetPolicyVersion` the scan does it as before.
+  - The list of trusted certificates is read once and not again for each connection. That used up to 17 seconds of
+    computing time in one scan. Every connection is still checked against it.
+  - Eight services are read at the same time instead of four. `--max-workers` changes that.
+- `/help` shows the six commands for every day, and `/help all` has all of them in groups. The menu begins with the
+  same six. No command is gone.
+- The screen opens a little sooner, because templates, YAML and Markdown are loaded when they are needed.
 - On a long page the question "Which region?" stood behind the menu. Now the menu has it as its title.
 
 ## v0.24.0 — 2026-12-26

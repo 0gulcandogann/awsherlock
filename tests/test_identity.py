@@ -86,6 +86,7 @@ def identity_context():
     iam = Mock()
     pages = {
         "get_account_authorization_details": [{"RoleDetailList": [role], "UserDetailList": [user]}],
+        "list_policies": [{"Policies": []}],
         "list_access_keys": [{"AccessKeyMetadata": []}],
         "list_role_tags": [{"Tags": role["Tags"]}],
         "list_user_tags": [{"Tags": user["Tags"]}],

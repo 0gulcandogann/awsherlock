@@ -28,6 +28,7 @@ from awsherlock.agent.subscription import AGENTS
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
+from awsherlock.screen.commands import COMMANDS
 from awsherlock import escalation
 from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
@@ -154,18 +155,18 @@ def test_page_is_paper_and_the_prompt_stays_visible(size):
 async def test_slash_lists_commands_and_keys_choose(screen):
     menu = screen.app.query_one("#menu")
     await screen.pilot.press("/")
-    assert menu.has_class("open") and menu.option_count == len(views.COMMANDS)
+    assert menu.has_class("open") and menu.option_count == len(COMMANDS)
     await screen.pilot.press("down")
     await screen.pilot.pause()
     marked = [str(option.prompt).startswith(cards.DOTS) for option in menu.options]
-    assert marked == [index == 1 for index in range(len(views.COMMANDS))]
+    assert marked == [index == 1 for index in range(len(COMMANDS))]
     await screen.pilot.press("c", "o", "v")
     assert menu.option_count == 1
     await screen.pilot.press("tab")
     assert screen.app.query_one(Prompt).value == "/coverage "
     await screen.pilot.press("escape", "ctrl+c", "/", "down", "enter")
     await screen.pilot.pause()
-    assert screen.app.history == ["/scan"]
+    assert screen.app.history == ["/fix"]
 
 
 @screen()

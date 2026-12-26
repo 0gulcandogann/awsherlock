@@ -5,7 +5,6 @@ knows of a newer release. It sends nothing about the computer, the AWS account o
 version.
 """
 
-from importlib.metadata import PackageNotFoundError, distribution
 import importlib.util
 import json
 import os
@@ -122,6 +121,8 @@ def available() -> str | None:
 
 def is_working_copy() -> bool:
     """Whether this runs from a clone that is being worked on."""
+    from importlib.metadata import PackageNotFoundError, distribution
+
     try:
         source = distribution("awsherlock").read_text("direct_url.json")
         return bool(source and json.loads(source).get("dir_info", {}).get("editable"))

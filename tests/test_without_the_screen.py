@@ -10,14 +10,15 @@ from typer.testing import CliRunner
 
 from awsherlock.branding import terminal_text
 from awsherlock.cli import app
+from awsherlock.screen.commands import COMMANDS
 from awsherlock import help as pages
-from awsherlock.screen import theme, views
+from awsherlock.screen import theme
 from awsherlock.terminal import Console, note, problem
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = str(ROOT / "examples/demo-investigation-snapshot.json")
 WIDE = {"COLUMNS": "160"}
-ON_THE_SCREEN = {command for command, _ in views.COMMANDS}
+ON_THE_SCREEN = {command for command, _ in COMMANDS}
 
 
 def run(*arguments, **options):

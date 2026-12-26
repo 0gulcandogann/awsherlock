@@ -27,7 +27,7 @@ from textual.geometry import Region, Size
 from textual.strip import Strip
 from textual.theme import Theme
 from textual.widget import Widget
-from textual.widgets import Input, Markdown, OptionList, Static
+from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from awsherlock import __version__, accepted, demo, updates
@@ -74,6 +74,7 @@ from awsherlock.reporting import render_html, write_report
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import cards, complete, night, recall, sessions, theme, timeline, views
 from awsherlock.screen.cards import Rim
+from awsherlock.screen.commands import COMMANDS
 from awsherlock.screen.first import first_step, sentence
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
 from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
@@ -103,6 +104,13 @@ _LONG = 10  # Seconds after which the terminal rings if somebody looked away.
 FRAMES_PER_SECOND = 24
 UPDATE = "update"  # Returned when the person leaves in order to update.
 _REPAIR = "pipx install --force awsherlock"
+
+
+def written(text: str) -> Any:
+    """The text of a model. What draws it is loaded with the first answer."""
+    from textual.widgets import Markdown
+
+    return Markdown(text, open_links=False)
 
 
 class Log(VerticalScroll):
@@ -234,7 +242,7 @@ class HarnessApp(App[str]):
         self.record = sessions.Session()  # This session, as it is kept if somebody said yes.
         self.kept = False  # Whether it was written.
         self.asked_to_keep = False
-        self.writing: Markdown | None = None  # The answer while it is being written.
+        self.writing: Any = None  # The answer while it is being written.
         self._drafted, self._drafted_at = "", 0.0
         self.busy: Activity | None = None
         self.backdrop = Backdrop()
@@ -283,7 +291,7 @@ class HarnessApp(App[str]):
             "/theme": self.command_theme,
             "/clear": self.command_clear,
             "/update": self.command_update,
-            "/help": lambda value: self.show(views.help_view()),
+            "/help": self.command_help,
             "/exit": lambda value: self.exit(),
             "/quit": lambda value: self.exit(),
         }
@@ -588,7 +596,7 @@ class HarnessApp(App[str]):
         if not value.startswith("/"):
             return [], False
         if not space:
-            return complete.commands(value, views.COMMANDS)
+            return complete.commands(value, COMMANDS)
         command = command.lower()
         # Values are never chosen for somebody, but going on with the last session is the usual way.
         return complete.values(command, rest, self.choices(command)), command == "/resume"
@@ -601,6 +609,8 @@ class HarnessApp(App[str]):
                 found = [(entry.name, entry.region or "no region") for entry in list_profiles()]
         elif command == "/model":
             found = [*_ANSWERERS.items(), ("none", "commands only")]
+        elif command == "/help":
+            found = [("all", "every command and the keys")]
         elif command == "/theme":
             found = [("dark", ""), ("light", "")]
         elif command == "/resume":
@@ -972,7 +982,7 @@ class HarnessApp(App[str]):
                 await self.go_on_writing(safe)
                 return
             self.busy.step(_WRITING, None)
-            self.writing, self._drafted = Markdown(safe, open_links=False), safe
+            self.writing, self._drafted = written(safe), safe
             self.leave_home()
             await self.query_one("#log").mount(self.writing)  # Before that it takes no more text.
 
@@ -989,7 +999,7 @@ class HarnessApp(App[str]):
     def keep_answer(self, text: str) -> None:
         """The finished text stays where it was written."""
         if self.writing is None:
-            self.show(Markdown(text, open_links=False))
+            self.show(written(text))
         else:
             self.go_on_writing(text)
             self.writing, self._drafted = None, ""
@@ -1759,7 +1769,7 @@ class HarnessApp(App[str]):
             self.show_findings(None)
         for question, answer in record.exchanges:
             self.asked = self.show(Static(Text(terminal_text(question)), classes="asked"))
-            self.show(Markdown(terminal_text(answer, multiline=True), open_links=False))
+            self.show(written(terminal_text(answer, multiline=True)))
         if self.goal is not None:
             what = f"Its goal was not met yet: {self.goal.text}\n/goal resume goes on with it."
             self.show(views.notice(what))
@@ -1878,6 +1888,9 @@ class HarnessApp(App[str]):
             widget.refresh()
         ending = "It stays for next time." if kept else "It could not be saved for next time."
         self.show(views.notice(f"{choice.capitalize()} theme. {ending}"))
+
+    def command_help(self, value: str) -> None:
+        self.show(views.help_view(everything=value.lower() == "all"))
 
     def command_clear(self, value: str) -> None:
         self.query_one("#log").remove_children()
