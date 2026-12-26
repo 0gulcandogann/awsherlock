@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.25.0 — 2026-12-26
 
 - Scans are faster. On a live account `awsherlock scan` took 5.7 seconds instead of 10.0, and 6.0 instead of 12.1 for
   all 22 services, from the command to the result, which was the same:
