@@ -15,6 +15,7 @@ from awsherlock.agent.session import AgentError, AgentSession, Stopped
 from awsherlock.agent.subscription import CodexAgent
 from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.common import CollectionResult
+from awsherlock.screen.commands import COMMANDS
 from awsherlock.screen import complete, night, recall, views
 from awsherlock.screen.app import Prompt
 from awsherlock.snapshot import capture_snapshot
@@ -335,7 +336,7 @@ async def test_help_does_not_wait(screen):
 @pytest.mark.parametrize(
     "typed, first, sure",
     [
-        ("/", "/demo", True),
+        ("/", "/scan", True),
         ("/fin", "/findings", True),
         ("/LEA", "/leads", True),
         ("/verage", "/coverage", True),
@@ -344,12 +345,12 @@ async def test_help_does_not_wait(screen):
     ],
 )
 def test_commands_are_found_by_more_than_their_first_letters(typed, first, sure):
-    entries, preselected = complete.commands(typed, views.COMMANDS)
+    entries, preselected = complete.commands(typed, COMMANDS)
     assert (entries[0].line, preselected) == (first, sure)
 
 
 def test_unrelated_letters_find_nothing():
-    assert complete.commands("/qqq", views.COMMANDS) == ([], False)
+    assert complete.commands("/qqq", COMMANDS) == ([], False)
 
 
 def test_lists_complete_their_last_name_and_skip_used_ones():

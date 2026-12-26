@@ -12,17 +12,12 @@ from typer.core import TyperArgument, TyperCommand, TyperGroup, TyperOption
 
 from awsherlock import __version__
 from awsherlock.branding import terminal_text
+from awsherlock.screen.commands import DAILY
 from awsherlock.screen.theme import MUTED, ORANGE, PURPLE
 from awsherlock.terminal import Console, Indented, problem
 
 _DOCS = "https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md"
-_ON_THE_SCREEN = (
-    ("/scan", "Scan the account, read-only"),
-    ("/leads", "Findings that belong together on one resource and its role"),
-    ("/cicd", "Who can start your GitHub workflows, and the AWS role each one enters"),
-    ("/fix 3", "Commands that correct finding 3"),
-    ("/help", "Everything else"),
-)
+_ON_THE_SCREEN = (*DAILY, ("/help", "Everything else"))
 _WORDS = {  # What to write after an option.
     "--profile": "NAME",
     "--role": "ARN",

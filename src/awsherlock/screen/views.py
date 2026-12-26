@@ -27,46 +27,11 @@ from awsherlock.models import Finding, Severity
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
 from awsherlock.screen.cards import DOTS, Card, meter, stack
+from awsherlock.screen.commands import DAILY, GROUPS
 from awsherlock.screen.sessions import Session
 from awsherlock.screen.timeline import ABSENT, GONE, OPEN, SEEN, UNCLEAR, Story
 from awsherlock.screen.theme import ALERT, HAIRLINE, INK, MUTED, ORANGE, PURPLE
 
-COMMANDS = (
-    ("/demo", "Look around in an example account, without AWS and without cost"),
-    ("/scan", "Scan the account, read-only"),
-    ("/findings", "Findings by severity; add high, medium or a service"),
-    ("/leads", "Related findings worth reviewing together"),
-    ("/evidence", "Save the evidence of a lead for somebody else, for example /evidence 1"),
-    ("/paths", "How an identity could make itself administrator"),
-    ("/fix", "Commands and Terraform for a finding, for example /fix 3"),
-    ("/copy", "Copy the commands of the fix you opened"),
-    ("/accept", "Live with a finding for now, for example /accept 3 public on purpose"),
-    ("/diff", "What changed since the scan before, or since a saved file"),
-    ("/history", "Since when each finding has been there, and what is gone"),
-    ("/coverage", "What could not be checked, why, and what to do"),
-    (
-        "/goal",
-        "Let the model go on until it is done, for example /goal findings as a table by team",
-    ),
-    ("/cicd", "Who can start your pipelines; add a repository folder"),
-    ("/load", "What is growing, near a limit or unable to scale"),
-    ("/cis", "Findings by the CIS AWS Foundations Benchmark"),
-    ("/report", "Save the HTML report"),
-    ("/save", "Save this scan to open or compare later"),
-    ("/open", "Load a saved snapshot file"),
-    ("/resume", "Go on with an earlier session"),
-    ("/new", "Start a new session"),
-    ("/keep", "Whether sessions stay on this computer: on or off"),
-    ("/profile", "Show or change the AWS profile"),
-    ("/region", "Change the regions, for example eu-west-1,us-east-1"),
-    ("/model", "Choose who answers, from the AI plans on this computer"),
-    ("/claude", "Open your Claude Code with these scans"),
-    ("/theme", "Switch between light and dark"),
-    ("/clear", "Clear the page"),
-    ("/update", "Install the newest version and leave"),
-    ("/help", "Show every command"),
-    ("/exit", "Leave"),
-)
 KEYS = (
     ("tab", "Complete a command, service, region, profile or file"),
     ("esc", "Close the menu, or stop what is running"),
@@ -1151,19 +1116,28 @@ def checks_view(citations: Citations, gaps: list[str]) -> Text | None:
     return lines if lines.plain else None
 
 
-def help_view() -> RenderableType:
+def _named(rows: Sequence[tuple[str, str]]) -> Table:
+    """Commands or keys with what they do. One width, so that all groups are in line."""
     table = Table.grid(padding=(0, 3, 0, 0))
-    table.add_column(style=f"bold {PURPLE}", no_wrap=True)
+    table.add_column(style=f"bold {PURPLE}", no_wrap=True, min_width=10)
     table.add_column(style=MUTED)
-    for name, description in COMMANDS:
-        table.add_row(name, description)
-    keys = Table.grid(padding=(0, 3, 0, 0))
-    keys.add_column(style=f"bold {PURPLE}", no_wrap=True, min_width=10)
-    keys.add_column(style=MUTED)
-    for name, description in KEYS:
-        keys.add_row(name, description)
-    text = "\nAnything else you type is a question for the model you chose with /model."
-    return section("Commands", table, Text(text, style=MUTED), Text("\nKeys\n", style=INK), keys)
+    for name, meaning in rows:
+        table.add_row(name, meaning)
+    return table
+
+
+def help_view(everything: bool = False) -> RenderableType:
+    """The commands for every day, or all of them in groups with the keys."""
+    question = Text("\nAnything else you type is a question for your model.", style=MUTED)
+    if not everything:
+        others = sum(len(rows) for _, rows in GROUPS)
+        rest = f" shows the other {others} commands and the keys."
+        more = Text.assemble(("\n/help all", f"bold {PURPLE}"), (rest, MUTED))
+        return section("Every day", _named(DAILY), question, more)
+    parts: list[RenderableType] = [_named(DAILY)]
+    for title, rows in (*GROUPS, ("Keys", KEYS)):
+        parts += [Text(f"\n{title}", style=f"bold {INK}"), _named(rows)]
+    return section("Every day", *parts, question)
 
 
 def plan_items(plans: list[Plan]) -> list[PlanItem]:
