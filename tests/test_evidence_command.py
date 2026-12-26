@@ -65,7 +65,7 @@ async def test_evidence_that_does_not_fit_leaves_no_folder(screen, monkeypatch):
     def refuse(*_):
         raise InvestigationError("SUPPORTING_EVIDENCE_INVALID")
 
-    monkeypatch.setattr("awsherlock.screen.app.build_evidence_pack", refuse)
+    monkeypatch.setattr("awsherlock.screen.keeping.build_evidence_pack", refuse)
     await screen.enter(f"/open {DEMO}")
     await screen.enter("/leads")
     await screen.enter("/evidence 1")
@@ -79,7 +79,7 @@ async def test_missing_parts_are_said_and_a_folder_is_never_reused(screen, monke
     def partly(*arguments):
         return build_evidence_pack(*arguments) | {"status": "PARTIAL"}
 
-    monkeypatch.setattr("awsherlock.screen.app.build_evidence_pack", partly)
+    monkeypatch.setattr("awsherlock.screen.keeping.build_evidence_pack", partly)
     monkeypatch.setattr(
         screen.app, "_new_file", lambda name, ending: Path(f"{name}{ending}").resolve()
     )

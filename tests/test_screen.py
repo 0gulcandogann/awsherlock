@@ -33,7 +33,9 @@ from awsherlock import escalation
 from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.screen import cards, night, theme, views
-from awsherlock.screen.app import UPDATE, Activity, HarnessApp, Prompt
+from awsherlock.screen.app import HarnessApp
+from awsherlock.screen.settings import UPDATE
+from awsherlock.screen.widgets import Activity, Prompt
 from awsherlock.screen.backdrop import CLEAR, HOME, QUIET, WORKING, Backdrop
 from awsherlock.screen.hero import LARGE, SMALL, Field, pens
 from awsherlock.snapshot import Snapshot, read_snapshot
@@ -202,7 +204,7 @@ async def test_paths_lists_ways_to_become_administrator(screen, monkeypatch):
     method = escalation._ATTACH["role"]
     path = escalation.Path(role, method, (role.resource_id,))
     found = escalation.Paths((path,), ("root",), ("arn:aws:iam::aws:policy/Unknown",))
-    monkeypatch.setattr("awsherlock.screen.app.escalation_paths", lambda snapshot: found)
+    monkeypatch.setattr("awsherlock.screen.looking.escalation_paths", lambda snapshot: found)
     await screen.enter("/paths")
     page = " ".join(screen.page().split())
     assert f"1 role {role.resource_id} can attach AdministratorAccess to itself" in page
@@ -448,7 +450,7 @@ async def test_a_result_that_comes_later_is_brought_into_view(screen, monkeypatc
     await screen.enter("/help")
     done = threading.Event()
     monkeypatch.setattr(
-        "awsherlock.screen.app.find_plans", lambda: done.wait(5) and [PLANS[0]] * 20
+        "awsherlock.screen.settings.find_plans", lambda: done.wait(5) and [PLANS[0]] * 20
     )
     screen.app.submit("/model")
     await screen.pilot.pause()
@@ -502,7 +504,7 @@ async def test_the_model_stays_chosen_for_the_next_start(screen, plans, monkeypa
     assert "stays your choice" in " ".join(screen.page().split())
     again = HarnessApp()
     assert (again.provider, again.model) == ("codex", "m-1")
-    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    monkeypatch.setattr("awsherlock.screen.settings.find_program", lambda name: [name])
     await screen.enter("/model claude")  # Without a yes it changes nothing.
     assert HarnessApp().provider == "codex"
     await screen.enter("/model codex")
@@ -731,8 +733,8 @@ def plans(monkeypatch):
             return Answer("Fine.", None, 0, 0, "ChatGPT plan")
 
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
-    monkeypatch.setattr("awsherlock.screen.app.find_plans", lambda: PLANS)
-    monkeypatch.setattr("awsherlock.screen.app.codex_plan", lambda: "ChatGPT plan")
+    monkeypatch.setattr("awsherlock.screen.settings.find_plans", lambda: PLANS)
+    monkeypatch.setattr("awsherlock.screen.settings.codex_plan", lambda: "ChatGPT plan")
     monkeypatch.setitem(AGENTS, "codex", Agent)
     return asked
 
@@ -782,8 +784,8 @@ def claude(plans, monkeypatch):
                 return Answer("", "Claude Code was closed before it saved an answer.", 0, 0, "x")
             return Answer("The hook role [AWSH-LAMBDA-002].", None, 0, 0, "Claude Code")
 
-    monkeypatch.setattr("awsherlock.screen.app.ClaudeCode", Stand)
-    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    monkeypatch.setattr("awsherlock.screen.asking.ClaudeCode", Stand)
+    monkeypatch.setattr("awsherlock.screen.settings.find_program", lambda name: [name])
     monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
     return asked
 
@@ -840,15 +842,15 @@ async def test_a_waiting_question_is_dropped_when_something_else_comes_first(scr
 @screen()
 async def test_subscriptions_are_offered_and_claude_code_gets_the_terminal(screen, monkeypatch):
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
-    monkeypatch.setattr("awsherlock.screen.app.codex_plan", lambda: "ChatGPT plan")
-    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    monkeypatch.setattr("awsherlock.screen.settings.codex_plan", lambda: "ChatGPT plan")
+    monkeypatch.setattr("awsherlock.screen.settings.find_program", lambda name: [name])
     opened = []
 
     def open_claude(session):
         opened.append(session)
         session.add_snapshot(read_snapshot(DEMO))
 
-    monkeypatch.setattr("awsherlock.screen.app.open_claude", open_claude)
+    monkeypatch.setattr("awsherlock.screen.settings.open_claude", open_claude)
     monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
     await screen.enter("/model codex")
     assert "They use your ChatGPT plan" in screen.page() and screen.app.provider == "codex"

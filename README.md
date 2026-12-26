@@ -141,7 +141,8 @@ DynamoDB, ECS and SQS, answered with empty lists there. Their checks are tested 
 new scan, and the report and `/cis` still had them. Nothing was corrected there, so `/history` saw findings
 disappear and come back in tests only. It has no leads either, so `/evidence` was tried on the emulator and the
 demo data. The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data
-and met a `/goal` there in one round; going on for more rounds was tried with stand-ins. Kiro is untested.
+and met a `/goal` there in one round; going on for more rounds was tried with stand-ins. Claude Code answered
+one real question. Kiro is untested.
 
 If you use one of those services, a scan of yours is worth more than another test of ours. Is a result
 wrong or missing? [Tell us](https://github.com/0gulcandogann/awsherlock/issues/new?template=wrong-result.yml),

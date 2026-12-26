@@ -17,7 +17,7 @@ from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.screen.commands import COMMANDS
 from awsherlock.screen import complete, night, recall, views
-from awsherlock.screen.app import Prompt
+from awsherlock.screen.widgets import Prompt
 from awsherlock.snapshot import capture_snapshot
 from test_screen import DEMO, aws, screen  # noqa: F401 - aws is a fixture for every test here
 
