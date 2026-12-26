@@ -146,12 +146,15 @@ async def test_a_session_comes_back_with_its_scan_answers_and_model(screen, code
 async def test_the_menu_lists_the_sessions_and_enter_takes_the_last(screen, codex):
     app = screen.app
     await screen.enter("/keep on")
-    for question in ("First question?", "Second question?"):
+    known = set()
+    for day, question in enumerate(("First question?", "Second question?"), start=1):
         await screen.enter("/scan")
         await screen.enter("/model codex")
         await screen.enter(question)
         restart(screen)
-        os.utime(night.SETTINGS.with_name("sessions") / files("json")[0], (1, 1))
+        [new] = set(files("json")) - known  # Names of the same second are in no order.
+        known.add(new)
+        os.utime(night.SETTINGS.with_name("sessions") / new, (day * 86_400, day * 86_400))
     await screen.enter("/resume")
     await screen.pilot.pause()
     assert app.query_one(Prompt).value == "/resume "
