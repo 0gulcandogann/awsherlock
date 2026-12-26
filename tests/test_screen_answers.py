@@ -109,7 +109,9 @@ async def test_many_findings_of_one_check_share_a_row(screen):
     crowded(screen)
     page = await fresh(screen, "/findings")
     (place,) = [n for n, i in enumerate(screen.app.items, 1) if isinstance(i, views.GroupItem)]
-    assert "8: copy-0, copy-1 and 6 more" in page and "● 12 high" in page  # Every one counts.
+    assert (
+        "8 resources: copy-0, copy-1 and 6 more" in page and "● 12 high" in page
+    )  # Every one counts.
     assert "several findings" in await fresh(screen, f"/accept {place} later")
     page = await fresh(screen, str(place))
     assert "Findings, awsh-iam-003" in page and len(screen.app.items) == 8

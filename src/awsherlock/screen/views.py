@@ -543,7 +543,7 @@ def findings_view(
         name, region = safe(finding.title), safe(finding.region or "global")
         if isinstance(item, GroupItem):
             names = [safe(one.name or one.finding.resource_id) for one in item.items]
-            resource, region = f"{len(names)}: {_some(names, 2)}", ""
+            resource, region = f"{len(names)} resources: {_some(names, 2)}", ""
         else:
             resource = safe(item.resource)
         body = Text(name, style=INK)
