@@ -12,7 +12,8 @@ from awsherlock.agent.session import AgentSession
 from awsherlock.agent.subscription import CodexAgent
 from awsherlock.cli import app as cli
 from awsherlock.screen import night, sessions, views
-from awsherlock.screen.app import HarnessApp, Prompt
+from awsherlock.screen.app import HarnessApp
+from awsherlock.screen.widgets import Prompt
 from awsherlock.snapshot import read_snapshot
 from test_screen import DEMO, PLANS, Answer, aws, screen  # noqa: F401 - aws is used by every test
 
@@ -44,8 +45,8 @@ def codex(monkeypatch):
             return Answer(f"Answer to {question}", None, 0, 0, "ChatGPT plan")
 
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
-    monkeypatch.setattr("awsherlock.screen.app.find_plans", lambda: PLANS)
-    monkeypatch.setattr("awsherlock.screen.app.codex_plan", lambda: "ChatGPT plan")
+    monkeypatch.setattr("awsherlock.screen.settings.find_plans", lambda: PLANS)
+    monkeypatch.setattr("awsherlock.screen.settings.codex_plan", lambda: "ChatGPT plan")
     monkeypatch.setitem(__import__("awsherlock").agent.subscription.AGENTS, "codex", Agent)
     return seen
 

@@ -32,7 +32,8 @@ Cells = list[list[tuple[str, str, str | None, bool]]]
 
 async def record() -> list[tuple[Cells, int]]:
     from awsherlock.screen import night
-    from awsherlock.screen.app import HarnessApp, Prompt
+    from awsherlock.screen.app import HarnessApp
+    from awsherlock.screen.widgets import Prompt
 
     night.SETTINGS = Path(tempfile.mkdtemp()) / "screen.json"  # Not the settings of this computer.
     frames: list[tuple[Cells, int]] = []

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The reference no longer ends with the notes of v0.1 to v0.6. What they said about new things is in this file now.
+
 ## v0.25.0 — 2026-12-26
 
 - Scans are faster. On a live account `awsherlock scan` took 5.7 seconds instead of 10.0, and 6.0 instead of 12.1 for
@@ -399,6 +403,30 @@ Evidence-aware Lead Delta, minimized Investigation Evidence Packs, AgentCore
 production-routing context and offline Coverage Intelligence. Historical release
 details remain in [v0.5.0 notes](releases/v0.5.0.md).
 
-## Earlier releases
+## v0.4.0 — 2026-10-09
 
-See the historical [v0.4.0 notes](releases/v0.4.0.md) and README release history.
+Opt-in Amazon Bedrock checks, snapshot v2 with relationships, five kinds of leads, the investigation report and
+`--max-workers`. See the [v0.4.0 notes](releases/v0.4.0.md).
+
+## v0.3.0 — 2026-09-24
+
+Five opt-in checks: public RDS snapshots, RDS encryption and public access, GuardDuty detectors, and point-in-time
+recovery of DynamoDB tables.
+
+## v0.2.0 — 2026-09-23
+
+`diff`, `history` and `leads` from saved scans, suppressions that expire, exit thresholds for automation, SARIF, and
+CloudTrail coverage of reads and writes.
+
+## v0.1.15 — 2026-09-22
+
+`scan --preview`, and reasons for the facts a CloudTrail check is missing.
+
+## v0.1.10 — 2026-09-17
+
+Opt-in identity governance with owners and approvals, and selection by check, account, OU and resource.
+
+## v0.1.5 — 2026-09-16
+
+Several regions in one scan, coverage for each region, a check of the expected account, timeouts, and snapshots saved
+during a scan. v0.1.0 was the first release.

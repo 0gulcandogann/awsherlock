@@ -489,9 +489,8 @@ choose. If you ask a question first, it is sent after you choose.
   way. `/claude` opens it without a question; those answers are not checked.
 - AWSherlock never reads or stores your sign-in. Codex runs without your own Codex settings
   and with its shell, file, browser and web tools off; Kiro sees only AWSherlock's tools.
-- **Lightly tested:** one real question through Codex on a ChatGPT plan, with demo data. Kiro
-  was written from its documentation only. The way to Claude Code and back was tried with a
-  stand-in, not with a real answer.
+- **Lightly tested:** a few real questions through Codex on a ChatGPT plan, with demo data, and one
+  through Claude Code. Kiro was written from its documentation only.
 
 ### With your own API access
 
@@ -573,7 +572,7 @@ awsherlock cicd . --fail-on high > pipelines.json
 | `--output json` or `sarif` | The format, JSON without it |
 | `--report-file`, `--save-snapshot` | Write to new files. Existing files are never replaced. `/open` shows a saved scan on the screen; with `--regions` it is a folder with one file per scope |
 | `--fail-on high` or `critical` | Exit with 3 when there is such a finding. `cicd` takes `high` or `medium` |
-| `--timeout`, `--max-workers` | Seconds for each request, and services read at the same time |
+| `--timeout`, `--max-workers` | Seconds for each request, and services read at the same time (not requests per second) |
 
 `awsherlock scan facts.json` judges a saved scan again without asking AWS.
 
@@ -1267,65 +1266,5 @@ Findings are configuration indicators for review. Complete coverage applies only
 
 ## Release notes
 
-Version [0.6.0](releases/v0.6.0.md) redesigns the offline HTML report: Architecture
-and Review paths graph views, service icons, a severity bar and layouts for narrow
-screens. Scan JSON, snapshots, Leads, Evidence Packs and exit codes are unchanged.
-
-Version [0.5.1](releases/v0.5.1.md) derives contextual investigations from all existing Leads,
-separates observations/inferences/unknowns, explains bounded priority and adds an
-offline SVG graph to scoped HTML reports. Existing scan JSON, Evidence Packs,
-Lead Delta, Lead rules and snapshot v1/v2 compatibility remain intact.
-Live AWS validation has not been executed for this release preparation.
-
-Version [0.5.0](releases/v0.5.0.md) adds evidence-aware Lead Delta with
-`diff --include-leads`, minimized Investigation Evidence Packs, opt-in AgentCore
-endpoint live/target routing with exact runtime-version execution-role context,
-and offline Coverage Intelligence. It retains 11 registered services, seven
-defaults, 42 checks, five conservative Lead rules and snapshot schema v2.
-These artifacts report positive observations and uncertainty; they do not prove
-effective IAM access, workload traffic, compromise, remediation or exhaustive
-relationship inventory.
-
-Version [0.4.0](releases/v0.4.0.md) adds opt-in Amazon Bedrock security scanning, snapshot-v2 positive relationships, five conservative investigation Lead patterns, Bedrock Agent and AgentCore runtime-version execution-role relationships, investigation-oriented standalone HTML and opt-in bounded service collection with `--max-workers`. The public deterministic suite and Scanner CI now cover the release across supported platforms. The default scan remains seven services; Bedrock is opt-in, and AgentCore is not a registered check service.
-
-Important limits remain: AWSherlock does not simulate effective IAM permissions or prove attack paths. The Agents Classic Guardrail check evaluates only the current DRAFT configuration. Bedrock Runtime logging evidence covers that facility, not every Bedrock inference endpoint. AgentCore relationships cover the inventory-reported runtime version, not every historical or endpoint-pinned version. Worker count bounds service collector tasks, not AWS API requests per second. Missing relationships and incomplete coverage do not prove security.
-
-Version [0.3.0](https://pypi.org/project/awsherlock/0.3.0/) adds five opt-in security checks across RDS, GuardDuty and DynamoDB: public manual RDS snapshot restore access, non-cluster RDS instance storage encryption and public-access settings, regional GuardDuty detector posture, and DynamoDB table point-in-time recovery status. The seven-service default scan remains unchanged. Missing or denied reads remain incomplete coverage. See [validation and limits](#what-was-tried-where) for the bounded live pilot and untested resource cases.
-
-Version [0.2.0](https://pypi.org/project/awsherlock/0.2.0/) is published on GitHub, PyPI and TestPyPI. It adds offline `diff`, observed `history` and bounded investigation
-`leads`; exact expiring suppression records; opt-in automation exit thresholds;
-and a separate scanner CI workflow. Existing findings can also be exported as
-SARIF. Identity inventory/review views, guided scan setup, JSON scan preview,
-CloudTrail read/write coverage and explicit missing-fact explanations improve
-the existing 36-check catalog. Console findings now show normalized evidence,
-risk and remediation. Optional Kiro contributor aids are included. Missing
-permission coverage remains visible; no S-03 service expansion or attack-path
-engine is included.
-
-Version 0.1.15 is published on PyPI and TestPyPI. It adds `scan --preview` for
-an unverified local plan without AWS calls or output files, plus per-check
-CloudTrail missing-fact explanations in coverage issues. No new AWS reads,
-checks or report format were added in this version.
-
-Version 0.1.10 adds opt-in NHI/AI identity governance, declarations/approvals,
-bounded audit attribution across five connection branches, metadata-only native
-AI role bindings and existing Access Analyzer evidence. The catalog has 36 checks
-(29 default and six opt-in governance checks). It also includes explicit check,
-account, OU and resource selectors, S3 account safeguard context, CloudTrail
-management/source exclusions, scan-local collection measurements, successful
-trail read reuse and safer partial collection. Measurements count SDK invocations
-separately from HTTP retries; `--stats` remains elapsed/result counts. Synthetic
-benchmarks do not establish live AWS performance. Collection remains read-only.
-
-Version 0.1.5, dated 2026-09-16, adds explicit single/multiple-region selection,
-per-region coverage in all reports, expected-account verification, per-request
-timeouts and reusable snapshot saving during scans. IAM/S3 are collected once per
-account; identical repeated findings are deduplicated. New offline discovery
-commands explain checks and diagnose installation issues. Terminal output shares
-one palette with color controls, compact summaries, stage diagnostics and measured
-duration/count statistics. Existing 28 checks, SDK authentication, organization
-scanning, offline evaluation and report formats remain supported. Collection stays
-sequential; this release does not claim new security rules or measured API-call
-performance improvements. Version 0.1.0 remains the original release baseline.
-
-Recent changes simplify installation from a clone, add the convenience update command, organize terminal findings into severity-ordered cards, and make standalone HTML reports investigation-oriented. Untrusted terminal control and directional formatting characters are shown as visible escapes in terminal results and CLI file messages. JSON and HTML retain the original data. Synthetic examples and deterministic tests are public; development planning and generated reports remain excluded, and test/example files are not included in package archives.
+The [changelog](changelog.md) has what changed in every version. The
+[releases on GitHub](https://github.com/0gulcandogann/awsherlock/releases) say what to know before an upgrade.

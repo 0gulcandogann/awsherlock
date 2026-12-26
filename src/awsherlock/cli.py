@@ -128,7 +128,8 @@ def main(
         raise typer.Exit()
     if ctx.invoked_subcommand is None:
         if opens_screen():
-            from awsherlock.screen.app import UPDATE, run_screen
+            from awsherlock.screen.app import run_screen
+            from awsherlock.screen.settings import UPDATE
 
             starts = {"resume": resume, "continue": go_on, "demo": demo}
             start = next((name for name, wanted in starts.items() if wanted), None)

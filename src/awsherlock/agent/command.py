@@ -21,6 +21,7 @@ DESTINATIONS = {
     "codex": "OpenAI Codex",
     "kiro": "Kiro",
 }
+ANSWERERS = {**DESTINATIONS, "claude": "Claude Code"}
 _ACTIVITY = {
     "list_findings": "Reading findings",
     "get_finding": "Reading a finding",
