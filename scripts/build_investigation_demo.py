@@ -186,7 +186,7 @@ def build() -> Snapshot:
         started_at=datetime(2026, 10, 7, tzinfo=timezone.utc),
         account_id=ACCOUNT,
         region=REGION,
-        version="0.24.0",
+        version="0.25.0",
     )
     return Snapshot(metadata, services, [runs_as(fn, fn_role), runs_as(vm, vm_role)], 2)
 
