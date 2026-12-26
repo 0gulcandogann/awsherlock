@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Leads know a powerful role by all its policies: its own, those of your company and those of AWS. Before, only
+  `AdministratorAccess` or `PowerUserAccess` counted for a function or a build, and only the role's own policies for an
+  instance. A role that could make itself administrator counts too, as `/paths` shows it. "Start here" follows.
+- `/scan` says which services it did not read, and `/scan all` reads all 22. In CI it is `--services all`.
+- `/findings` takes a region, a check or a part of a resource name, and several words. An unknown word is no longer
+  answered with "No findings".
+- `/fix` after an item of `/load`, `/cicd` or `/paths` showed the commands of a lead that was open before.
+- The fix for a volume that is not encrypted no longer changes the setting of the region. Its Undo could switch off a
+  protection that was on before.
+- `/load` measures 200 resources of a kind instead of 50, and `/load all` every one. A disk that is nearly full now
+  also says when it will be, and is HIGH if that is less than 8 days away.
+- `/leads` names the resource on a narrow screen too.
 - The reference no longer ends with the notes of v0.1 to v0.6. What they said about new things is in this file now.
 
 ## v0.25.0 — 2026-12-26

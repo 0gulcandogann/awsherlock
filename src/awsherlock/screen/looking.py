@@ -1,5 +1,6 @@
 """The commands that scan and show what was found."""
 
+import sys
 from pathlib import Path
 
 from rich.text import Text
@@ -74,7 +75,7 @@ class Looking:
         try:
             services = parse_services(value) if value else list(DEFAULT_SERVICES)
         except ValueError:
-            self.problem("Unknown service. Example: /scan iam,lambda,s3")
+            self.problem("Unknown service. Example: /scan iam,lambda,s3, or /scan all")
             return
         session = self.session
         session.begin_question()
@@ -83,6 +84,8 @@ class Looking:
             self.previous, self.scans = self.scans, scans
             self.show_first_step()
             self.show_findings(None)
+            if not value and (rest := views.not_read(scans)):
+                self.show(views.not_read_line(rest))
             if self.previous:
                 self.show(
                     Text("/diff shows what changed since the scan before.", style=theme.MUTED)
@@ -111,9 +114,14 @@ class Looking:
         )
 
     def show_findings(self, word: str | None) -> None:
-        self.items, self.shown = views.ordered_findings(self.scans, word), views.PAGE
-        title = f"Findings, {word}" if word else "Findings"
+        found = views.ordered_findings(self.scans, word)
         lived_with = len(views.ordered_findings(self.scans, word, accepted=True))
+        if word and not found and not lived_with:
+            if strange := views.unknown_word(self.scans, word):
+                self.problem(strange)
+                return
+        self.items, self.shown = found, views.PAGE
+        title = f"Findings, {word}" if word else "Findings"
         self.show(views.findings_view(self.items, title, accepted=lived_with))
         try:
             accepted.entries()
@@ -171,6 +179,8 @@ class Looking:
             self.opened = item
             self.show(views.finding_view(item, self.known_since(item)))
             return
+        if isinstance(item, views.WorkflowItem | views.LoadItem | views.PathItem):
+            self.opened = self.opened_lead = None  # /fix has no commands for these.
         if isinstance(item, views.WorkflowItem):
             self.show(views.workflow_view(item))
             return
@@ -244,7 +254,12 @@ class Looking:
         elif item is not None:
             self.opened, findings = item, [item.finding]
         else:
-            self.problem("Name a number from the list, for example /fix 3, or type /fix all.")
+            self.problem(
+                "Name a number from the list, for example /fix 3, or type /fix all."
+                if value
+                else "There are commands for findings and leads only. Open one from /findings or "
+                "/leads, or type /fix all."
+            )
             return
         fixes = [(finding, fix_for(finding)) for finding in findings]
         self.commands_to_copy = "\n".join(call.command() for _, fix in fixes for call in fix.change)
@@ -325,7 +340,8 @@ class Looking:
         if self.in_demo and not value:
             self.show_load(read_measurements(demo.load()))
             return
-        if value:
+        everything = value.lower() == "all"
+        if value and not everything:
             measurements = read_measurements(Path(value.strip("\"'")).expanduser())
             if session is not None:
                 session.loads = {entry.region: entry for entry in measurements}
@@ -341,7 +357,12 @@ class Looking:
             )
             return
         session.begin_question()
-        self.work_on("Measuring load", lambda: session.measure_load(refresh=True), self.show_load)
+        most = sys.maxsize if everything else None
+        self.work_on(
+            "Measuring load",
+            lambda: session.measure_load(refresh=True, limit=most),
+            self.show_load,
+        )
 
     def show_load(self, measurements: list[Measurement]) -> None:
         self.loads = measurements

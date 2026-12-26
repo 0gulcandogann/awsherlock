@@ -283,6 +283,9 @@ def _validate_selection(lead: dict) -> None:
     # The broad role shows on the task definition, or only in the IAM scan.
     if rule.pattern_id == "PUBLIC-ECS-SERVICE-BROAD-ROLE":
         required = (*required, ("AWSH-ECS-004", *BROAD))
+    # AWS-managed policies show on the function or the build, all others only in the IAM scan.
+    if rule.pattern_id in ("LAMBDA-URL-BROAD-ROLE", "PIPELINE-ENTRY-BROAD-ROLE"):
+        required = (required[0], (*required[1], *BROAD))
     if any(not identifiers.intersection(group) for group in required):
         raise InvestigationError("REQUIRED_FINDING_UNAVAILABLE")
     if rule.requires_relationships and not lead["relationships"]:

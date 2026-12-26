@@ -8,9 +8,11 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Callable
 
+from awsherlock.escalation import powerful_roles
 from awsherlock.models import Finding, Relationship, RelationshipType, Resource, ResourceRef
 
 if TYPE_CHECKING:
@@ -380,6 +382,11 @@ class CorrelationContext:
     findings_by_resource: Mapping[FindingResourceKey, tuple[Finding, ...]]
     relationships_from: Mapping[tuple[str, str, str, str, str], tuple[Relationship, ...]]
     relationships_to: Mapping[tuple[str, str, str, str, str], tuple[Relationship, ...]]
+
+    @cached_property
+    def powerful_roles(self) -> frozenset[str]:
+        """Read only when a workload is exposed at all."""
+        return powerful_roles(self.snapshot)
 
     def resource_for(
         self, key: FindingResourceKey, *, resource_type: str, resource_arn: str | None = None

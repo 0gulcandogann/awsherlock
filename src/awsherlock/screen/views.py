@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from difflib import get_close_matches
 import json
 import re
 from typing import Protocol
@@ -24,6 +25,7 @@ from awsherlock.fixes import Call, Fix
 from awsherlock.load.models import LoadFinding, Measurement
 from awsherlock.load.rules import number as number_text, shown_trend, sparkline, trends
 from awsherlock.models import Finding, Severity
+from awsherlock.scanner import SERVICES
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
 from awsherlock.screen.cards import DOTS, Card, meter, stack
@@ -275,7 +277,7 @@ def side(
     rows = [row for scan in scans for row in coverage_rows(scan)]
     partial = sorted({row["service"] for row in rows if row["status"] != "COMPLETE"})
     checked = len({row["service"] for row in rows}) - len(partial)
-    known = [Text(count(checked, "service"), style=INK)]
+    known = [Text(f"{checked + len(partial)} of {len(SERVICES)} services", style=INK)]
     known += [Text(f"{safe(service)} only partly", style=ALERT) for service in partial]
     return stack(*cards, Card("Checked", *known))
 
@@ -338,14 +340,37 @@ def rank(severity: str) -> int:
     return _ORDER[Severity(severity)]
 
 
+_SEVERITIES = {severity.value.lower() for severity in Severity}
+
+
+def _about(word: str, finding: Finding, services: set[str], regions: set[str]) -> bool:
+    """A severity, service or region has only that meaning. Else it is a part of a name."""
+    if word in _SEVERITIES:
+        return word == finding.severity.value.lower()
+    if word in services or word in SERVICES:  # "rds" is not a part of "records".
+        return word == finding.service
+    if word in regions:
+        return word == (finding.region or "global")
+    return word in finding.id.lower() or word in finding.resource_id.lower()
+
+
+def scanned(scans: list[Scan]) -> tuple[set[str], set[str]]:
+    """The services and regions these scans looked at."""
+    services = {row["service"] for scan in scans for row in scan.report.coverage}
+    regions = {finding.region or "global" for scan in scans for finding in scan.report.findings}
+    return services, regions | {scan.snapshot.metadata.region or "global" for scan in scans}
+
+
 def ordered_findings(
     scans: list[Scan], word: str | None = None, *, accepted: bool = False
 ) -> list[FindingItem]:
-    """Most severe first, without the accepted ones or only those.
+    """Most severe first, without the accepted ones or only those. Every word has to fit.
 
     A global finding repeated in several regions appears once.
     """
     items, seen = [], set()
+    words = (word or "").split()
+    services, regions = scanned(scans) if words else (set(), set())
     for scan in scans:
         for index, finding in enumerate(scan.report.findings):
             entry = scan.report.suppression_matches.get(index)
@@ -353,9 +378,27 @@ def ordered_findings(
             if key in seen or (entry is not None) is not accepted:
                 continue
             seen.add(key)
-            if word in (None, finding.severity.value.lower(), finding.service):
+            if all(_about(part, finding, services, regions) for part in words):
                 items.append(FindingItem(scan, finding, entry))
     return sorted(items, key=lambda item: _ORDER[item.finding.severity])
+
+
+def unknown_word(scans: list[Scan], word: str) -> str | None:
+    """What to say about a filter that fits nothing. A known word may simply have no findings."""
+    services, regions = scanned(scans)
+    known = _SEVERITIES | services | regions
+    strange = [part for part in word.split() if part not in known]
+    strange = [part for part in strange if not ordered_findings(scans, part)]
+    if not strange:
+        return None
+    if strange[0] in SERVICES:
+        return f"{strange[0]} was not scanned. /scan {strange[0]} reads it."
+    near = get_close_matches(strange[0], sorted(known), n=1)
+    guess = f" Did you mean {near[0]}?" if near else ""
+    return (
+        f'Nothing here has "{strange[0]}" in its name.{guess} A filter is a severity, a service, '
+        "a region, a check or a part of a name, for example /findings high s3."
+    )
 
 
 def tally(items: list[FindingItem]) -> Text:
@@ -795,7 +838,7 @@ def leads_view(items: list[LeadItem]) -> RenderableType:
             "Leads",
             Text(
                 "No findings belong together on one resource and its role. Leads need iam "
-                "in the same scan as lambda, ec2 or codebuild.",
+                "in the same scan as lambda, ec2, ecs or codebuild.",
                 style=MUTED,
             ),
         )
@@ -805,7 +848,8 @@ def leads_view(items: list[LeadItem]) -> RenderableType:
         priority = item.lead["priority"]
         title, pattern = safe(item.lead["title"]), safe(item.lead["pattern_id"])
         body = Text(title, style=INK)
-        body.append(f"\n{pattern}", style=MUTED)
+        subject = safe(item.lead["subjects"][0]["resource_id"])
+        body.append(f"\n{subject}  {pattern}", style=MUTED)
         dot = label(Severity(priority))
         table.add_row(str(number), dot, body)
         related = [*item.lead["subjects"], *item.lead["related_resources"]]
@@ -1064,7 +1108,24 @@ def coverage_view(
         note += "\nWhat was not checked can still have a problem."
         first = "/profile to leave this saved scan, then " if saved else ""
         note += f"\nTo scan again, type {first}/scan {safe(gaps[0].service)}."
-    return section("Coverage", table, *lines, Text(f"\n{note}", style=MUTED))
+    rest = [] if only else not_read(scans)
+    left_out = [Text(), not_read_line(rest, saved=saved)] if rest else []
+    return section("Coverage", table, *lines, *left_out, Text(f"\n{note}", style=MUTED))
+
+
+def not_read(scans: list[Scan]) -> list[str]:
+    """The services that no scan on the page looked at."""
+    looked = {row["service"] for scan in scans for row in scan.report.coverage}
+    return [service for service in SERVICES if service not in looked]
+
+
+def not_read_line(services: list[str], *, saved: bool = False) -> RenderableType:
+    text = Text(f"Not read: {', '.join(services)}. ", style=MUTED)
+    if saved:
+        return text
+    return text.append("/scan all", style=f"bold {PURPLE}").append(
+        f" reads all {len(SERVICES)} services.", style=MUTED
+    )
 
 
 def _some(names: Sequence[str], most: int = 4) -> str:

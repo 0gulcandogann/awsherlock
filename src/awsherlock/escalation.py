@@ -242,6 +242,13 @@ class _Policies:
             "s3:AwsherlockProbe", "probe"
         )
 
+    @property
+    def nearly_everything(self) -> bool:
+        """Such as PowerUserAccess: anything but managing identities."""
+        return self.allows("s3:AwsherlockProbe", "probe") and self.allows(
+            "ec2:AwsherlockProbe", "probe"
+        )
+
 
 def _running_as(snapshot: Snapshot, roles: set[str | None]) -> dict[str, list[tuple[str, str]]]:
     """Functions and instances whose role is one of these, as ARN and name."""
@@ -253,18 +260,38 @@ def _running_as(snapshot: Snapshot, roles: set[str | None]) -> dict[str, list[tu
     return found
 
 
-def escalation_paths(snapshot: Snapshot) -> Paths:
-    collection = snapshot.services.get("iam")
-    if collection is None:
-        return Paths((), (), ())
-    resources = collection.resources
+def _identities(resources: list[Resource]) -> tuple[list[Resource], dict[int, _Policies]]:
     documents = {
         item.resource_arn: [_Statement(data) for data in item.data["statements"]]
         for item in resources
         if item.resource_type == "policy" and "statements" in item.data
     }
     identities = [item for item in resources if item.resource_type in ("user", "role", "group")]
-    policies = {id(item): _Policies(item, documents) for item in identities}
+    return identities, {id(item): _Policies(item, documents) for item in identities}
+
+
+def powerful_roles(snapshot: Snapshot) -> frozenset[str]:
+    """ARNs of roles that may do nearly everything, or could make themselves administrator."""
+    collection = snapshot.services.get("iam")
+    if collection is None:
+        return frozenset()
+    identities, policies = _identities(collection.resources)
+    roles = [item for item in identities if item.resource_type == "role" and item.resource_arn]
+    wide = {
+        item.resource_arn
+        for item in roles
+        if policies[id(item)].administrator or policies[id(item)].nearly_everything
+    }
+    return frozenset(
+        wide | {path.identity.resource_arn for path in escalation_paths(snapshot).found}
+    )
+
+
+def escalation_paths(snapshot: Snapshot) -> Paths:
+    collection = snapshot.services.get("iam")
+    if collection is None:
+        return Paths((), (), ())
+    identities, policies = _identities(collection.resources)
     admins = [item for item in identities if policies[id(item)].administrator]
     admin_arns = {item.resource_arn for item in admins}
     workloads = _running_as(snapshot, admin_arns)
