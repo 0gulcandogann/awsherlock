@@ -127,16 +127,32 @@ class Settings:
         )
 
     def command_theme(self, value: str) -> None:
-        choice = value.lower() or ("light" if self.night else "dark")
-        if choice not in {"dark", "light"}:
-            self.problem("Type /theme dark or /theme light.")
+        choice = value.lower() or ("light" if self.look.night else "dark")
+        kept = True
+        if night.is_color(choice):  # The background of a terminal that does not tell it.
+            self.terminal = choice.upper()
+            kept, choice = night.write_setting("background", self.terminal), "auto"
+        elif choice not in {"auto", "dark", "light"}:
+            self.problem(
+                "Type /theme auto, /theme dark or /theme light, or the background of your "
+                "terminal, for example /theme #1E1E1E."
+            )
             return
-        self.night = choice == "dark"
-        kept = night.remember(self.night)
+        self.wear(choice)
+        kept = night.remember(choice) and kept
         for widget in self.screen.walk_children(with_self=True):
             widget.refresh()
         ending = "It stays for next time." if kept else "It could not be saved for next time."
-        self.show(views.notice(f"{choice.capitalize()} theme. {ending}"))
+        if choice != "auto":
+            about = f"{choice.capitalize()} theme."
+        elif self.terminal:
+            about = "The theme matches your terminal."
+        else:
+            about = (
+                "This terminal does not tell its color. Type its background once, for example "
+                "/theme #1E1E1E, and the theme matches it."
+            )
+        self.show(views.notice(f"{about} {ending}"))
 
     def command_help(self, value: str) -> None:
         self.show(views.help_view(everything=value.lower() == "all"))

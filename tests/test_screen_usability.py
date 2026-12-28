@@ -392,9 +392,9 @@ async def test_tab_and_arrows_choose_a_value_but_enter_sends_what_was_typed(scre
     assert prompt.value == "/profile production"
     app.set_prompt("/theme ")
     await screen.pilot.pause()
-    await screen.pilot.press("down", "enter")
+    await screen.pilot.press("down", "down", "enter")
     await screen.pilot.pause()
-    assert app.night and app.history[-1] == "/theme dark"
+    assert app.look.night and app.history[-1] == "/theme dark"
     app.set_prompt("/scan nothing")
     await screen.pilot.pause()
     await screen.pilot.press("enter")
