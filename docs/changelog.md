@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The screen shows the background of your terminal instead of painting its own, and picks dark or light text to
+  suit it. Purple and orange stay. `/theme auto` goes back to this after `/theme dark` or `/theme light`.
+- Some terminals do not tell their background, for example those that use the console layer built into Windows. There
+  the screen looks as before until you type the color once, such as `/theme #1E1E1E`.
+- In WSL and in terminals with 256 colors, boxes were yellow and the particles green and pink. In WSL the screen now
+  uses every color, and with 256 it chooses tones that stay orange and purple.
+
 ## v0.26.0 — 2026-12-26
 
 - Leads know a powerful role by all its policies: its own, those of your company and those of AWS. Before, only

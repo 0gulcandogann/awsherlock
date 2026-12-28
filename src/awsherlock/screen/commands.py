@@ -48,7 +48,7 @@ GROUPS = (
             ("/model", "Choose who answers, from the AI plans on this computer"),
             ("/profile", "Show or change the AWS profile"),
             ("/region", "Change the regions, for example eu-west-1,us-east-1"),
-            ("/theme", "Switch between light and dark"),
+            ("/theme", "Match the terminal (auto), or choose dark or light"),
             ("/update", "Install the newest version and leave"),
         ),
     ),

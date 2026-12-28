@@ -52,10 +52,28 @@ _TONES = (
 )
 
 
+# The same clouds where a terminal has only 256 colors. The closest color to a pale orange is a
+# yellow there and to a pale purple a pink, so each cloud chooses from tones of its own.
+_FEW = (
+    (
+        ("#D75F00", "#D7875F", "#D7AF87", "#FFD7AF"),
+        ("#5F00AF", "#8700D7", "#875FD7", "#AF87D7", "#D7AFFF", "#D7D7FF"),
+    ),
+    (
+        ("#FF875F", "#D7875F", "#AF5F00", "#875F5F", "#444444"),
+        ("#AF87FF", "#875FD7", "#5F5FAF", "#5F5F87", "#444444"),
+    ),
+)
+
+
+def _closest(color: RGB, tones: tuple[str, ...]) -> RGB:
+    return min(map(_rgb, tones), key=lambda tone: sum((a - b) ** 2 for a, b in zip(tone, color)))
+
+
 @lru_cache(maxsize=64)
-def pens(night: bool, faint: int) -> tuple[Pen, ...]:
-    """Every pen, mixed into the paper by faint percent."""
-    paper = _rgb(NIGHT[PAPER] if night else PAPER)
+def pens(night: bool, faint: int, paper: str | None = None, few: bool = False) -> tuple[Pen, ...]:
+    """Every pen, mixed into the paper by faint percent. Few is a terminal with 256 colors."""
+    paper = _rgb(paper or (NIGHT[PAPER] if night else PAPER))
     share = faint / 100
     made: list[Pen] = []
     ramps = []
@@ -71,15 +89,20 @@ def pens(night: bool, faint: int) -> tuple[Pen, ...]:
                 for place in (index / (_TONE_COUNT - 1) for index in range(_TONE_COUNT))
             ]
         )
-    for ramp in ramps:
+
+    def faded(tone: RGB, side: int) -> RGB:
+        mixed = _mix(tone, paper, share)
+        return _closest(mixed, _FEW[night][side]) if few and share < 1 else mixed
+
+    for side, ramp in enumerate(ramps):
         for tone in ramp:
             for glow in range(_GLOWS):
                 # The glow goes first, so nothing blocky is left behind an answer.
-                behind = _mix(paper, tone, glow * 0.11 * max(0.0, 1 - 2 * share))
-                made.append((_mix(tone, paper, share), behind))
-    for ramp in ramps:
+                strength = 0 if few else glow * 0.11 * max(0.0, 1 - 2 * share)
+                made.append((faded(tone, side), _mix(paper, tone, strength)))
+    for side, ramp in enumerate(ramps):
         for tone in (ramp[1], ramp[3], ramp[5]):
-            made.append((_mix(tone, paper, share), paper))
+            made.append((faded(tone, side), paper))
     orange, purple = (_rgb(NIGHT[value] if night else value) for value in (ORANGE, PURPLE))
     made += [(orange, paper), (purple, paper)]
     made += [(_mix(orange, paper, 0.35), paper), (_mix(purple, paper, 0.35), paper)]

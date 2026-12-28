@@ -1,5 +1,6 @@
 """The harness screen: one page, one prompt, read-only scans and optional questions."""
 
+import os
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
@@ -18,7 +19,6 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Resize
 from textual.filter import LineFilter
-from textual.color import Color
 from textual.geometry import Region, Size
 from textual.strip import Strip
 from textual.theme import Theme
@@ -39,7 +39,7 @@ from awsherlock.aws.profiles import list_profiles
 from awsherlock.aws.sdk import boto3
 from awsherlock.branding import terminal_text
 from awsherlock.load.models import Measurement
-from awsherlock.screen import cards, complete, night, recall, sessions, theme, views
+from awsherlock.screen import cards, complete, night, recall, sessions, surroundings, theme, views
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.commands import COMMANDS
 from awsherlock.agent.command import ANSWERERS
@@ -79,8 +79,17 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         Binding("ctrl+c", "interrupt", show=False),
     ]
 
-    def __init__(self, *, profile: str | None = None, start: str | None = None) -> None:
-        """`start` is "resume" to choose an earlier session, or "continue" for the last one."""
+    def __init__(
+        self,
+        *,
+        profile: str | None = None,
+        start: str | None = None,
+        terminal: str | None = None,
+    ) -> None:
+        """`start` is "resume" to choose an earlier session, or "continue" for the last one.
+
+        `terminal` is the background of the terminal, if it told.
+        """
         super().__init__()
         self.profile = profile
         self.regions: list[str] = []
@@ -139,8 +148,8 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         self.draft = ""  # What was typed before looking at older lines.
         self.entries: dict[str, complete.Entry] = {}  # What the menu offers now.
         self._interrupted = -10.0
-        self.night = night.remembered()
-        self._night = night.Night()
+        self.terminal = terminal
+        self.wear(night.choice())
         self.commands: dict[str, Callable[[str], None]] = {
             "/demo": self.command_demo,
             "/scan": self.command_scan,
@@ -184,13 +193,22 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         return HarnessScreen(self.paint)
 
     def paint(self, y: int, line: dict[int, Strip | None], span: tuple[int, int]) -> None:
-        paper = theme.NIGHT[theme.PAPER] if self.night else theme.PAPER
-        self.backdrop.night, self.backdrop.colorless = self.night, self.no_color
-        self.backdrop.paint(y, line, Color.parse(paper).rgb, span)
+        self.backdrop.look, self.backdrop.colorless = self.look, self.no_color
+        self.backdrop.few = self.few_colors
+        self.backdrop.paint(y, line, span)
+
+    @property
+    def few_colors(self) -> bool:
+        return not self.is_headless and self.console.color_system in ("256", "standard")
+
+    def wear(self, choice: str) -> None:
+        """Choose the colors: dark, light, or auto, which matches the terminal."""
+        self.look = night.look(choice, self.terminal, few=self.few_colors)
+        self._recolor = None if self.look == night.LIGHT else night.Recolor(self.look)
 
     def get_line_filters(self) -> Sequence[LineFilter]:
         filters = super().get_line_filters()
-        return [*filters, self._night] if self.night else filters
+        return [*filters, self._recolor] if self._recolor else filters
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="page", classes="home"):
@@ -501,7 +519,7 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         elif command == "/help":
             found = [("all", "every command and the keys")]
         elif command == "/theme":
-            found = [("dark", ""), ("light", "")]
+            found = [("auto", "matches your terminal"), ("dark", ""), ("light", "")]
         elif command == "/resume":
             found = [
                 (str(number), views.session_line(session, time()))
@@ -835,7 +853,8 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
 
 def run_screen(profile: str | None = None, start: str | None = None) -> str | None:
     """Show the screen until the person leaves. Returns UPDATE when they want the new version."""
-    app = HarnessApp(profile=profile, start=start)
+    surroundings.name_all_colors(os.environ)
+    app = HarnessApp(profile=profile, start=start, terminal=surroundings.ask() or night.told())
     result = app.run()
     if app.kept:
         print("Go on with this session: awsherlock --continue")

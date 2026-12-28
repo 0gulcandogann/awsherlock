@@ -98,7 +98,7 @@ async def test_a_no_is_remembered(screen):
 
 @screen()
 async def test_no_deletes_what_was_kept_and_leaves_the_theme(screen):
-    night.remember(True)
+    night.remember("dark")
     old = night.SETTINGS.with_name("scans")  # What an older version kept.
     old.mkdir()
     (old / "x.json").write_text("[]")
@@ -108,7 +108,7 @@ async def test_no_deletes_what_was_kept_and_leaves_the_theme(screen):
     await screen.enter("/keep off")
     assert "those that were are deleted" in page(screen) and not old.exists()
     assert not night.SETTINGS.with_name("sessions").exists()
-    assert night.remembered()  # Another choice in the same file.
+    assert night.choice() == "dark"  # Another choice in the same file.
     await screen.enter("/scan")
     assert files() == []
 

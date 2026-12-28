@@ -595,30 +595,30 @@ def drawn(app):
 async def test_dark_theme_recolors_the_whole_page_and_is_remembered(screen):
     await screen.enter(f"/open {DEMO}")
     light = drawn(screen.app)
-    assert theme.PAPER in light and night.remembered() is False
+    assert theme.PAPER in light and night.choice() == "auto"
     await screen.enter("/theme dark")
     dark = drawn(screen.app)
     assert not dark & {theme.PAPER, theme.INK, theme.PURPLE, theme.ALERT}
     assert {theme.NIGHT[theme.PAPER], theme.NIGHT[theme.INK], theme.NIGHT[theme.ALERT]} <= dark
-    assert night.remembered() is True and HarnessApp().night is True
+    assert night.choice() == "dark" and HarnessApp().look.night
     await screen.enter("/theme")  # Without a word it switches.
-    assert theme.PAPER in drawn(screen.app) and night.remembered() is False
+    assert theme.PAPER in drawn(screen.app) and night.choice() == "light"
     await screen.enter("/theme blue")
-    assert "/theme dark or /theme light" in screen.page() and screen.app.night is False
+    assert "/theme dark or /theme light" in screen.page() and not screen.app.look.night
 
 
 @pytest.mark.parametrize("content", ["", "[]", "{}", "not json", '{"theme": 1}'])
-def test_unreadable_theme_choice_means_light(content):
+def test_unreadable_theme_choice_matches_the_terminal(content):
     night.SETTINGS.parent.mkdir()
     night.SETTINGS.write_text(content)
-    assert night.remembered() is False
+    assert night.choice() == "auto"
 
 
 def test_theme_choice_that_cannot_be_saved_is_reported(monkeypatch, tmp_path):
     blocker = tmp_path / "file"
     blocker.write_text("")
     monkeypatch.setattr(night, "SETTINGS", blocker / "screen.json")
-    assert night.remember(True) is False
+    assert night.remember("dark") is False
 
 
 def test_night_colors_keep_text_readable():
@@ -1228,9 +1228,9 @@ async def test_every_row_is_sent_again_in_turn(screen):
     app, repaired = screen.app, set()
     paint = app.backdrop.paint
 
-    def watch(y, line, paper, span):
+    def watch(y, line, span):
         repaired.add(y)
-        paint(y, line, paper, span)
+        paint(y, line, span)
 
     app.backdrop.paint = watch
     for _ in range(300):
@@ -1243,9 +1243,8 @@ async def test_every_row_is_sent_again_in_turn(screen):
 def test_wide_letters_keep_their_room():
     backdrop = Backdrop()
     backdrop.fit(40, 20, Region(0, 2, 40, 7))
-    paper = tuple(Color.parse(theme.PAPER).triplet)
     line = {0: Strip([Segment("日本 " + " " * 35, Style(bgcolor=theme.PAPER))])}
-    backdrop.paint(0, line, paper, (0, 40))
+    backdrop.paint(0, line, (0, 40))
     assert line[0].cell_length == 40 and line[0].text.startswith("日本")
     assert list(backdrop._used[0][:5]) == [1, 1, 1, 1, 0] and not any(backdrop._open[0][:6])
 

@@ -214,7 +214,8 @@ it shows the account, the model and what is known so far.
 | `/model codex`, `claude`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model. The choice is kept in `~/.awsherlock/screen.json` |
 | `/claude` | Open your Claude Code with these scans, then come back |
 | `/goal what you want` | [Let the model work until it is done](#let-the-model-work-towards-a-goal). `/goal` shows how it stands, `/goal pause`, `resume` and `clear` hold it, go on and end it |
-| `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
+| `/theme auto`, `/theme dark` or `/theme light` | Match your terminal, which is the default, or choose. `/theme` alone switches. The choice is kept in `~/.awsherlock/screen.json` |
+| `/theme #1E1E1E` | Name the background of a terminal that does not tell it. Kept in the same file |
 | `/update` | Install the newest version and leave |
 | `/resume`, `/new` | Go on with an earlier session, or start an empty one |
 | `/keep on` or `/keep off` | Whether sessions stay on this computer |
