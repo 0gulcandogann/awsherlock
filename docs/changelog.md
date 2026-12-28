@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.26.1 — 2026-12-29
 
 - The screen shows the background of your terminal instead of painting its own, and picks dark or light text to
   suit it. Purple and orange stay. `/theme auto` goes back to this after `/theme dark` or `/theme light`.
