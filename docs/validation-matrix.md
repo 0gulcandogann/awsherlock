@@ -3,7 +3,7 @@
 [README](../README.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 78 registered checks: 40 default, six opt-in
+evaluation pipeline. There are 82 registered checks: 44 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
 one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks,
 two opt-in CodePipeline checks and 17 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer. A bounded v0.3.0 live pilot exercised empty RDS and
@@ -84,6 +84,9 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-IAM-015 | `password_policy`: fewer than 14 characters | `iam:GetAccountPasswordPolicy` | No policy, or length 13 / length 14 | Applies to IAM users only; whether any has a password is not considered |
 | AWSH-IAM-016 | `password_policy`: fewer than 24 passwords remembered | `iam:GetAccountPasswordPolicy` | No reuse prevention / 24 | Applies to IAM users only |
 | AWSH-IAM-017 | `attached` or `statements` of a user is not empty | `iam:GetAccountAuthorizationDetails` | User with a policy of its own / user with groups only | What the policies allow does not matter |
+| AWSH-IAM-018 | `trust`: everybody, or GitHub without a named owner | None | `repo:*`, no `sub` condition or principal `*` / `repo:acme/shop:*` | Whether the GitHub owner still exists is not checked; other identity providers are not judged |
+| AWSH-IAM-019 | `trust`: GitHub with a wildcard for the repository | None | `repo:acme/*` / `repo:acme/shop:*` | Who may write to those repositories is not known |
+| AWSH-IAM-020 | `trust`: another account and no condition | None | Account root or role of another account / with `sts:ExternalId` or `aws:PrincipalOrgID` | Whether the account is yours or a vendor's is not known |
 
 ## EC2 — regional configuration
 
@@ -108,7 +111,8 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-LAMBDA-002 | `role_policies` contains AWS-managed AdministratorAccess or PowerUserAccess | `iam:ListAttachedRolePolicies` + Lambda bundle | Execution role with either policy / task-specific attachment | Inline/custom policies require separate IAM review; no permission simulation |
 | AWSH-LAMBDA-003 | `runtime` has deprecated true | Lambda bundle | Runtime deprecated in local catalogue on evaluation date / recognized nondeprecated runtime | Catalogue dated 2026-09-15; compare current AWS schedule independently. Images/unknown runtimes remain incomplete; do not create obsolete runtimes merely for the pilot |
 | AWSH-SECRET-001 | `rotation` is false | Secrets bundle | Rotation disabled / enabled | No rotation execution or secret-value read |
-| AWSH-SECRET-002 | Allow `policy` has broad principal | `secretsmanager:GetResourcePolicy` + Secrets bundle | Broad Allow principal / restricted principal or confirmed no policy | Conditions/denies not simulated; never retrieve secret values |
+| AWSH-LAMBDA-004 | `secret_like_names` is not empty | Lambda bundle, and `kms:Decrypt` for variables with a key of your own | Variable `DB_PASSWORD` / `STAGE` or `TOKEN_URL` | Names only; what the variable holds is never kept |
+| AWSH-SECRET-002 | Allow `policy` has broad principal and no condition | `secretsmanager:GetResourcePolicy` + Secrets bundle | Broad Allow principal / restricted principal or confirmed no policy | Conditions/denies not simulated; never retrieve secret values |
 | AWSH-SECRET-003 | Custom-key `encryption` state is not Enabled | `kms:DescribeKey` + Secrets bundle | Custom key Disabled / Enabled or AWS-managed default | Key state only; no decrypt/permission test |
 
 ## CloudTrail and KMS — regional configuration
@@ -121,7 +125,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-CT-004 | `management_events` false or known `management_excluded_sources` nonempty | CloudTrail bundle | Management events excluded, or supported KMS/RDS Data API source exclusions / management included with known empty source exclusions | Basic and supported advanced selectors only; read/write restrictions can remain. Unknown restrictive shapes remain partial; old positive facts without source context cannot complete evaluation |
 | AWSH-CT-005 | `kms_encrypted` is false | `cloudtrail:DescribeTrails` | Trail without / with a KMS key | Only whether there is a key; its policy is not checked |
 | AWSH-KMS-001 | Eligible `rotation` has enabled false | `kms:GetKeyRotationStatus` + KMS bundle | Enabled customer-managed symmetric AWS_KMS encryption key with rotation off / rotation on | AWS-managed/imported/asymmetric/disabled keys outside automatic-rotation scope; absence of finding on excluded keys is not a tested negative |
-| AWSH-KMS-002 | Customer-key Allow `policy` contains broad principal | `kms:GetKeyPolicy` + KMS bundle | Broad Allow principal / restricted principal or standard account-root delegation | Resource * alone does not trigger. Conditions/denies not simulated; AWS-managed policies skipped |
+| AWSH-KMS-002 | Customer-key Allow `policy` contains broad principal and no condition | `kms:GetKeyPolicy` + KMS bundle | Broad Allow principal / restricted principal or standard account-root delegation | Resource * alone does not trigger. Conditions/denies not simulated; AWS-managed policies skipped |
 
 ## RDS — opt-in snapshot sharing and DB instance encryption
 

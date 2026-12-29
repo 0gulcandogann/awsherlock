@@ -13,6 +13,7 @@ from awsherlock.collectors.common import (
     CollectionResult,
     InvalidResponse,
     age_days,
+    collect_fact,
     error_message,
     is_gone,
     items,
@@ -21,6 +22,7 @@ from awsherlock.collectors.common import (
 )
 from awsherlock.iam_facts import policy_statements
 from awsherlock.models import Resource
+from awsherlock.trust_facts import entrances
 
 
 def _resource(context: ScanContext, kind: str, name: str, arn: str | None, data: dict) -> Resource:
@@ -144,6 +146,14 @@ def _read_entry(
             resource.data["statements"] = statements
         except AWS_ERRORS as error:
             result.issues.append(CollectionIssue(name, "PolicyNormalization", error_message(error)))
+        if kind == "role":
+            collect_fact(
+                result,
+                resource,
+                "trust",
+                "TrustPolicy",
+                lambda: entrances(entry.get("AssumeRolePolicyDocument"), context.account_id),
+            )
         if kind == "user":
             _user_credentials(client, context, resource, result, now)
     except AWS_ERRORS as error:

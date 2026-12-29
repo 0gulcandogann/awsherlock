@@ -15,7 +15,7 @@ from awsherlock.collectors.iam import collect_iam
 from awsherlock.iam_facts import policy_statements
 from awsherlock.models import Resource
 from awsherlock.rules.iam import IAM_RULES
-from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY
+from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY, TRUST
 from test_s3 import aws_error
 
 NOW = datetime(2026, 9, 15, tzinfo=timezone.utc)
@@ -220,6 +220,7 @@ def test_an_omitted_inline_policy_list_means_none(context, key, name):
         f"{name}Name": "alice",
         "Arn": f"arn:aws:iam::123456789012:{name.lower()}/alice",
         "AttachedManagedPolicies": [],
+        "AssumeRolePolicyDocument": TRUST,
     }
     paginate = context.session.client.return_value.get_paginator.side_effect
     context.session.client.return_value.get_paginator.side_effect = lambda operation: (

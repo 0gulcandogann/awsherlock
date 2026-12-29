@@ -1,4 +1,4 @@
-"""Regional Lambda metadata, no function code or environment values exported."""
+"""Regional Lambda metadata, no function code or values of variables kept."""
 
 from datetime import date
 from typing import Any
@@ -19,6 +19,7 @@ from awsherlock.collectors.common import (
     side_by_side,
     text_field,
 )
+from awsherlock.collectors.codebuild import is_secret_name
 from awsherlock.collectors.pipeline_roles import runs_as
 from awsherlock.models import Resource
 from awsherlock.runtime_catalog import runtime_fact
@@ -97,6 +98,16 @@ def _read_function(
             return auth
 
         collect_fact(result, resource, "urls", "ListFunctionUrlConfigs", urls)
+
+        def secret_like_names():
+            environment = function.get("Environment", {})
+            variables = environment.get("Variables", {}) if isinstance(environment, dict) else None
+            # Without the right to use its key AWS sends an error in place of the variables.
+            if not isinstance(variables, dict) or "Error" in environment:
+                raise InvalidResponse()
+            return sorted(name for name in variables if is_secret_name(text_field(name)))
+
+        collect_fact(result, resource, "secret_like_names", "FunctionVariables", secret_like_names)
 
         def role_policies():
             role = text_field(function.get("Role"))

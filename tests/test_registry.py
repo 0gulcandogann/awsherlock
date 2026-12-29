@@ -41,12 +41,12 @@ EXPECTED_SERVICES = (
     "efs",
     "accessanalyzer",
 )
-EXPECTED_COUNTS = (17, 6, 10, 3, 3, 5, 2, 5, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2, 1, 1)
+EXPECTED_COUNTS = (20, 6, 10, 4, 3, 5, 2, 5, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2, 1, 1)
 EXPECTED_IDS = (
-    *(f"AWSH-IAM-{number:03}" for number in range(1, 18)),
+    *(f"AWSH-IAM-{number:03}" for number in range(1, 21)),
     *(f"AWSH-S3-{number:03}" for number in range(1, 7)),
     *(f"AWSH-EC2-{number:03}" for number in range(1, 11)),
-    *(f"AWSH-LAMBDA-{number:03}" for number in range(1, 4)),
+    *(f"AWSH-LAMBDA-{number:03}" for number in range(1, 5)),
     *(f"AWSH-SECRET-{number:03}" for number in range(1, 4)),
     *(f"AWSH-CT-{number:03}" for number in range(1, 6)),
     *(f"AWSH-KMS-{number:03}" for number in range(1, 3)),
@@ -492,10 +492,11 @@ def _runtime_parity_resources() -> dict[str, Resource]:
                 "catalog_date": "2026-09-15",
                 "evaluated_on": "2026-10-07",
             },
+            "secret_like_names": ["DB_PASSWORD"],
         },
         service="lambda",
     )
-    cases.update({f"AWSH-LAMBDA-{number:03}": function for number in range(1, 4)})
+    cases.update({f"AWSH-LAMBDA-{number:03}": function for number in range(1, 5)})
     secret = _resource(
         "secret",
         {
@@ -548,6 +549,13 @@ def _runtime_parity_resources() -> dict[str, Resource]:
         },
         service="kms",
     )
+    entrances = [("anyone", "none"), ("github", "organization"), ("account", "none")]
+    for number, (kind, limit) in enumerate(entrances, 18):
+        cases[f"AWSH-IAM-{number:03}"] = _resource(
+            "role",
+            {"trust": [{"kind": kind, "who": "somebody", "limit": limit, "names": []}]},
+            service="iam",
+        )
     cases["AWSH-RDS-001"] = _resource("db-snapshot", {"restore_public": True}, service="rds")
     rds_instance = _resource(
         "db-instance",

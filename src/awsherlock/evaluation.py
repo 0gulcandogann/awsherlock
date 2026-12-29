@@ -150,6 +150,7 @@ def lambda_missing_fact_issue(
         "urls": "ListFunctionUrlConfigs",
         "role_policies": "ListAttachedRolePolicies",
         "runtime": "ManagedRuntime (images/unknown runtimes not scanned)",
+        "secret_like_names": "FunctionVariables",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -332,6 +333,7 @@ def iam_missing_fact_issue(
         "root_keys": "GetAccountSummary",
         "root_mfa": "GetAccountSummary",
         "password_policy": "GetAccountPasswordPolicy",
+        "trust": "TrustPolicy",
     }.get(fact)
     failed = operation is not None and any(
         issue.operation == operation and issue.resource_id == resource.resource_id

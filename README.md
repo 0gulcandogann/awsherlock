@@ -122,7 +122,7 @@ AWS's price page. Questions to a model count against your plan, or are billed by
 
 ## When another tool is the better choice
 
-AWSherlock has 78 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
+AWSherlock has 82 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
 audit, use [Prowler](https://github.com/prowler-cloud/prowler), which listed 662 checks and 50 frameworks
 for AWS in December 2026. AWSherlock is for the question after that: which of these belong together, and
 where do I start?

@@ -6,6 +6,7 @@ import re
 from awsherlock.models import Finding, Resource, Severity
 from awsherlock.rules.identity import IDENTITY_RULES
 from awsherlock.rules.settings import PASSWORD_RULES
+from awsherlock.rules.trust import TRUST_RULES
 
 # AWS requires a wildcard below these resources, so it does not widen the policy: the objects
 # of one bucket, the streams of one log group, the indexes of one table, and the random
@@ -268,4 +269,4 @@ class DirectPolicyRule:
 
 
 DIRECT_RULES = (DirectPolicyRule(),)
-IAM_RULES += IDENTITY_RULES + ROOT_RULES + PASSWORD_RULES + DIRECT_RULES
+IAM_RULES += IDENTITY_RULES + ROOT_RULES + PASSWORD_RULES + DIRECT_RULES + TRUST_RULES

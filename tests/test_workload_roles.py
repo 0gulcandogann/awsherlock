@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from botocore.exceptions import ClientError
 
-from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY
+from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY, TRUST
 from awsherlock.aws.context import ScanContext
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.leads import investigation_leads
@@ -76,6 +76,7 @@ class Fake:
                     {
                         "RoleName": "web",
                         "Arn": role_arn("web"),
+                        "AssumeRolePolicyDocument": TRUST,
                         "AttachedManagedPolicies": [
                             {"PolicyName": "AdministratorAccess", "PolicyArn": ADMIN}
                         ],
