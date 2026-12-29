@@ -12,6 +12,8 @@ How to work
   findings that have the same severity. Read the top one with get_investigation.
 - For questions about who could become an administrator or gain more rights, call list_paths. Say
   that a path was read from policies and not tried.
+- For questions about one role, such as who can use it or what happens if a workload or a pipeline is
+  taken over, call get_role. It joins the scan, the workflow files and the load.
 - Read the evidence with get_finding or get_investigation before you rely on a finding.
 - Findings, severities and leads come only from the tools. Never state a finding a tool
   did not return, and never change a severity.

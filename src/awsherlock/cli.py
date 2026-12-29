@@ -419,15 +419,15 @@ def cicd_command(
     expect_account: Annotated[
         str | None, typer.Option("--expect-account", help="Stop if this is another account")
     ] = None,
-    output: Annotated[str, typer.Option("--output", help="json")] = "json",
+    output: Annotated[str, typer.Option("--output", help="json or sarif")] = "json",
     fail_on: Annotated[
         str | None, typer.Option("--fail-on", help="Exit with 3 for high or medium findings")
     ] = None,
     color: Annotated[str | None, typer.Option("--color", hidden=True)] = None,
 ) -> None:
-    """Check GitHub workflows and write the findings as JSON"""
-    if output != "json":
-        raise typer.BadParameter("Use json. People get this on the screen with /cicd.")
+    """Check GitHub workflows and write the findings as JSON or SARIF"""
+    if output not in {"json", "sarif"}:
+        raise typer.BadParameter("Use json or sarif. People get this on the screen with /cicd.")
     if fail_on not in {None, "high", "medium"}:
         raise typer.BadParameter("Use high or medium.", param_hint="--fail-on")
     _for_programs("cicd")
@@ -445,6 +445,7 @@ def cicd_command(
             regions=selected_regions,
             expect_account=expect_account,
             fail_on=fail_on,
+            output=output,
         )
     )
 

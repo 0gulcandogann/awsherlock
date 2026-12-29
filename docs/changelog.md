@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New `/role`: one page for a role with who can enter it, what it may do, what runs as it and how busy that is. It joins
+  the scan, the workflow files and the measured load, and puts roles first where a way from outside leads to strong
+  rights. Models get the same with the tool `get_role`.
+- `/cicd` knows a role by all its policies, as `/leads` does since v0.26.0. For an administrator through a policy of your
+  own company it said "no broad policy was found on it".
+- `awsherlock cicd --output sarif` names the file and line of each finding, for example for GitHub code scanning.
 - New checks of who may enter a role: `AWSH-IAM-018` finds roles that everybody or any GitHub repository can enter,
   `AWSH-IAM-019` those open to every repository of a GitHub organization, and `AWSH-IAM-020` those another account
   can enter without an external ID.

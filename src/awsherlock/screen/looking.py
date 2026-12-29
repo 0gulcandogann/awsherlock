@@ -18,7 +18,8 @@ from awsherlock.fixes import document, fix_for
 from awsherlock.investigation_engine import build_investigations
 from awsherlock.load.models import Measurement, read_measurements
 from awsherlock.load.rules import evaluate, security_links
-from awsherlock.leads import investigation_leads
+from awsherlock.leads import BROAD_IAM_CHECKS, investigation_leads
+from awsherlock.roles import RoleStory, named, role_stories
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
 from awsherlock.screen import theme, views
 from awsherlock.screen.first import first_step, sentence
@@ -144,6 +145,8 @@ class Looking:
                 body = views.load_view(self.loads, self.items, start=self.shown)
             elif isinstance(self.items[0], views.HistoryItem):
                 body = self.history_page(self.shown)
+            elif isinstance(self.items[0], views.RoleItem):
+                body = views.roles_view(self.items, start=self.shown)
             elif isinstance(self.items[0], views.WorkflowItem):
                 body = views.workflows_view(self.workflows, self.items, start=self.shown)
             else:
@@ -182,6 +185,9 @@ class Looking:
             self.opened = item
             self.show(views.finding_view(item, self.known_since(item)))
             return
+        if isinstance(item, views.RoleItem):
+            self.show_role(item.story)
+            return
         if isinstance(item, views.WorkflowItem | views.LoadItem | views.PathItem):
             self.opened = self.opened_lead = None  # /fix has no commands for these.
         if isinstance(item, views.WorkflowItem):
@@ -201,6 +207,44 @@ class Looking:
         match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
         self.opened, self.opened_lead = None, item
         self.show(views.lead_view(item, match.to_dict()))
+
+    def stories(self) -> list[RoleStory]:
+        return role_stories(self.scans, self.workflows, self.loads)
+
+    def command_role(self, value: str) -> None:
+        """What meets in one role, from the scan, the workflow files and the measured load."""
+        if not self.need_scans():
+            return
+        if not any("iam" in scan.snapshot.services for scan in self.scans):
+            self.problem("This needs IAM. Type /scan, or /scan iam,lambda,ec2,ecs,codebuild")
+            return
+        stories = self.stories()
+        if value:
+            found = named(stories, value)
+            if len(found) == 1:
+                self.show_role(found[0])
+                return
+            if not found:
+                self.problem(f"No role of this scan is named {value}. Type /role to list them.")
+                return
+            stories = found
+        self.items, self.shown = [views.RoleItem(story) for story in stories], views.PAGE
+        self.show(views.roles_view(self.items))
+
+    def show_role(self, story: RoleStory) -> None:
+        """Its findings become the list, so a number opens one and /fix knows it."""
+        self.opened = self.opened_lead = None
+        about = {(finding.id, finding.resource_id, finding.region) for _, finding in story.findings}
+        self.items = [
+            item
+            for item in views.ordered_findings(self.scans)
+            if (item.finding.id, item.finding.resource_id, item.finding.region) in about
+        ]
+        if story.strong:  # The advice is to narrow its rights first, so /fix 1 does that.
+            self.items.sort(key=lambda item: item.finding.id not in BROAD_IAM_CHECKS)
+        self.shown, self.word = views.PAGE, None
+        can_scan = self.session is not None and self.session.can_scan
+        self.show(views.role_view(story, self.items, can_scan=can_scan))
 
     def command_paths(self, value: str) -> None:
         if not self.need_scans():
