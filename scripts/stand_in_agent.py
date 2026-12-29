@@ -11,6 +11,11 @@ from time import sleep
 
 def answer(name: str, question: str) -> str:
     """Say who answers and how many earlier answers came along."""
+    now = question.rsplit("\nQuestion: ", 1)[-1]  # Earlier ones come along.
+    if now.startswith("This is a goal: "):
+        return "The names only.\nGOAL: not yet, the checks are missing"
+    if now.startswith("Go on with this goal: "):
+        return "| Role | Check |\n| --- | --- |\n| webhook | AWSH-IAM-001 |\n\nGOAL: met"
     earlier = question.count("\nAnswer: ") + question.startswith("Answer: ")
     return f"Answer from {name} after {earlier} earlier [AWSH-LAMBDA-002]."
 

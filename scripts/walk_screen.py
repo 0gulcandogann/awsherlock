@@ -2,7 +2,7 @@
 
     python scripts/walk_screen.py path/to/awsherlock
 
-Opens the demo scan, asks all five kinds of models, changes the window size, stops a question,
+Looks around with --demo, opens the demo scan, asks all five kinds of models, changes the window size, stops a question,
 leaves and goes on with the session. Models are stand-ins on this computer, AWS is never asked, and
 the home folder is a temporary one. Needs pyte and ptyprocess, or pywinpty on Windows.
 """
@@ -82,10 +82,10 @@ class Models(BaseHTTPRequestHandler):
 class Page:
     """The program in a terminal, and what a person sees of it."""
 
-    def __init__(self, command: list[str], env: dict[str, str]) -> None:
+    def __init__(self, command: list[str], env: dict[str, str], cwd: str | None = None) -> None:
         self.screen = pyte.Screen(*SIZE)
         self.stream, self.lock, self.written = pyte.Stream(self.screen), Lock(), []
-        self.process = PtyProcess.spawn(command, env=env, dimensions=SIZE[::-1])
+        self.process = PtyProcess.spawn(command, cwd=cwd, env=env, dimensions=SIZE[::-1])
         self.reader = Thread(target=self.read, daemon=True)
         self.reader.start()
 
@@ -142,8 +142,27 @@ class Page:
 
 def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     """Each part ends with its name. Wherever something is missing, the page is printed."""
+    page = Page([*command, "--demo"], env, cwd=env["HOME"])  # Far away from the repository.
+    page.see("Start here", "example-webhook-handler", "example account", PROMPT)
+    page.enter("/fix")
+    page.see("update-function-url-config", PROMPT)
+    page.enter("/cicd")
+    page.see("example-webhook-role", PROMPT)
+    page.leave()
+    yield "shows a lead and its correction with --demo alone"
+
+    nowhere = {name: text for name, text in env.items() if name != "AWS_DEFAULT_REGION"}
+    page = Page([*command, "--demo"], nowhere, cwd=env["HOME"])
+    page.see("Start here", PROMPT)
+    page.enter("/scan iam")
+    page.see("Which region?", "Africa (Cape Town)")
+    page.enter("eu-central-1")  # "/region" stands there already.
+    page.see("Problem", "eu-central-1", PROMPT)  # Nothing answers here, so it ends with a reason.
+    page.leave()
+    yield "leaves the demo for a scan, and asks for the region that is missing"
+
     page = Page(command, env)
-    page.see(PROMPT, "no model")
+    page.see(PROMPT, "no model", "/demo an example account")
     yield "opens"
 
     page.enter(f"/open {DEMO}")
@@ -155,6 +174,14 @@ def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     page.press(_PAGE_DOWN)
     page.see("not a certification", PROMPT)
     yield "shows findings, a correction and the benchmark"
+
+    page.enter("/findings")
+    page.see("8 findings", PROMPT)
+    page.enter("/accept 1 public on purpose")
+    page.see("You accepted AWSH-LAMBDA-001", "7 findings")
+    page.enter("/findings")
+    page.see("1 more finding you accepted", PROMPT)
+    yield "leaves an accepted finding out of the list"
 
     # A question that is typed before a model is chosen must survive every step until the answer.
     page.enter("Which role first?")
@@ -206,10 +233,21 @@ def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     page.see("And now?", "Answer from codex after 5 earlier", PROMPT)
     yield "goes on with the session, and the model still knows it"
 
+    page.enter("/accept")
+    page.see("public on purpose", "Accepted findings")
+    page.enter("/accept undo 1")
+    page.see("Nothing is accepted in this account", "8 findings")
+    yield "still knows what was accepted, and takes it back"
+
+    page.enter("/goal roles as a table with their checks")
+    page.see("Not yet: the checks are missing", "webhook", "Goal met after 2 rounds", PROMPT)
+    yield "works towards a goal by itself until it is met"
+
     page.enter("/keep off")
     page.see("those that were are deleted")
-    if (Path(env["HOME"]) / ".awsherlock" / "sessions").exists():
-        raise SystemExit("/keep off left sessions behind.")
+    home = Path(env["HOME"]) / ".awsherlock"
+    if any((home / name).exists() for name in ("sessions", "timeline")):
+        raise SystemExit("/keep off left something behind.")
     page.leave()
     yield "deletes the sessions"
 

@@ -7,7 +7,6 @@ import pytest
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.diff import compare_snapshots
 from awsherlock.evaluation import evaluate_snapshot
-from awsherlock.history import finding_history
 from awsherlock.models import (
     Relationship,
     RelationshipEvidence,
@@ -433,7 +432,7 @@ def test_relationships_do_not_change_findings_or_coverage():
     assert after == before
 
 
-def test_mixed_v1_v2_diff_and_history_remain_finding_based():
+def test_mixed_v1_v2_diff_remains_finding_based():
     before = Snapshot(metadata(), services_with_s3())
     later_metadata = replace(
         metadata(),
@@ -442,10 +441,7 @@ def test_mixed_v1_v2_diff_and_history_remain_finding_based():
     )
     after = Snapshot(later_metadata, services_with_s3(), (relationship(),), 2)
     comparison = compare_snapshots(before, after)
-    history = finding_history([before, after])
     assert comparison["summary"] == {"NEW": 0, "RESOLVED": 0, "UNCHANGED": 1, "UNKNOWN": 0}
-    assert len(history["findings"]) == 1
-    assert history["findings"][0]["observed_scan_count"] == 2
 
 
 def test_live_capture_explicitly_writes_v2_and_projects_existing_bindings(monkeypatch):

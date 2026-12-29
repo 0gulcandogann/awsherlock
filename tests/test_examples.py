@@ -34,6 +34,9 @@ def test_investigation_demo_report_matches_snapshot():
     assert report.incomplete
     saved = (EXAMPLES / "demo-investigation-report.html").read_text(encoding="utf-8")
     assert saved == render_html(report, scopes=[HtmlScope(snapshot, report)])
+    parts = ("leads-title", "findings-title", "relationships-title", "coverage-title")
+    places = [saved.index(f'id="{part}"') for part in parts]
+    assert places == sorted(places)  # The long tables do not stand before the findings.
 
 
 def test_pipeline_demo_joins_the_demo_role():

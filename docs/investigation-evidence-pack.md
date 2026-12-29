@@ -4,8 +4,9 @@ Export minimized evidence for exactly one existing Investigation Lead from a
 saved snapshot. It is fully offline: it evaluates the validated snapshot once and correlates once using that
 exact report. It does not collect new evidence, create AWS clients, change Lead rules or prove an attack path.
 
+`/evidence 1` on the screen writes it, see [Hand a lead on](reference.md#hand-a-lead-on).
 `build_evidence_pack(snapshot, lead_id)` in `investigation.py` creates it, and `render_evidence_json` and
-`render_evidence_html` write it. No page offers it yet. The lead ID has to be complete and exact.
+`render_evidence_html` write it. The lead ID has to be complete and exact.
 
 ## JSON contract v1
 

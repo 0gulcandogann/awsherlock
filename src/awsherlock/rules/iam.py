@@ -25,6 +25,22 @@ _INSIDE_ONE_RESOURCE = re.compile(
 
 # Policies of service-linked roles. Only AWS can change them or attach them elsewhere.
 _AWS_ONLY = re.compile(r"arn:[^:]+:iam::aws:policy/aws-service-role/.+")
+# Nobody can narrow the other policies of AWS either, but one can choose a different one.
+_BY_AWS = re.compile(r"arn:[^:]+:iam::aws:policy/.+")
+_ONLY_READS = re.compile(r"[^:*?]+:(batchget|describe|get|head|list|lookup|search|view)[^:]*", re.I)
+_REPORTED_ON_THE_ROLE = "policy/AdministratorAccess"  # AWSH-IAM-001 names who has it.
+
+
+def _choice_of_aws(arn: str, number: int, statement: dict) -> bool:
+    """What a policy of AWS cannot do otherwise. It cannot name resources of your account."""
+    if _BY_AWS.fullmatch(arn) is None:
+        return False
+    wild = [action for action in statement["actions"] if "*" in action or "?" in action]
+    return (
+        number == 3
+        or arn.endswith(_REPORTED_ON_THE_ROLE)
+        or not (statement["not_actions"] or any(not _ONLY_READS.fullmatch(a) for a in wild))
+    )
 
 
 # What a workload needs to write its own logs. Every Lambda function gets it, and on "*" it
@@ -49,6 +65,7 @@ class IAMRule:
     required_fact: str
     title: str
     remediation: str
+    risk: str
 
     def evaluate(self, resource: Resource) -> list[Finding]:
         if resource.service != "iam":
@@ -73,6 +90,7 @@ class IAMRule:
                 for statement in value
                 if statement["effect"] == "Allow"
                 and not _only_writes_logs(statement)
+                and not _choice_of_aws(resource.resource_arn or "", self.number, statement)
                 and (
                     statement[f"not_{key}"] or any(_too_wide(item, key) for item in statement[key])
                 )
@@ -93,7 +111,7 @@ class IAMRule:
                     "IAM configuration risk indicator. Conditions, explicit denies, permission boundaries, "
                     "and organization controls may restrict effective access."
                     if self.number <= 3
-                    else self.title + ". Threshold: 90 days for key checks."
+                    else self.title + (". Threshold: 90 days." if self.number > 4 else ".")
                 ),
                 severity=Severity.HIGH if self.number in (1, 4) else Severity.MEDIUM,
                 service="iam",
@@ -102,7 +120,7 @@ class IAMRule:
                 resource_id=resource.resource_id,
                 resource_arn=resource.resource_arn,
                 evidence={self.required_fact: matches},
-                risk="Overprivileged or poorly protected credentials may increase unauthorized access risk.",
+                risk=self.risk,
                 remediation=self.remediation,
                 references=["https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html"],
             )
@@ -115,36 +133,42 @@ IAM_RULES = (
         "attached",
         "AdministratorAccess is directly attached",
         "Replace broad administrative access with task-specific permissions.",
+        "Whoever gets hold of this identity can do anything in the account.",
     ),
     IAMRule(
         2,
         "statements",
         "Policy allows wildcard actions or NotAction",
         "Review wildcard/complement actions and narrow permissions where possible.",
+        "It allows more actions than named here, also ones that AWS adds later.",
     ),
     IAMRule(
         3,
         "statements",
         "Policy allows wildcard resources or NotResource",
         "Scope resources where the actions support resource-level permissions.",
+        "The actions work on every resource that fits, also on ones created later.",
     ),
     IAMRule(
         4,
         "console_mfa",
         "Console user has no registered MFA device",
         "Register and enforce MFA for console access.",
+        "The password alone is enough to sign in, so a stolen one opens the account.",
     ),
     IAMRule(
         5,
         "key_age",
         "Active access key is older than 90 days",
         "Prefer temporary credentials; rotate required long-lived keys.",
+        "The longer a key exists, the more places may hold a copy of it.",
     ),
     IAMRule(
         6,
         "key_stale",
         "Active access key is potentially stale",
         "Review keys unused for over 90 days and disable unnecessary credentials.",
+        "A key that nobody uses is not missed when somebody else uses it.",
     ),
 )
 

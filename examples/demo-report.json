@@ -111,8 +111,8 @@
           "tokens": "optional"
         }
       },
-      "risk": "The configuration may expose workloads or weaken protection of instance data.",
-      "remediation": "Restrict ingress and public addressing; require IMDSv2 and use encrypted EBS volumes as applicable.",
+      "risk": "A flaw that makes the application fetch an address can give away the keys of its role.",
+      "remediation": "Require IMDSv2 once nothing on the instance uses the old way any more.",
       "references": [
         "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-security.html"
       ]
@@ -132,8 +132,8 @@
           "203.0.113.10"
         ]
       },
-      "risk": "The configuration may expose workloads or weaken protection of instance data.",
-      "remediation": "Restrict ingress and public addressing; require IMDSv2 and use encrypted EBS volumes as applicable.",
+      "risk": "What its security groups open can be reached from the internet.",
+      "remediation": "Put a load balancer in front, or move it to a private subnet.",
       "references": [
         "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-security.html"
       ]

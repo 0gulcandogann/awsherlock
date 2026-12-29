@@ -15,8 +15,9 @@ from awsherlock.agent.session import AgentError, AgentSession, Stopped
 from awsherlock.agent.subscription import CodexAgent
 from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.common import CollectionResult
+from awsherlock.screen.commands import COMMANDS
 from awsherlock.screen import complete, night, recall, views
-from awsherlock.screen.app import Prompt
+from awsherlock.screen.widgets import Prompt
 from awsherlock.snapshot import capture_snapshot
 from test_screen import DEMO, aws, screen  # noqa: F401 - aws is a fixture for every test here
 
@@ -261,7 +262,7 @@ async def test_lines_wait_for_their_turn_in_order(screen):
     await until(lambda: app.busy is None)
     await screen.pilot.pause(0.2)
     page = screen.page()
-    assert page.index("scan is done") < page.index("/leads") < page.index("/coverage")
+    assert page.index("scan is done") < page.index("\n/leads\n") < page.index("\n/coverage\n")
 
 
 @screen((100, 24))
@@ -344,12 +345,12 @@ async def test_help_does_not_wait(screen):
     ],
 )
 def test_commands_are_found_by_more_than_their_first_letters(typed, first, sure):
-    entries, preselected = complete.commands(typed, views.COMMANDS)
+    entries, preselected = complete.commands(typed, COMMANDS)
     assert (entries[0].line, preselected) == (first, sure)
 
 
 def test_unrelated_letters_find_nothing():
-    assert complete.commands("/qqq", views.COMMANDS) == ([], False)
+    assert complete.commands("/qqq", COMMANDS) == ([], False)
 
 
 def test_lists_complete_their_last_name_and_skip_used_ones():
@@ -391,9 +392,9 @@ async def test_tab_and_arrows_choose_a_value_but_enter_sends_what_was_typed(scre
     assert prompt.value == "/profile production"
     app.set_prompt("/theme ")
     await screen.pilot.pause()
-    await screen.pilot.press("down", "enter")
+    await screen.pilot.press("down", "down", "enter")
     await screen.pilot.pause()
-    assert app.night and app.history[-1] == "/theme dark"
+    assert app.look.night and app.history[-1] == "/theme dark"
     app.set_prompt("/scan nothing")
     await screen.pilot.pause()
     await screen.pilot.press("enter")

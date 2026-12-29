@@ -116,10 +116,10 @@ def test_malformed_identity(session_factory: Mock, identity: object) -> None:
 @pytest.mark.parametrize(
     "error,expected",
     [
-        (NoCredentialsError(), "missing or incomplete"),
+        (NoCredentialsError(), "No AWS sign-in"),
         (
             PartialCredentialsError(provider="test", cred_var="sensitive-marker"),
-            "missing or incomplete",
+            "No AWS sign-in",
         ),
         (ProfileNotFound(profile="sensitive-marker"), "profile not found"),
         (
@@ -149,9 +149,9 @@ def test_sdk_errors(session_factory: Mock, stage: str, error: Exception, expecte
     [
         ("AccessDenied", "AccessDenied"),
         ("AccessDeniedException", "AccessDenied"),
-        ("ExpiredToken", "expired or invalid"),
-        ("InvalidClientTokenId", "expired or invalid"),
-        ("SignatureDoesNotMatch", "expired or invalid"),
+        ("ExpiredToken", "has ended or is not valid"),
+        ("InvalidClientTokenId", "has ended or is not valid"),
+        ("SignatureDoesNotMatch", "has ended or is not valid"),
         ("sensitive-marker", "AWS rejected"),
     ],
 )

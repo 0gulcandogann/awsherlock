@@ -67,6 +67,7 @@ class Fake:
             },
             "list_function_url_configs": {"FunctionUrlConfigs": []},
             "list_attached_role_policies": {"AttachedPolicies": [{"PolicyArn": ADMIN}]},
+            "list_policies": {"Policies": []},
             "get_account_authorization_details": {
                 "UserDetailList": [],
                 "GroupDetailList": [],

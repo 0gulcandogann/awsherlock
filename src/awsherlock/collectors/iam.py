@@ -207,35 +207,78 @@ _LISTS = (
 )
 
 
+_OWN = ["User", "Group", "Role", "LocalManagedPolicy"]
+_LISTING = "GetAccountAuthorizationDetails"
+
+
+def _entries(client: Any, wanted: list[str]) -> Iterator[tuple]:
+    for page in client.get_paginator("get_account_authorization_details").paginate(Filter=wanted):
+        # AWS can omit empty lists; at least one recognized list must be present.
+        if not isinstance(page, dict) or not any(key in page for _, key, *_ in _LISTS):
+            raise InvalidResponse()
+        for kind, key, name_key, inline_key in _LISTS:
+            for entry in items({key: page.get(key, [])}, key):
+                yield kind, name_key, inline_key, entry
+
+
+def _aws_policies(client: Any) -> list[tuple]:
+    """The managed policies of AWS that something here uses, without their documents."""
+    return [
+        ("aws_policy", entry)
+        for page in client.get_paginator("list_policies").paginate(Scope="AWS", OnlyAttached=True)
+        for entry in items(page, "Policies")
+    ]
+
+
+def _with_document(client: Any, policy: Any) -> dict:
+    """The policy as the large list has it, but with its current version only."""
+    if not isinstance(policy, dict):
+        raise InvalidResponse()
+    response = client.get_policy_version(
+        PolicyArn=text_field(policy.get("Arn")),
+        VersionId=text_field(policy.get("DefaultVersionId")),
+    )
+    version = response.get("PolicyVersion") if isinstance(response, dict) else None
+    if not isinstance(version, dict):
+        raise InvalidResponse()
+    return {**policy, "PolicyVersionList": [version]}
+
+
 def collect_iam(context: ScanContext, *, now: datetime | None = None) -> CollectionResult:
     now = now or datetime.now(timezone.utc)
     failed, root, raw_entries = [], CollectionResult(), {}
-    client = None
+    client, one_by_one = None, True
 
     def listed() -> Iterator[tuple]:
         """The root user first, then every entry as soon as its page is there."""
-        nonlocal client
+        nonlocal client, one_by_one
         try:
             client = context.client("iam")
             yield ("root",)
-            pages = client.get_paginator("get_account_authorization_details").paginate()
-            for page in pages:
-                # AWS can omit empty lists; at least one recognized list must be present.
-                if not isinstance(page, dict) or not any(key in page for _, key, *_ in _LISTS):
-                    raise InvalidResponse()
-                for kind, key, name_key, inline_key in _LISTS:
-                    for entry in items({key: page.get(key, [])}, key):
-                        yield kind, name_key, inline_key, entry
+            yield from _entries(client, _OWN)
+            # The large list has every old version of these, megabytes that nobody reads.
+            try:
+                policies = _aws_policies(client)
+            except AWS_ERRORS:  # For example, iam:ListPolicies is not allowed.
+                one_by_one = False
+            else:
+                yield from policies
         except AWS_ERRORS as error:
-            failed.append(
-                CollectionIssue(None, "GetAccountAuthorizationDetails", error_message(error))
-            )
+            failed.append(CollectionIssue(None, _LISTING, error_message(error)))
 
     def read(thing: tuple) -> CollectionResult:
         if thing == ("root",):
             root.add(_read_root(context, client))
             root.add(_read_password_policy(context, client))
             return CollectionResult()  # It goes to the end of the result.
+        if thing[0] == "aws_policy":
+            nonlocal one_by_one
+            try:
+                entry = _with_document(client, thing[1])
+            except AWS_ERRORS:
+                one_by_one = False
+                return CollectionResult()
+            thing = ("policy", "PolicyName", "PolicyVersionList", entry)
         kind, *_, entry = thing
         part = _read_entry(context, client, now, *thing)
         if part.resources and kind in {"role", "user"}:
@@ -243,8 +286,17 @@ def collect_iam(context: ScanContext, *, now: datetime | None = None) -> Collect
         return part
 
     # IAM allows fewer requests a second than other services, and every user needs several.
-    # With the list itself these are four at once.
-    result = side_by_side(read, listed(), at_once=3)
+    # With the list itself these are five at once.
+    result = side_by_side(read, listed(), at_once=4)
+    if not one_by_one and not failed:  # Then take them from the large list after all.
+        known = {entry.resource_arn for entry in result.resources}
+        try:
+            for thing in _entries(client, ["AWSManagedPolicy"]):
+                part = read(thing)
+                if not known.intersection(entry.resource_arn for entry in part.resources):
+                    result.add(part)
+        except AWS_ERRORS as error:
+            failed.append(CollectionIssue(None, _LISTING, error_message(error)))
     result.add(root)
     result.issues += failed
     if context.identity_options is not None:

@@ -2,10 +2,10 @@
 
 import json
 from pathlib import Path
-from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 from collections.abc import Iterable
 from awsherlock.evaluation import Report
 from awsherlock.html_report import HtmlScope, build_html_view
+from awsherlock.template import fill
 
 
 def render_json(report: Report) -> str:
@@ -18,11 +18,6 @@ def write_report(content: str, path: Path) -> None:
 
 
 def render_html(report: Report, *, scopes: Iterable[HtmlScope] = ()) -> str:
-    environment = Environment(
-        loader=PackageLoader("awsherlock", "templates"),
-        autoescape=select_autoescape(default=True),
-        undefined=StrictUndefined,
-    )
     investigation = build_html_view(report, scopes)
     data = investigation["report"]
     accounts = sorted(
@@ -33,7 +28,8 @@ def render_html(report: Report, *, scopes: Iterable[HtmlScope] = ()) -> str:
         }
     )
     services = sorted({entry["service"] for entry in data["coverage"]})
-    return environment.get_template("report.html").render(
+    return fill(
+        "report.html",
         report=data,
         accounts=accounts,
         services=services,
@@ -45,14 +41,10 @@ def render_contextual_html(result) -> str:
     """Render only derived references, with all conditions accessible as text."""
     from awsherlock.investigation_graph import build_investigation_graph
 
-    environment = Environment(
-        loader=PackageLoader("awsherlock", "templates"),
-        autoescape=select_autoescape(default=True),
-        undefined=StrictUndefined,
-    )
     document = result.to_dict()
     return (
-        environment.get_template("contextual_report.html").render(
+        fill(
+            "contextual_report.html",
             result=document,
             investigation={
                 "contextual": document["investigations"],

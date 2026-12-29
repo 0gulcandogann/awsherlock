@@ -80,7 +80,7 @@ def test_scan_defaults_to_all_services(
     )
     assert json.loads(result.stdout)["metadata"] == {"account_id": "123456789012"}
     capture.assert_called_once_with(
-        context_factory.return_value, list(DEFAULT_SERVICES), max_workers=4
+        context_factory.return_value, list(DEFAULT_SERVICES), max_workers=8
     )
 
 

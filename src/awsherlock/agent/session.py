@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Event
 
+from awsherlock import accepted
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
 from awsherlock.coverage_intelligence import coverage_issue_rows
@@ -25,6 +26,14 @@ _WORKERS = SERVICES_AT_ONCE
 
 class AgentError(Exception):
     """An expected failure whose message is safe for the model and the user."""
+
+
+class SignInError(AgentError):
+    """AWS did not let anybody in. `recovery` says what kind of help there is."""
+
+    def __init__(self, message: str, recovery: str | None) -> None:
+        super().__init__(message)
+        self.recovery = recovery
 
 
 class Stopped(Exception):
@@ -90,7 +99,13 @@ class AgentSession:
     def add_snapshot(self, snapshot: Snapshot) -> Scan:
         scan = Scan(f"scan-{len(self.scans) + 1}", snapshot, evaluate_snapshot(snapshot))
         self.scans[scan.scan_id] = scan
+        self.mark_accepted(scan)
         return scan
+
+    @staticmethod
+    def mark_accepted(scan: Scan) -> None:
+        data = scan.snapshot.metadata
+        accepted.mark(scan.report, data.account_id, data.region)
 
     def go_on(self, **_: object) -> None:
         """Called between steps and before each request to AWS."""
@@ -108,7 +123,7 @@ class AgentSession:
             try:
                 self._context = self._connect()
             except SessionError as error:
-                raise AgentError(str(error)) from None
+                raise SignInError(str(error), error.recovery) from None
             if self._context.session is not None:
                 self._context.session.events.register("before-call", self.go_on)
         self.go_on()

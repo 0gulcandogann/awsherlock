@@ -1,10 +1,10 @@
 """The harness screen: one page, one prompt, read-only scans and optional questions."""
 
-import importlib.util
+import os
 from collections import Counter
 from collections.abc import Callable, Sequence
 from contextlib import suppress
-from datetime import datetime
+from functools import partial
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, time
@@ -13,152 +13,63 @@ from typing import Any
 from botocore.exceptions import BotoCoreError
 from rich.console import COLOR_SYSTEMS, RenderableType
 from rich.text import Text
-from textual import on
+from textual import events, on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.events import Paste, Resize
+from textual.events import Resize
 from textual.filter import LineFilter
-from textual.color import Color
 from textual.geometry import Region, Size
 from textual.strip import Strip
 from textual.theme import Theme
 from textual.widget import Widget
-from textual.widgets import Input, Markdown, OptionList, Static
+from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from awsherlock import __version__, updates
-from awsherlock.agent.citations import check_citations
-from awsherlock.agent.command import DESTINATIONS, open_session, tool_activity
-from awsherlock.agent.plans import MODEL_ID, Plan, find_plans
-from awsherlock.agent.session import AgentError, AgentSession, Scan
-from awsherlock.agent.subscription import (
-    AGENTS,
-    ClaudeCode,
-    codex_plan,
-    find_program,
-    open_claude,
+from awsherlock import __version__, demo, updates
+from awsherlock.agent.command import open_session
+from awsherlock.agent import goal as goals
+from awsherlock.agent.goal import Goal
+from awsherlock.agent.plans import MODEL_ID
+from awsherlock.agent.session import (
+    AgentSession,
+    Scan,
 )
 from awsherlock.aws.profiles import list_profiles
 from awsherlock.aws.sdk import boto3
-from awsherlock.aws.session import SessionError
 from awsherlock.branding import terminal_text
-from awsherlock.diff import compare_snapshots
-from awsherlock.compliance import SERVICES, benchmark
-from awsherlock.escalation import escalation_paths
-from awsherlock.fixes import document, fix_for
-from awsherlock.html_report import HtmlScope
-from awsherlock.investigation_engine import build_investigations
-from awsherlock.load.models import LoadError, Measurement, read_measurements
-from awsherlock.load.rules import evaluate, security_links
-from awsherlock.leads import investigation_leads
-from awsherlock.regional import parse_regions
-from awsherlock.reporting import render_html, write_report
-from awsherlock.scanner import DEFAULT_SERVICES, parse_services
-from awsherlock.screen import cards, complete, night, recall, sessions, theme, views
+from awsherlock.load.models import Measurement
+from awsherlock.screen import cards, complete, night, recall, sessions, surroundings, theme, views
 from awsherlock.screen.cards import Rim
+from awsherlock.screen.commands import COMMANDS
+from awsherlock.agent.command import ANSWERERS
+from awsherlock.screen.asking import NO_GOAL, Asking
+from awsherlock.screen.keeping import Keeping
+from awsherlock.screen.looking import Looking
+from awsherlock.screen.settings import Settings
+from awsherlock.screen.widgets import Activity, Log, Prompt
+from awsherlock.screen.working import Working
 from awsherlock.screen.backdrop import HOME, QUIET, WORKING, Backdrop, HarnessScreen, Raw
-from awsherlock.snapshot import SnapshotError, read_snapshot, write_snapshot
-from awsherlock.workflows.links import link_roles
 from awsherlock.workflows.models import WorkflowReport
-from awsherlock.workflows.reader import WorkflowError
-from awsherlock.workflows.rules import scan_repository
 
-_FAILURES = (
-    AgentError,
-    SessionError,
-    SnapshotError,
-    WorkflowError,
-    LoadError,
-    BotoCoreError,
-    OSError,
-)
 _NEEDS_VALUE = {"/open", "/region", "/resume"}
-_WRITING = "writing the answer"
-_DRAFT_EVERY = 0.08  # Seconds; faster than this only costs time.
 _AT_ONCE = {"/help", "/theme"}  # They change nothing a running step works with.
-_LONG = 10  # Seconds after which the terminal rings if somebody looked away.
+_GOAL_AT_ONCE = {"/goal", "/goal pause", *(f"/goal {word}" for word in NO_GOAL)}
 FRAMES_PER_SECOND = 24
-UPDATE = "update"  # Returned when the person leaves in order to update.
-_REPAIR = "pipx install --force awsherlock"
-
-
-class Log(VerticalScroll):
-    """The page. Only after its own resize is known how much of it fits."""
-
-    def on_resize(self) -> None:
-        self.app.follow()
-
-
-class Prompt(Input):
-    """The input line. The app decides what the arrow keys mean."""
-
-    BINDINGS = [
-        Binding("up", "app.move(-1)", show=False),
-        Binding("down", "app.move(1)", show=False),
-        Binding("tab", "app.complete", show=False),
-        Binding("escape", "app.escape", show=False),
-        Binding("ctrl+c", "app.interrupt", show=False),
-    ]
-
-    def _on_paste(self, event: Paste) -> None:
-        """Several lines become one. Textual would drop all but the first without a word."""
-        event.prevent_default()
-        event.stop()
-        text = " ".join(line.strip() for line in event.text.splitlines() if line.strip())
-        self.replace(text, *self.selection)
-
-
-class Activity(Static):
-    """What the harness is doing right now, with the steps behind it and the time it took."""
-
-    def __init__(self, text: str) -> None:
-        super().__init__()
-        self.work, _, self.now = text.partition(" ")
-        self.steps: list[str] = []
-        self.progress: tuple[int, int] | None = None
-        self.queue: list[str] = []  # Lines typed meanwhile.
-        self.stopping = False
-        self.began = monotonic()
-        self.turn = 0
-
-    def on_mount(self) -> None:
-        self.draw()
-        moving = self.app.animation_level != "none"
-        self.set_interval(0.1 if moving else 1, self.advance)
-
-    @property
-    def seconds(self) -> float:
-        return monotonic() - self.began
-
-    def advance(self) -> None:
-        self.turn += 1
-        self.draw()
-
-    def step(self, text: str, progress: tuple[int, int] | None) -> None:
-        if progress is None and text != self.now:
-            self.steps += [self.now] if self.now not in ("", _WRITING) else []
-        self.now, self.progress = text, progress
-        self.draw()
-
-    def draw(self) -> None:
-        self.update(views.indented(views.activity(self)))
-
-
-_ANSWERERS = {**DESTINATIONS, "claude": "Claude Code"}
+REST = 60  # Seconds without a key or the mouse, after which the particles stand still.
 
 
 def remembered_model() -> tuple[str | None, str | None]:
     """Who answered last time. Anything else in the file means nobody."""
     match night.setting("model"):
-        case [str(provider), None] if provider in _ANSWERERS:
+        case [str(provider), None] if provider in ANSWERERS:
             return provider, None
-        case [str(provider), str(model)] if provider in _ANSWERERS and MODEL_ID.fullmatch(model):
+        case [str(provider), str(model)] if provider in ANSWERERS and MODEL_ID.fullmatch(model):
             return provider, model
     return None, None
 
 
-class HarnessApp(App[str]):
+class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
     CSS = theme.CSS
     TITLE = "AWSherlock"
     ENABLE_COMMAND_PALETTE = False
@@ -168,8 +79,17 @@ class HarnessApp(App[str]):
         Binding("ctrl+c", "interrupt", show=False),
     ]
 
-    def __init__(self, *, profile: str | None = None, start: str | None = None) -> None:
-        """`start` is "resume" to choose an earlier session, or "continue" for the last one."""
+    def __init__(
+        self,
+        *,
+        profile: str | None = None,
+        start: str | None = None,
+        terminal: str | None = None,
+    ) -> None:
+        """`start` is "resume" to choose an earlier session, or "continue" for the last one.
+
+        `terminal` is the background of the terminal, if it told.
+        """
         super().__init__()
         self.profile = profile
         self.regions: list[str] = []
@@ -177,6 +97,9 @@ class HarnessApp(App[str]):
         self.scans: list[Scan] = []
         self.items: list[
             views.FindingItem
+            | views.GroupItem
+            | views.AcceptedItem
+            | views.HistoryItem
             | views.LeadItem
             | views.WorkflowItem
             | views.LoadItem
@@ -184,7 +107,9 @@ class HarnessApp(App[str]):
             | views.PlanItem
         ] = []
         self.previous: list[Scan] = []  # The scans before the ones on the page.
+        self.word: str | None = None  # The filter of the list of findings.
         self.opened: views.FindingItem | None = None
+        self.opened_lead: views.LeadItem | None = None
         self.commands_to_copy = ""
         self.loads: list[Measurement] = []
         self.workflows: WorkflowReport | None = None
@@ -197,20 +122,22 @@ class HarnessApp(App[str]):
         self._placed: float | None = None  # Where it put the page. Elsewhere, a person did.
         self._more, self._telling = False, None  # Whether the page goes on below.
         self._shown_parts: dict[str, object] = {}  # What the parts around the log say now.
-        self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int] = ((), [], 0)
+        self._known: tuple[tuple[Scan, ...], list[views.FindingItem], int, int] = ((), [], 0, 0)
         self.asked: Widget | None = None  # The last line somebody typed.
         self.waiting: str | None = None  # A question asked before anybody could answer.
+        self.goal: Goal | None = None
+        self.after_region: Callable[[], None] | None = None  # What waits for a region.
         # What a yes and a no do, while the page waits for one of them.
         self.agreeing: tuple[Callable[[], None], Callable[[], None]] | None = None
         self.start = start
         self.record = sessions.Session()  # This session, as it is kept if somebody said yes.
         self.kept = False  # Whether it was written.
         self.asked_to_keep = False
-        self.writing: Markdown | None = None  # The answer while it is being written.
+        self.writing: Any = None  # The answer while it is being written.
         self._drafted, self._drafted_at = "", 0.0
         self.busy: Activity | None = None
         self.backdrop = Backdrop()
-        self._drawn = monotonic()
+        self._drawn = self._touched = monotonic()
         self._rest = self._late = 0.0
         self._row = 0
         self._fitted: tuple[Size, Region] | None = None
@@ -221,19 +148,23 @@ class HarnessApp(App[str]):
         self.draft = ""  # What was typed before looking at older lines.
         self.entries: dict[str, complete.Entry] = {}  # What the menu offers now.
         self._interrupted = -10.0
-        self.night = night.remembered()
-        self._night = night.Night()
+        self.terminal = terminal
+        self.wear(night.choice())
         self.commands: dict[str, Callable[[str], None]] = {
+            "/demo": self.command_demo,
             "/scan": self.command_scan,
             "/findings": self.command_findings,
             "/more": self.command_more,
             "/leads": self.command_leads,
+            "/evidence": self.command_evidence,
             "/coverage": self.command_coverage,
             "/paths": self.command_paths,
             "/cis": self.command_cis,
             "/fix": self.command_fix,
             "/copy": self.command_copy,
+            "/accept": self.command_accept,
             "/diff": self.command_diff,
+            "/history": self.command_history,
             "/save": self.command_save,
             "/cicd": self.command_cicd,
             "/load": self.command_load,
@@ -243,6 +174,7 @@ class HarnessApp(App[str]):
             "/resume": self.command_resume,
             "/new": self.command_new,
             "/keep": self.command_keep,
+            "/goal": self.command_goal,
             "/profile": self.command_profile,
             "/region": self.command_region,
             "/model": self.command_model,
@@ -250,7 +182,7 @@ class HarnessApp(App[str]):
             "/theme": self.command_theme,
             "/clear": self.command_clear,
             "/update": self.command_update,
-            "/help": lambda value: self.show(views.help_view()),
+            "/help": self.command_help,
             "/exit": lambda value: self.exit(),
             "/quit": lambda value: self.exit(),
         }
@@ -261,13 +193,22 @@ class HarnessApp(App[str]):
         return HarnessScreen(self.paint)
 
     def paint(self, y: int, line: dict[int, Strip | None], span: tuple[int, int]) -> None:
-        paper = theme.NIGHT[theme.PAPER] if self.night else theme.PAPER
-        self.backdrop.night, self.backdrop.colorless = self.night, self.no_color
-        self.backdrop.paint(y, line, Color.parse(paper).rgb, span)
+        self.backdrop.look, self.backdrop.colorless = self.look, self.no_color
+        self.backdrop.few = self.few_colors
+        self.backdrop.paint(y, line, span)
+
+    @property
+    def few_colors(self) -> bool:
+        return not self.is_headless and self.console.color_system in ("256", "standard")
+
+    def wear(self, choice: str) -> None:
+        """Choose the colors: dark, light, or auto, which matches the terminal."""
+        self.look = night.look(choice, self.terminal, few=self.few_colors)
+        self._recolor = None if self.look == night.LIGHT else night.Recolor(self.look)
 
     def get_line_filters(self) -> Sequence[LineFilter]:
         filters = super().get_line_filters()
-        return [*filters, self._night] if self.night else filters
+        return [*filters, self._recolor] if self._recolor else filters
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="page", classes="home"):
@@ -328,6 +269,11 @@ class HarnessApp(App[str]):
         for delay in (0.3, 1.2):  # Some terminals drop what was drawn while they change size.
             self.set_timer(delay, self.redraw_all)
 
+    async def on_event(self, event: events.Event) -> None:
+        if isinstance(event, events.InputEvent | events.Paste | events.Resize | events.AppFocus):
+            self._touched = monotonic()
+        await super().on_event(event)
+
     def on_app_focus(self) -> None:
         self.redraw_all()
 
@@ -362,6 +308,8 @@ class HarnessApp(App[str]):
         waited, self._drawn = now - self._drawn, now
         if not self.open or not self.app_focus or self._batch_count:
             return
+        if self.busy is None and now - self._touched > REST:
+            return  # Nobody is looking closely. The next key or mouse move wakes it.
         if self._rest > 0:  # A slow computer gets fewer frames, not a slower flow.
             self._rest -= waited
             self._late += waited
@@ -422,11 +370,17 @@ class HarnessApp(App[str]):
         self.query_one(Prompt).focus()
         if self.animation_level != "none":
             self.set_interval(1 / FRAMES_PER_SECOND, self.drift)
-        if self.start is not None:
+        if self.start == "demo":
+            self.call_after_refresh(self.begin_with_demo)
+        elif self.start is not None:
             self.call_after_refresh(self.command_resume, "1" if self.start == "continue" else "")
         if not self.is_headless:
             # A daemon thread, so a slow network never holds the program when it closes.
             Thread(target=self.look_for_update, daemon=True).start()
+
+    def begin_with_demo(self) -> None:
+        self.finish_scope()  # Or it would come later and close the demo.
+        self.run_line("/demo")
 
     def look_for_update(self) -> None:
         newer = updates.available()
@@ -440,7 +394,7 @@ class HarnessApp(App[str]):
     def model_name(self) -> str:
         if self.provider is None:
             return "none, commands work without one"
-        return f"{self.model or 'default model'}, {_ANSWERERS[self.provider]}"
+        return f"{self.model or 'default model'}, {ANSWERERS[self.provider]}"
 
     def show(self, body: RenderableType | Widget, before: Widget | None = None) -> Widget:
         widget = body if isinstance(body, Widget) else Static(views.indented(body))
@@ -458,14 +412,15 @@ class HarnessApp(App[str]):
             self._shown_parts[part] = says
             self.query_one(part, Static).update(draw())
 
-    def known(self) -> tuple[list[views.FindingItem], int]:
-        """The findings and the number of leads, worked out once for each set of scans."""
-        scans, items, leads = self._known
+    def known(self) -> tuple[list[views.FindingItem], int, int]:
+        """Findings, leads and accepted findings, worked out once for each set of scans."""
+        scans, items, leads, lived_with = self._known
         if len(scans) != len(self.scans) or any(a is not b for a, b in zip(scans, self.scans)):
             items = views.ordered_findings(self.scans)
             leads = sum(len(self.leads(scan)) for scan in self.scans)
-            self._known = tuple(self.scans), items, leads
-        return items, leads
+            lived_with = len(views.ordered_findings(self.scans, accepted=True))
+            self._known = tuple(self.scans), items, leads, lived_with
+        return items, leads, lived_with
 
     def refresh_status(self) -> None:
         if self.snapshot_name is not None:
@@ -478,11 +433,14 @@ class HarnessApp(App[str]):
             scope.append(self.scans[0].snapshot.metadata.account_id)
         scope = [views.safe(part) for part in scope if part]
         model = "no model" if self.provider is None else views.safe(self.model_name())
-        items, leads = self.known()
+        items, leads, lived_with = self.known()
         wide = self.query_one("#page").has_class("wide")
         totals = ""
         if self.scans and not (wide and not self.at_home):  # The cards show them.
             totals = f"{views.count(len(items), 'finding')}   {views.count(leads, 'lead')}"
+        if self.goal is not None and not wide:
+            paused = " paused" if self.goal.state == goals.PAUSED else ""
+            totals = f"goal{paused}   {totals.partition('   ')[0]}".rstrip()  # Room is short.
         beside = wide and not self.at_home  # The cards say more there.
         first = "type_command('/open ')" if self.snapshot_name else "submit_line('/profile')"
         labels = [(scope[0], first)]
@@ -498,8 +456,10 @@ class HarnessApp(App[str]):
         self.put("#totals", totals, lambda: totals)
         self.tell_more()
         name = self.model_name() if self.provider else None
-        says = scope, name, [id(scan) for scan in self.scans]
-        self.put("#facts", says, lambda: views.side(scope, name, self.scans, items, leads))
+        says = scope, name, [id(scan) for scan in self.scans], len(items), lived_with
+        says += (self.goal and (self.goal.text, views.goal_state(self.goal)),)
+        draw = partial(views.side, scope, name, self.scans, items, leads, lived_with, self.goal)
+        self.put("#facts", says, draw)
 
     def tell_more_soon(self) -> None:
         """Wait until the page stands still, or the line would change several times in a row."""
@@ -530,6 +490,9 @@ class HarnessApp(App[str]):
         menu.clear_options()
         menu.add_options(Option(self.menu_label(entry), id=entry.line) for entry in entries)
         self.query_one("#menu-box").styles.height = min(10, len(entries)) + 2
+        # On a long page the question itself is behind the menu.
+        waits = self.after_region is not None and event.value.lower().startswith("/region")
+        self.query_one("#menu-box > Rim", Rim).name_it("Which region?" if waits else "")
         self.open_menu(bool(entries))
         if entries and sure:
             menu.highlighted = 0
@@ -540,7 +503,7 @@ class HarnessApp(App[str]):
         if not value.startswith("/"):
             return [], False
         if not space:
-            return complete.commands(value, views.COMMANDS)
+            return complete.commands(value, COMMANDS)
         command = command.lower()
         # Values are never chosen for somebody, but going on with the last session is the usual way.
         return complete.values(command, rest, self.choices(command)), command == "/resume"
@@ -552,9 +515,11 @@ class HarnessApp(App[str]):
             with suppress(BotoCoreError, OSError):
                 found = [(entry.name, entry.region or "no region") for entry in list_profiles()]
         elif command == "/model":
-            found = [*_ANSWERERS.items(), ("none", "commands only")]
+            found = [*ANSWERERS.items(), ("none", "commands only")]
+        elif command == "/help":
+            found = [("all", "every command and the keys")]
         elif command == "/theme":
-            found = [("dark", ""), ("light", "")]
+            found = [("auto", "matches your terminal"), ("dark", ""), ("light", "")]
         elif command == "/resume":
             found = [
                 (str(number), views.session_line(session, time()))
@@ -569,6 +534,7 @@ class HarnessApp(App[str]):
                 for word in (item.finding.severity.value.lower(), item.finding.service)
             )
             found = [(word, views.count(number, "finding")) for word, number in counts.items()]
+            found += [(name, "region") for name in sorted(views.scanned(self.scans)[1])]
         elif command == "/coverage":
             partial = {row["service"]: "" for row in self._coverage() if row["issues"]}
             found = list(partial.items())
@@ -579,6 +545,19 @@ class HarnessApp(App[str]):
                 if isinstance(item, views.FindingItem)
             ]
             found += [("all", "every finding, saved as Markdown")] if self.scans else []
+        elif command == "/evidence":
+            found = [
+                (str(number), item.lead["title"])
+                for number, item in enumerate(self.items, start=1)
+                if isinstance(item, views.LeadItem)
+            ]
+        elif command == "/accept":
+            for number, item in enumerate(self.items, start=1):
+                if isinstance(item, views.FindingItem) and item.accepted is None:
+                    about = f"{item.finding.title}, {item.finding.resource_id}"
+                    found.append((f"{number} ", about))
+                elif isinstance(item, views.AcceptedItem):
+                    found.append((f"undo {number}", item.entry["reason"]))
         return {command: [(name, views.safe(about)) for name, about in found]}
 
     def open_menu(self, show: bool) -> None:
@@ -653,7 +632,8 @@ class HarnessApp(App[str]):
     def action_scroll_log(self, direction: int) -> None:
         self._following = 0.0  # The person decides from here on.
         log = self.query_one("#log")
-        log.scroll_relative(y=direction * max(1, log.size.height - 2), animate=False)
+        step = direction * max(1, log.size.height - 2)
+        log.scroll_relative(y=step, animate=False, immediate=True)
 
     def on_unmount(self) -> None:
         close = getattr(self.agent, "close", None)
@@ -716,7 +696,8 @@ class HarnessApp(App[str]):
             self.history.append(line)
             recall.add(line)
         self.position = len(self.history)
-        if self.busy is not None and line.partition(" ")[0].lower() not in _AT_ONCE:
+        at_once = line.partition(" ")[0].lower() in _AT_ONCE or line.lower() in _GOAL_AT_ONCE
+        if self.busy is not None and not at_once:
             self.busy.queue.append(line)
             self.busy.draw()
             self._following = 0.0
@@ -736,6 +717,7 @@ class HarnessApp(App[str]):
         if queue and self.busy is not None:
             self.busy.queue = [*queue, *self.busy.queue]
             self.busy.draw()
+        self.go_on_with_goal()
 
     def show_answer(self) -> None:
         """Bring the last typed line to the top, with what came of it below."""
@@ -773,12 +755,13 @@ class HarnessApp(App[str]):
                 "This stays your choice until you change it with /model."
             )
         )
-        if question is not None:
-            self.ask(question)
+        self.send(question)
 
     def dispatch_line(self, line: str) -> None:
         if self.agree(line):
             return
+        if not line.lower().startswith("/region"):
+            self.after_region = None
         if not line.isdecimal() and not line.lower().startswith("/model"):
             self.waiting = None  # Something else came first, so an old question is not sent.
         if line.isdecimal():
@@ -797,131 +780,6 @@ class HarnessApp(App[str]):
                     self.problem(self.explain(error))
         else:
             self.ask(line)
-
-    @staticmethod
-    def explain(error: Exception) -> str:
-        if isinstance(error, FileExistsError):
-            return "That file already exists. Choose another name."
-        if isinstance(error, BotoCoreError):
-            return "Could not read that AWS profile. Type /profile to see the available ones."
-        if isinstance(error, OSError):
-            return "Could not read or write that file."
-        if isinstance(error, _FAILURES):
-            return str(error)
-        return f"Unexpected failure ({type(error).__name__})."
-
-    # Background work
-
-    def work_on(self, text: str, job: Callable[[], Any], done: Callable[[Any], None]) -> None:
-        """Run a slow job in a thread; only the app thread touches the page."""
-        busy = Activity(text)
-        self.busy = busy
-        if self.session is not None:
-            self.session.stopping.clear()
-        self.show(busy)
-        self.set_mood()
-
-        def finish(result: Any, failure: Exception | None) -> None:
-            self.busy = None
-            busy.remove()
-            self.set_mood()
-            if self.session is not None:
-                self.session.stopping.clear()
-            if busy.stopping:
-                self.show(views.notice(f"Stopped after {busy.seconds:.0f}s. Nothing was kept."))
-            elif busy.seconds >= 1:
-                self.show(views.took(busy.work, busy.seconds), before=self.writing)
-            if busy.seconds >= _LONG and not self.app_focus:
-                self.bell()
-            if busy.stopping:
-                pass  # Whatever still arrived is not wanted any more.
-            elif failure is None:
-                done(result)
-            else:
-                self.problem(self.explain(failure))
-            self.drop_answer()
-            self.show_answer()
-            if busy.queue and (busy.stopping or failure is not None):
-                lines = views.count(len(busy.queue), "waiting line")
-                self.show(Text(f"{lines} not sent. ↑ brings them back.", style=theme.MUTED))
-            elif busy.queue:
-                self.call_after_refresh(self.run_next, busy.queue)
-
-        def run() -> None:
-            result, failure = None, None
-            try:
-                result = job()
-            except Exception as error:
-                failure = error
-            if self.is_running:
-                self.call_from_thread(finish, result, failure)
-
-        self.run_worker(run, thread=True, exit_on_error=False)
-
-    def stop(self) -> None:
-        """End what is running before its next step. A question to a program ends at once."""
-        if self.busy is None or self.busy.stopping:
-            return
-        self.busy.stopping, self.busy.now = True, "stopping"
-        self.busy.draw()
-        if self.session is not None:
-            self.session.stopping.set()
-        close = getattr(self.agent, "close", None)
-        if close is not None:  # Ending a program takes a moment, so not in the page's thread.
-            Thread(target=close, daemon=True).start()
-
-    def step(self, text: str, progress: tuple[int, int] | None = None) -> None:
-        """Say from the worker thread what is being done now."""
-
-        def update() -> None:
-            if self.busy is not None and not self.busy.stopping:
-                self.busy.step(terminal_text(text), progress)
-
-        if self.is_running:
-            self.call_from_thread(update)
-
-    # An answer while it is being written
-
-    def write(self, text: str) -> None:
-        """Show from the worker thread what has been written so far, a few times a second."""
-        if monotonic() - self._drafted_at < _DRAFT_EVERY or not self.is_running:
-            return
-
-        async def update() -> None:
-            if self.busy is None or self.busy.stopping:
-                return
-            safe = terminal_text(text, multiline=True)
-            if self.writing is not None:
-                await self.go_on_writing(safe)
-                return
-            self.busy.step(_WRITING, None)
-            self.writing, self._drafted = Markdown(safe, open_links=False), safe
-            self.leave_home()
-            await self.query_one("#log").mount(self.writing)  # Before that it takes no more text.
-
-        self.call_from_thread(update)
-        self._drafted_at = monotonic()
-
-    def go_on_writing(self, text: str) -> Any:
-        """Add what is new. Only another message, such as one after a tool call, starts over."""
-        shown, self._drafted = self._drafted, text
-        if text.startswith(shown):
-            return self.writing.append(text[len(shown) :])
-        return self.writing.update(text)
-
-    def keep_answer(self, text: str) -> None:
-        """The finished text stays where it was written."""
-        if self.writing is None:
-            self.show(Markdown(text, open_links=False))
-        else:
-            self.go_on_writing(text)
-            self.writing, self._drafted = None, ""
-
-    def drop_answer(self) -> None:
-        """A stopped or failed answer leaves nothing behind."""
-        if self.writing is not None:
-            self.writing.remove()
-        self.writing, self._drafted = None, ""
 
     # Scope
 
@@ -961,7 +819,10 @@ class HarnessApp(App[str]):
         self.session, self.agent = session, None
         self.scans, self.items, self.shown = [], [], 0
         self.previous, self.opened, self.commands_to_copy = [], None, ""
-        self.record, self.kept = sessions.Session(), False
+        self.opened_lead = None
+        self.record, self.kept, self.goal = sessions.Session(), False, None
+        if not self.in_demo and self.workflow_root == demo.pipeline().resolve():
+            self.workflow_root, self.workflows, self.loads = None, None, []  # They were the demo's.
         if session is not None:
             session.progress = lambda stage, completed, total: self.step(
                 stage.split()[-1].lower(), (completed, total)
@@ -970,640 +831,30 @@ class HarnessApp(App[str]):
             session.workflow_root = self.workflow_root
         self.refresh_status()
 
+    @property
+    def in_demo(self) -> bool:
+        return self.snapshot_name == demo.NAME
+
+    def ask_region(self, then: Callable[[], None]) -> None:
+        """Open the menu with the regions. Choosing one goes on with what needed it."""
+        self.show(
+            Text("Which region? Choose one below, or type several with commas.", style=theme.INK)
+        )
+        self.after_region = then
+        self.set_prompt("/region ")
+        self.query_one(Prompt).focus()
+
     def need_scans(self) -> bool:
         if self.scans:
             return True
-        self.problem("Nothing scanned yet. Type /scan, or /open a saved snapshot.")
+        self.problem("Nothing scanned yet. Type /scan, or /demo for an example account.")
         return False
-
-    @staticmethod
-    def leads(scan: Scan) -> list[dict]:
-        return investigation_leads(scan.snapshot, report=scan.report)["leads"]
-
-    # Commands
-
-    def command_scan(self, value: str) -> None:
-        if self.session is None:
-            self.problem("No region is set. Type /region eu-west-1, or another region.")
-            return
-        if not self.session.can_scan:
-            self.problem("A saved snapshot is open. Type /profile to return to AWS.")
-            return
-        try:
-            services = parse_services(value) if value else list(DEFAULT_SERVICES)
-        except ValueError:
-            self.problem("Unknown service. Example: /scan iam,lambda,s3")
-            return
-        session = self.session
-        session.begin_question()
-
-        def done(scans: list[Scan]) -> None:
-            self.previous, self.scans = self.scans, scans
-            self.show_findings(None)
-            if self.previous:
-                self.show(
-                    Text("/diff shows what changed since the scan before.", style=theme.MUTED)
-                )
-            if any(scan.report.incomplete for scan in scans):
-                self.show(
-                    Text("Some checks could not finish. /coverage explains why.", style=theme.MUTED)
-                )
-            self.keep_session(scans=True)
-            self.offer_to_keep()
-
-        self.work_on(
-            f"Scanning {', '.join(services)}",
-            lambda: session.run_scan(services, refresh=True),
-            done,
-        )
-
-    def show_findings(self, word: str | None) -> None:
-        self.items, self.shown = views.ordered_findings(self.scans, word), views.PAGE
-        title = f"Findings, {word}" if word else "Findings"
-        self.show(views.findings_view(self.items, title))
-
-    def command_findings(self, value: str) -> None:
-        if self.need_scans():
-            self.show_findings(value.lower() or None)
-
-    def command_more(self, value: str) -> None:
-        whole = views.LeadItem | views.PathItem | views.PlanItem  # These lists have no next page.
-        if not self.items or isinstance(self.items[0], whole):
-            self.problem("There is no longer list to continue. Type /findings.")
-        elif self.shown >= len(self.items):
-            self.problem("That was the end of the list.")
-        else:
-            if isinstance(self.items[0], views.LoadItem):
-                body = views.load_view(self.loads, self.items, start=self.shown)
-            elif isinstance(self.items[0], views.WorkflowItem):
-                body = views.workflows_view(self.workflows, self.items, start=self.shown)
-            else:
-                body = views.findings_view(self.items, "Findings, continued", start=self.shown)
-            self.show(body)
-            self.shown += views.PAGE
-
-    def command_leads(self, value: str) -> None:
-        if self.need_scans():
-            self.items = [
-                views.LeadItem(scan, lead) for scan in self.scans for lead in self.leads(scan)
-            ]
-            self.show(views.leads_view(self.items))
-
-    def open_item(self, number: int) -> None:
-        if not 1 <= number <= len(self.items):
-            self.problem("No item has that number. Type /findings or /leads first.")
-            return
-        item = self.items[number - 1]
-        if isinstance(item, views.FindingItem):
-            self.opened = item
-            self.show(views.finding_view(item))
-            return
-        if isinstance(item, views.WorkflowItem):
-            self.show(views.workflow_view(item))
-            return
-        if isinstance(item, views.LoadItem):
-            self.show(views.load_finding_view(item))
-            return
-        if isinstance(item, views.PathItem):
-            self.show(views.path_view(item))
-            return
-        if isinstance(item, views.PlanItem):
-            self.choose_model(item.plan.provider, item.model.model_id if item.model else None)
-            return
-        result = build_investigations(item.scan.snapshot, report=item.scan.report)
-        lead_id = item.lead["lead_id"]
-        match = next(entry for entry in result.investigations if entry.lead_id == lead_id)
-        self.show(views.lead_view(item, match.to_dict()))
-
-    def command_paths(self, value: str) -> None:
-        if not self.need_scans():
-            return
-        if not any("iam" in scan.snapshot.services for scan in self.scans):
-            self.problem("This needs IAM. Type /scan iam,lambda,ec2")
-            return
-        seen, items, administrators, unread, missing = set(), [], set(), set(), set()
-        for scan in self.scans:
-            paths = escalation_paths(scan.snapshot)
-            administrators.update(paths.administrators)
-            unread.update(paths.unread)
-            missing.update(paths.unread_identities)
-            for path in paths.found:
-                key = path.identity.resource_arn, path.method.method_id, path.targets
-                if key not in seen:  # IAM is the same in every region.
-                    seen.add(key)
-                    items.append(views.PathItem(path))
-        self.items = items
-        self.show(views.paths_view(items, len(administrators), len(unread), len(missing)))
-
-    def command_cis(self, value: str) -> None:
-        if not self.need_scans():
-            return
-        self.show(views.benchmark_view(benchmark([scan.report for scan in self.scans])))
-        scanned = {name for scan in self.scans for name in scan.snapshot.services}
-        if self.session is not None and self.session.can_scan and not set(SERVICES) <= scanned:
-            self.show(Text(f"For all of them: /scan {','.join(SERVICES)}", style=theme.MUTED))
-
-    def command_fix(self, value: str) -> None:
-        """Show how to correct one finding, or save the fixes for all of them."""
-        if not self.need_scans():
-            return
-        if value.lower() == "all":
-            findings = [item.finding for item in views.ordered_findings(self.scans)]
-            path = self._new_file("awsherlock-fixes", ".md")
-            with path.open("x", encoding="utf-8") as output:
-                output.write(document(findings))
-            what = f"Fixes for {views.count(len(findings), 'finding')} saved: {path}"
-            self.show(views.notice(what))
-            return
-        item = self.opened
-        if value.isdecimal():
-            number = int(value)
-            item = self.items[number - 1] if 1 <= number <= len(self.items) else None
-            if item is not None and not isinstance(item, views.FindingItem | views.LeadItem):
-                self.open_item(number)  # It says what to do, but there are no commands for it.
-                return
-        if isinstance(item, views.LeadItem):
-            named = {(entry["check_id"], entry["resource_id"]) for entry in item.lead["findings"]}
-            findings = [f for f in item.scan.report.findings if (f.id, f.resource_id) in named]
-        elif item is not None:
-            self.opened, findings = item, [item.finding]
-        else:
-            self.problem("Name a number from the list, for example /fix 3, or type /fix all.")
-            return
-        fixes = [(finding, fix_for(finding)) for finding in findings]
-        self.commands_to_copy = "\n".join(call.command() for _, fix in fixes for call in fix.change)
-        for finding, fix in fixes:
-            self.show(views.fix_view(finding, fix))
-
-    def command_copy(self, value: str) -> None:
-        """Whole lines, because the page breaks long commands."""
-        if not self.commands_to_copy:
-            self.problem("Open a fix that has commands first, for example /fix 3.")
-            return
-        self.copy_to_clipboard(self.commands_to_copy)
-        lines = self.commands_to_copy.count("\n") + 1
-        self.show(views.notice(f"{views.count(lines, 'command')} on the clipboard."))
-
-    def command_diff(self, value: str) -> None:
-        """Compare with the scan before, or with a snapshot file."""
-        if not self.need_scans():
-            return
-        if value:
-            path = Path(value.strip("\"'")).expanduser()
-            older, since = [read_snapshot(path)], path.name
-        else:
-            older = [scan.snapshot for scan in self.previous]
-            since = "the scan before"
-        if not older:
-            self.problem("There is no earlier scan. Scan again, or name a file: /diff before.json")
-            return
-        before = {(old.metadata.account_id, old.metadata.region): old for old in older}
-        changes, matched = {}, False
-        for scan in self.scans:
-            data = scan.snapshot.metadata
-            old = before.get((data.account_id, data.region))
-            if old is None:
-                continue
-            matched = True
-            for change in compare_snapshots(old, scan.snapshot)["changes"]:
-                key = tuple(
-                    change[name] for name in ("status", "check_id", "region", "resource_id")
-                )
-                changes[key] = change  # IAM and S3 are the same in every region.
-        if not matched:
-            self.problem("That scan is from another account or region, so it cannot be compared.")
-            return
-        self.show(views.changes_view(list(changes.values()), since))
-
-    def command_save(self, value: str) -> None:
-        """Keep the normalized facts, without secrets, for /open and /diff."""
-        if not self.need_scans():
-            return
-        target = Path(value.strip("\"'")).expanduser() if value else None
-        for scan in self.scans:
-            path = target or self._new_file("awsherlock-scan", ".json")
-            if len(self.scans) > 1:
-                path = path.with_stem(f"{path.stem}-{scan.snapshot.metadata.region}")
-            write_snapshot(scan.snapshot, path)
-            self.show(views.notice(f"Scan saved: {path.resolve()}"))
-
-    @staticmethod
-    def _new_file(name: str, ending: str) -> Path:
-        return Path(f"{name}-{datetime.now():%Y%m%d-%H%M%S}{ending}").resolve()
-
-    def command_coverage(self, value: str) -> None:
-        if not self.need_scans():
-            return
-        only = value.lower() or None
-        if only and not any(only == row["service"] for row in self._coverage()):
-            self.problem("That service was not scanned. Example: /coverage s3")
-            return
-        saved = self.session is not None and not self.session.can_scan
-        self.show(views.coverage_view(self.scans, only, saved=saved))
-
-    def _coverage(self) -> list[dict]:
-        return [row for scan in self.scans for row in scan.report.coverage]
-
-    def command_cicd(self, value: str) -> None:
-        """Read workflow files only. AWS roles come from scans already on the page."""
-        folder = Path(value.strip("\"'") or ".").expanduser()
-        self.workflows = scan_repository(folder)
-        links = tuple(link_roles(self.workflows, self.scans))
-        self.items = [views.WorkflowItem(item, links) for item in self.workflows.findings]
-        self.shown = views.PAGE
-        if self.workflow_root != folder.resolve():
-            self.workflow_root, self.agent = folder.resolve(), None
-            if self.session is not None:
-                self.session.workflow_root = self.workflow_root
-        self.show(views.workflows_view(self.workflows, self.items))
-
-    def command_load(self, value: str) -> None:
-        """Measure AWS, or read a file with measurements."""
-        session = self.session
-        if value:
-            measurements = read_measurements(Path(value.strip("\"'")).expanduser())
-            if session is not None:
-                session.loads = {entry.region: entry for entry in measurements}
-                self.agent = None  # The model may read the file now.
-            self.show_load(measurements)
-            return
-        if session is None:
-            self.problem("No region is set. Type /region eu-west-1, or another region.")
-            return
-        if not session.can_scan:
-            self.problem(
-                "A saved snapshot is open. Add a saved load file, or type /profile to return to AWS."
-            )
-            return
-        session.begin_question()
-        self.work_on("Measuring load", lambda: session.measure_load(refresh=True), self.show_load)
-
-    def show_load(self, measurements: list[Measurement]) -> None:
-        self.loads = measurements
-        self.items = [
-            views.LoadItem(finding, tuple(security_links(finding, self.scans)))
-            for entry in measurements
-            for finding in evaluate(entry)
-        ]
-        self.shown = views.PAGE
-        self.show(views.load_view(measurements, self.items))
-
-    def command_report(self, value: str) -> None:
-        if not self.need_scans():
-            return
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        target = Path(value or f"awsherlock-report-{stamp}.html").expanduser()
-        for scan in self.scans:
-            path = target
-            if len(self.scans) > 1:
-                path = target.with_stem(f"{target.stem}-{scan.snapshot.metadata.region}")
-            write_report(
-                render_html(scan.report, scopes=[HtmlScope(scan.snapshot, scan.report)]), path
-            )
-            self.show(views.notice(f"Report saved: {path.resolve()}"))
-
-    def command_open(self, value: str) -> None:
-        if not value:
-            self.problem("Name a snapshot file, for example /open facts.json")
-            return
-        path = Path(value.strip("\"'")).expanduser()
-        session = open_session(profile=None, regions=None, snapshot_path=path, expect_account=None)
-        self.snapshot_name = path.name
-        self.set_session(session)
-        self.show_findings(None)
-
-    # Sessions
-
-    def keep_session(self, *, scans: bool) -> None:
-        """Write this session if somebody said yes to that. The scans only when they are new."""
-        if not sessions.is_on() or not (self.scans or self.record.exchanges):
-            return
-        record = self.record
-        record.profile, record.regions = self.profile, list(self.regions)
-        record.snapshot_name = self.snapshot_name
-        record.provider, record.model = self.provider, self.model
-        if self.scans:
-            record.account = self.scans[0].snapshot.metadata.account_id
-            record.findings = len(self.known()[0])
-        snapshots = [scan.snapshot for scan in self.scans] if scans or not self.kept else None
-        self.kept = sessions.save(record, snapshots)
-        if not self.kept:
-            self.problem("This session could not be kept for next time.")
-
-    def offer_to_keep(self) -> None:
-        """Ask once, after the first scan. Without an answer the next start asks again."""
-        if self.asked_to_keep or not sessions.is_undecided():
-            return
-        self.asked_to_keep = True
-        self.agreeing = (lambda: self.command_keep("on"), lambda: self.command_keep("off"))
-        self.show(views.keep_view())
-
-    def command_keep(self, value: str) -> None:
-        """Account data goes to the disk only after a clear yes."""
-        choice = value.lower()
-        if choice not in {"on", "off"}:
-            self.show(
-                views.notice(
-                    f"Keeping sessions is {'on' if sessions.is_on() else 'off'}. With /keep on, your "
-                    f"last {sessions.MOST} sessions stay in your home folder with account IDs, "
-                    "resource names, questions and answers, without secrets. /keep off deletes them."
-                )
-            )
-            return
-        if not sessions.turn(choice == "on"):
-            self.problem("That could not be written to your home folder.")
-            return
-        if choice == "off":
-            self.kept = False
-            self.show(views.notice("No session is kept, and those that were are deleted."))
-            return
-        self.keep_session(scans=True)
-        self.show(
-            views.notice(
-                "Sessions stay on this computer. /resume or awsherlock --resume lists them."
-            )
-        )
-
-    def command_new(self, value: str) -> None:
-        """Start with an empty page. The session before stays in the list if sessions are kept."""
-        if self.snapshot_name is None:
-            self.use_scope(self.profile, list(self.regions))
-        else:
-            self.use_scope(self.profile, None)
-        self.waiting = None
-        self.command_clear("")
-
-    def command_last(self, value: str) -> None:
-        """The name that /resume had when only one scan was kept."""
-        if any(session.profile == self.profile for session in sessions.listed()):
-            found = enumerate(sessions.listed(), start=1)
-            self.command_resume(
-                next(str(number) for number, session in found if session.profile == self.profile)
-            )
-            return
-        old = sessions.old_scan(self.profile) if self.session and self.session.can_scan else []
-        if not old:
-            self.command_resume("")
-            return
-        self.scans = [self.session.add_snapshot(snapshot) for snapshot in old]
-        self.show_findings(None)
-
-    def command_resume(self, value: str) -> None:
-        """Offer the kept sessions in the menu, or open one of them."""
-        self.finish_scope()
-        found = sessions.listed()
-        if not found:
-            hint = "Type /scan to begin." if sessions.is_on() else "Type /keep on to keep them."
-            self.problem(f"There is no session to go on with. {hint}")
-        elif not value:
-            self.set_prompt("/resume ")
-        elif not value.isdecimal() or not 0 < int(value) <= len(found):
-            self.problem(f"Choose a number from 1 to {len(found)}, or type /resume to see them.")
-        else:
-            self.open_record(found[int(value) - 1])
-
-    def open_record(self, record: sessions.Session) -> None:
-        """Put a session back on the page, with its scans and its conversation."""
-        snapshots = sessions.scans(record)
-        if record.findings and not snapshots:
-            self.problem("The scans of this session cannot be read any more. Type /scan.")
-            return
-        name = record.snapshot_name
-        if name is None:
-            try:
-                self.use_scope(record.profile, record.regions)
-            except (BotoCoreError, SessionError):
-                name = f"profile {record.profile}, not found any more"
-        if name is not None:
-            self.set_session(AgentSession())
-            self.snapshot_name = name
-        if self.session is None:  # It had no region, so it cannot have scans either.
-            self.session = AgentSession()
-        self.scans = [self.session.add_snapshot(snapshot) for snapshot in snapshots]
-        self.record, self.kept = record, True
-        if self.provider is None and record.provider in _ANSWERERS:
-            self.provider, self.model = record.provider, record.model
-        self.query_one("#log").remove_children()
-        when = views.ago(max(0.0, time() - record.saved))
-        scanned = " Type /scan and then /diff to see what changed since." if snapshots else ""
-        self.asked = self.show(views.notice(f"This session is from {when}.{scanned}"))
-        if snapshots:
-            self.show_findings(None)
-        for question, answer in record.exchanges:
-            self.asked = self.show(Static(Text(terminal_text(question)), classes="asked"))
-            self.show(Markdown(terminal_text(answer, multiline=True), open_links=False))
-        self.show_answer()
-
-    def command_profile(self, value: str) -> None:
-        if value:
-            self.use_scope(value, None)
-            self.show(views.notice(f"Using profile {value}. Type /scan to begin."))
-            return
-        rows = [(entry.name, entry.region or "no region") for entry in list_profiles()]
-        body = views.facts(rows) if rows else Text("No profiles found.", style=theme.MUTED)
-        hint = Text("\nType /profile and a name to switch.", style=theme.MUTED)
-        self.show(views.section("Profiles", body, hint))
-
-    def command_region(self, value: str) -> None:
-        if not value:
-            self.problem("Name one or more regions, for example /region eu-west-1,us-east-1")
-            return
-        self.use_scope(self.profile, parse_regions(value.replace(" ", "")))
-        self.show(views.notice(f"Using {', '.join(self.regions)}. Type /scan to begin."))
-
-    def command_model(self, value: str) -> None:
-        provider, _, model = value.partition(" ")
-        provider = provider.lower()
-        if provider in {*_ANSWERERS, "none"}:
-            self.choose_model(provider, model.strip() or None)
-            return
-
-        def show(plans: list[Plan]) -> None:
-            self.items = views.plan_items(plans)
-            now = self.provider, self.model
-            self.show(views.models_view(plans, self.items, now, self.waiting is not None))
-
-        self.work_on("Looking for the AI plans on this computer", find_plans, show)
-
-    def choose_model(self, provider: str, model: str | None) -> None:
-        """Take this one, and send the question that made the person choose."""
-        if provider == "claude":  # It opens another program, so it needs a yes first.
-            if self.has_package("mcp"):
-                find_program("claude")
-                self.agreeing = (
-                    lambda: self.use_claude(model),
-                    lambda: self.show(views.notice("Nothing was changed.")),
-                )
-                self.show(views.claude_view(self.waiting is not None))
-            return
-        question, self.waiting = self.waiting, None
-        if provider != "none" and not self.has_package(
-            "mcp" if provider in AGENTS else "anthropic"
-        ):
-            return
-        plan = "Your provider bills each one."
-        if provider == "codex":
-            plan = f"They use your {codex_plan()}."
-        elif provider == "kiro":
-            find_program("kiro-cli")
-            plan = "They use your Kiro plan. This connection has not been tested with Kiro yet."
-        self.agent = None
-        self.provider = None if provider == "none" else provider
-        self.model = model
-        night.write_setting("model", None if self.provider is None else [self.provider, model])
-        if self.provider is None:
-            self.show(views.notice("No model. Every command still works."))
-            return
-        self.show(
-            views.notice(
-                f"Questions go to {self.model_name()}. {plan}\n"
-                "Findings, account IDs, ARNs and resource names are sent with them. "
-                "Secret values are never collected. "
-                "This stays your choice until you change it with /model."
-            )
-        )
-        if question is not None:
-            self.ask(question)
-
-    def has_package(self, name: str) -> bool:
-        if importlib.util.find_spec(name) is not None:
-            return True
-        self.problem(f"The {name} package is missing. Repair the installation with:\n{_REPAIR}")
-        return False
-
-    def command_claude(self, value: str) -> None:
-        """Give the terminal to Claude Code and return when the user closes it."""
-        if not self.has_package("mcp"):
-            return
-        session = self.session
-        if session is None:
-            self.problem("No region is set. Type /region eu-west-1, or another region.")
-            return
-        find_program("claude")
-        with self.suspend():
-            print("Opening Claude Code with AWSherlock's read-only tools. Close it to return.\n")
-            open_claude(session)
-        if len(session.scans) > len(self.scans) or not self.scans:
-            self.scans = list(session.scans.values())
-        self.show(
-            views.notice(
-                "Back from Claude Code. New scans are here. Its answers were not checked by "
-                "AWSherlock."
-            )
-        )
-
-    def command_theme(self, value: str) -> None:
-        choice = value.lower() or ("light" if self.night else "dark")
-        if choice not in {"dark", "light"}:
-            self.problem("Type /theme dark or /theme light.")
-            return
-        self.night = choice == "dark"
-        kept = night.remember(self.night)
-        for widget in self.screen.walk_children(with_self=True):
-            widget.refresh()
-        ending = "It stays for next time." if kept else "It could not be saved for next time."
-        self.show(views.notice(f"{choice.capitalize()} theme. {ending}"))
-
-    def command_clear(self, value: str) -> None:
-        self.query_one("#log").remove_children()
-        self.query_one("#page").add_class("home")
-        self.refresh_status()
-        self.set_mood()
-
-    def command_update(self, value: str) -> None:
-        """Leave and let the installer run, but only when there is something to install."""
-        if updates.is_working_copy():
-            self.problem("This is a working copy of the source. Update it with git pull.")
-            return
-
-        def decide(latest: str | None) -> None:
-            if latest is None:
-                self.problem("PyPI did not answer. Try again later.")
-            elif updates.is_newer(latest):
-                self.exit(UPDATE)
-            else:
-                self.show(views.notice(f"{__version__} is the newest version."))
-
-        self.work_on("Checking for a new version", updates.newest, decide)
-
-    # Questions
-
-    def ask(self, question: str) -> None:
-        if self.provider is None:
-            self.waiting = question
-            self.command_model("")
-            return
-        session = self.session
-        if session is None:
-            self.problem("No region is set. Type /region eu-west-1, or another region.")
-            return
-
-        def job() -> Any:
-            if self.agent is None:
-                agent = self.create_agent(session)
-                agent.remember(self.record.exchanges)
-                self.agent = agent
-            return self.agent.ask(question)
-
-        def done(answer: Any) -> None:
-            if answer.text:
-                self.keep_answer(terminal_text(answer.text, multiline=True))
-                if answer.stopped is None:
-                    self.record.exchanges.append([question, answer.text])
-                    self.keep_session(scans=len(session.scans) > len(self.scans))
-                checks = views.checks_view(check_citations(answer.text, session), session.gaps())
-                if checks is not None:
-                    self.show(checks)
-            if answer.stopped is not None:
-                self.problem(answer.stopped)
-            self.show(Text(answer.usage, style=theme.MUTED))
-            self.scans = self.scans or list(session.scans.values())
-            self.refresh_status()
-
-        if self.provider != "claude":
-            self.work_on("Thinking", job, done)
-            return
-        try:
-            if self.agent is None:
-                self.agent = ClaudeCode(session, model=self.model)
-                self.agent.remember(self.record.exchanges)
-            with self.suspend():  # Claude Code gets the whole terminal for as long as it is open.
-                print("Claude Code answers your question. When it is done, type /exit there.\n")
-                answer = self.agent.ask(question)
-        except (AgentError, OSError) as error:
-            self.problem(self.explain(error))
-            return
-        done(answer)
-
-    def create_agent(self, session: AgentSession) -> Any:
-        def show_tool(name: str, arguments: dict) -> None:
-            session.go_on()
-            self.step(tool_activity(name, arguments))
-
-        if self.provider in AGENTS:
-            return AGENTS[self.provider](
-                session, model=self.model, on_tool=show_tool, on_text=self.write
-            )
-        from awsherlock.agent import loop
-
-        region = None
-        if self.provider == "bedrock":
-            region = (self.regions or [boto3.Session(profile_name=self.profile).region_name])[0]
-            if not region:
-                raise AgentError("Amazon Bedrock needs a region. Type /region eu-west-1.")
-        client = loop.create_client(profile=self.profile, region=region)
-        return loop.AgentLoop(
-            session,
-            client,
-            model=self.model or loop.default_model(region),
-            on_tool=show_tool,
-            on_text=self.write,
-        )
 
 
 def run_screen(profile: str | None = None, start: str | None = None) -> str | None:
     """Show the screen until the person leaves. Returns UPDATE when they want the new version."""
-    app = HarnessApp(profile=profile, start=start)
+    surroundings.name_all_colors(os.environ)
+    app = HarnessApp(profile=profile, start=start, terminal=surroundings.ask() or night.told())
     result = app.run()
     if app.kept:
         print("Go on with this session: awsherlock --continue")

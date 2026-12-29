@@ -320,7 +320,7 @@ def test_installed_pack_template_works_in_another_process(tmp_path):
         [sys.executable, "-c", code, str(path), lead_id], capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
-    assert "Investigation Evidence Pack" in result.stdout
+    assert "evidence of one lead" in result.stdout
 
 
 def test_hash_seed_json_and_html_bytes_match():

@@ -1,7 +1,7 @@
 from unittest.mock import Mock
 import pytest
 from awsherlock.aws.context import ScanContext
-from awsherlock.collectors.ec2 import collect_ec2, ingress_facts, instance_facts
+from awsherlock.collectors.ec2 import collect_ec2, ingress_facts, instance_facts, name_fact
 from awsherlock.models import Resource
 from awsherlock.rules.ec2 import EC2_RULES
 from test_s3 import aws_error
@@ -153,3 +153,23 @@ def test_missing_region(context):
     result = collect_ec2(replace(context, region=None))
     assert result.issues
     context.session.client.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("entry", "name"),
+    [
+        ({"GroupName": "web"}, {"name": "web"}),
+        (
+            {"Tags": [{"Key": "Owner", "Value": "me"}, {"Key": "Name", "Value": " db "}]},
+            {"name": "db"},
+        ),
+        ({"Tags": [{"Key": "Owner", "Value": "me"}]}, {}),
+        ({"Tags": [{"Key": "Name", "Value": ""}]}, {}),
+        ({"Tags": [None, {"Key": "Name", "Value": 7}]}, {}),
+        ({"Tags": "broken"}, {}),
+        ({}, {}),
+    ],
+)
+def test_only_the_name_of_a_resource_is_kept(entry, name):
+    """A strange tag is no reason to lose the resource."""
+    assert name_fact(entry) == name

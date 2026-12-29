@@ -90,6 +90,7 @@ def account(passwords):
     return Session(
         iam={
             "get_account_authorization_details": {"UserDetailList": []},
+            "list_policies": {"Policies": []},
             "get_account_summary": {
                 "SummaryMap": {"AccountAccessKeysPresent": 0, "AccountMFAEnabled": 1}
             },

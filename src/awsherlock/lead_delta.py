@@ -97,6 +97,15 @@ def _valid_locator(ref: dict) -> bool:
         or re.fullmatch(r"aws(?:-[a-z0-9-]+)?", parts[1]) is None
     ):
         return False
+    if (ref["service"], ref["resource_type"]) == ("iam", "policy"):
+        # AWS owns its managed policies, so their ARN has no account number.
+        name = re.fullmatch(r"policy/(?:[\x21-\x7e]+/)?([A-Za-z0-9_+=,.@-]{1,128})", parts[5])
+        return (
+            parts[2:4] == ["iam", ""]
+            and parts[4] in (ref["account_id"], "aws")
+            and name is not None
+            and name[1] == ref["resource_id"]
+        )
     if parts[2:5] != [ref["service"], ref["region"] or "", ref["account_id"]]:
         return False
     prefixes = {
@@ -341,7 +350,11 @@ def _assessment(observation: _Observation, basis: dict, lead: dict | None) -> di
         gaps.extend(role_gaps)
         if target:
             predicates.append((target, BROAD))
+    by_role = {entry["check_id"] for entry in basis["findings"]} & set(BROAD)
     for ref, identifiers in predicates:
+        if by_role and identifiers in (("AWSH-LAMBDA-002",), ("AWSH-CB-004",)):
+            gaps.append("ROLE_POLICIES_NOT_COMPARED")  # The lead stood on another finding.
+            continue
         assessments = [_check_false(observation, ref, identifier) for identifier in identifiers]
         if all(is_false for is_false, _ in assessments):
             resource, _ = _exact_resource(observation, ref)
@@ -407,6 +420,7 @@ def _support(observation: _Observation, lead: dict) -> dict:
                 gaps.add(gap)
             elif (
                 resource.service == "iam"
+                and resource.resource_type != "policy"
                 and resource.data.get("identity_policy_context", {}).get("complete") is not True
             ):
                 gaps.add("IAM_POLICY_CONTEXT_INCOMPLETE")

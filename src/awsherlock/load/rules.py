@@ -240,18 +240,19 @@ def _subject_findings(subject: Subject) -> Iterable[tuple[LoadCheck, Severity, s
         trend = measured.get(name)
         if trend is None or trend.used is None:
             continue
+        soon = trend.days_left is not None and trend.days_left <= 30
+        detail = _of_limit(trend)
+        if soon:
+            days = f"about {trend.days_left} day{'' if trend.days_left == 1 else 's'}"
+            days = days if trend.days_left else "less than a day"
+            detail += f". At this pace the limit is {days} away (estimate)"
+        in_a_week = soon and trend.days_left <= 7
         if trend.used >= 0.8:
             near.add(name)
-            hard = name != "cpu" and trend.used >= 0.95
-            yield NEAR_LIMIT, Severity.HIGH if hard else Severity.MEDIUM, _of_limit(trend), name
-        elif trend.days_left is not None and trend.days_left <= 30:
-            yield (
-                FORECAST,
-                Severity.HIGH if trend.days_left <= 7 else Severity.MEDIUM,
-                f"{_of_limit(trend)}. At this pace the limit is about {trend.days_left} days "
-                "away (estimate)",
-                name,
-            )
+            hard = in_a_week or (name != "cpu" and trend.used >= 0.95)
+            yield NEAR_LIMIT, Severity.HIGH if hard else Severity.MEDIUM, detail, name
+        elif soon:
+            yield FORECAST, Severity.HIGH if in_a_week else Severity.MEDIUM, detail, name
     if subject.kind == "group" and settings["desired"] >= settings["max"] > settings["min"]:
         yield (
             NEAR_LIMIT,

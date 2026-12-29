@@ -97,7 +97,7 @@ def test_server_starts_signed_out_and_explains_it_at_the_first_scan():
     )
     assert list(answer["tools"])[0] == "run_scan" and "eu-west-1" in answer["instructions"]
     signed_out, outside, check = answer["results"]
-    assert signed_out[0] and "credentials" in signed_out[1].lower()
+    assert signed_out[0] and "no aws sign-in" in signed_out[1].lower()
     assert outside[0] and "us-east-1" in outside[1]
     assert not check[0] and "AWSH-S3-001" in check[1]
 

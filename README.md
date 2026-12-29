@@ -6,31 +6,34 @@ different places meet in the same role.
 
 ![In the demo account, a workflow that runs a pull request's code and a function with a public URL both run as example-webhook-role, which has AdministratorAccess. The function also refused 16,060 requests in 7 days.](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/chain.png)
 
-This is the demo account in this repository. Its deploy workflow runs the code of any pull request and
+This is the account of `awsherlock --demo`. Its deploy workflow runs the code of any pull request and
 enters `example-webhook-role`, which is an administrator. A Lambda function with a public URL runs as the
 same role, and it has started to turn requests away. In a list of findings these are separate lines.
 Together they say that the role is the first thing to fix.
 
-## Try it on the demo account
+## Try it, without an AWS account
 
-You need Python 3.11 or newer and [pipx](https://pipx.pypa.io), but no AWS account.
+```bash
+uvx awsherlock --demo
+```
+
+This needs only [uv](https://docs.astral.sh/uv/getting-started/installation/) and installs nothing for good. To
+keep it, use [pipx](https://pipx.pypa.io) with Python 3.11 or newer:
 
 ```bash
 pipx install awsherlock
-git clone https://github.com/0gulcandogann/awsherlock
-cd awsherlock
-awsherlock
+awsherlock --demo
 ```
 
-![Five commands on the demo account: /open lists eight findings, /leads joins those that belong together, /cicd shows a workflow that enters an administrator role, and /fix 3 writes the commands that correct it](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/demo.gif)
+![The demo account: /demo says where to begin and lists eight findings, /leads joins those that belong together, /cicd shows a workflow that enters an administrator role, and /fix 3 writes the commands that correct it](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/demo.gif)
 
-Type these in the screen that opens:
+The account is invented. Look around in it with these:
 
 ```text
-/open examples/demo-investigation-snapshot.json
-/cicd examples/insecure-pipeline
-/load examples/demo-load.json
+/fix
 /leads
+/cicd
+/load
 ```
 
 Type the number of a line to open it. You get the evidence, the risk, and what AWSherlock could not check.
@@ -41,17 +44,22 @@ story in ten minutes. It costs nothing, because the demo reaches neither AWS nor
 
 AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS managed policies
 `SecurityAudit` and `CloudWatchReadOnlyAccess`, open it, choose the profile with `/profile` and type
-`/scan`. If a permission is missing, the result says that this part was not checked.
+`/scan`. Above the findings it says where to begin. If a permission is missing, the result says that this part was
+not checked.
 
 | Type | To see |
 | --- | --- |
 | `/scan` | Findings in IAM, S3, EC2, Lambda, Secrets Manager, CloudTrail and KMS. [Fifteen more services](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services) on request |
 | `/leads` | Findings on one function, server or build that are worse together with its role |
+| `/evidence 1` | The evidence of a lead in a folder of its own, with a page to hand on |
 | `/paths` | Users, roles and groups that could make themselves an administrator |
 | `/cicd` | Who can start your GitHub workflows, and the AWS role each one enters |
 | `/load` | Refused requests, limits that are close, and resources that cannot scale |
 | `/fix 3` | Commands that correct finding 3 |
+| `/accept 3 public on purpose` | The list without a finding you live with for now. It comes back after 90 days |
+| `/goal findings as a table by team` | Your model working by itself until the result is what you asked for |
 | `/diff` | What is new and what is gone since the last scan |
+| `/history` | How long each finding has been there, what is gone and what came back |
 | `/resume` | Go on with an earlier session, as with `awsherlock --resume`. Kept only after you say yes |
 | `/cis` | 28 requirements of the CIS AWS Foundations Benchmark 5.0.0 |
 | `/report` | Everything in one HTML file that works offline |
@@ -129,8 +137,12 @@ in use there agreed with the AWS CLI: IAM, S3, EC2, Lambda, KMS and API Gateway.
 DynamoDB, ECS and SQS, answered with empty lists there. Their checks are tested with an
 [AWS emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md) or scripted answers.
 
-The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data. Kiro is
-untested.
+`/accept` and `/history` were tried on the same live account. Accepted findings stayed out of the list after a
+new scan, and the report and `/cis` still had them. Nothing was corrected there, so `/history` saw findings
+disappear and come back in tests only. It has no leads either, so `/evidence` was tried on the emulator and the
+demo data. The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data
+and met a `/goal` there in one round; going on for more rounds was tried with stand-ins. Claude Code answered
+one real question. Kiro is untested.
 
 If you use one of those services, a scan of yours is worth more than another test of ours. Is a result
 wrong or missing? [Tell us](https://github.com/0gulcandogann/awsherlock/issues/new?template=wrong-result.yml),

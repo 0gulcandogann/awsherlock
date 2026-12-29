@@ -15,6 +15,7 @@ from botocore.exceptions import (
     UnauthorizedSSOTokenError,
 )
 
+from awsherlock.aws.connections import read_certificates_once
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.sdk import boto3
 
@@ -56,6 +57,7 @@ def create_scan_context(
         raise SessionError("Specify either a source session or a profile, not both.")
     if source_session is not None and region is not None and source_session.region_name != region:
         raise SessionError("Region must match the supplied source session.")
+    read_certificates_once()
     operation = "caller identity"
     client_options = {"config": client_config} if client_config is not None else {}
     try:
@@ -93,12 +95,12 @@ def create_scan_context(
         ) from None
     except (SSOTokenLoadError, UnauthorizedSSOTokenError):
         raise SessionError(
-            "AWS SSO session is unavailable. Sign in again with the selected profile.",
+            "The AWS sign-in of this profile has ended.",
             recovery="sso",
         ) from None
     except (NoCredentialsError, PartialCredentialsError):
         raise SessionError(
-            "AWS credentials are missing or incomplete. Configure the AWS SDK credential chain.",
+            "No AWS sign-in was found.",
             recovery="configuration",
         ) from None
     except ClientError as error:
@@ -111,9 +113,7 @@ def create_scan_context(
             "InvalidClientTokenId",
             "SignatureDoesNotMatch",
         }:
-            message = (
-                "AWS credentials are expired or invalid. Refresh your AWS login or credentials."
-            )
+            message = "The AWS sign-in has ended or is not valid."
         else:
             message = f"AWS rejected the {operation} request. Check your AWS configuration."
         raise SessionError(

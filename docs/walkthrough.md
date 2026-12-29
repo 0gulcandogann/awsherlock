@@ -1,14 +1,13 @@
 # A walkthrough in ten minutes
 
-Everything here runs on the demo files of this repository: no AWS account, no model, no cost. It suits a
+Everything here runs on the example account that comes with the program: no AWS account, no model, no cost. It suits a
 live demo or a first look on your own. The account is invented, the output is not.
 
 ```bash
-pipx install awsherlock
-git clone https://github.com/0gulcandogann/awsherlock
-cd awsherlock
-awsherlock
+uvx awsherlock
 ```
+
+Or `pipx install awsherlock`, then `awsherlock`.
 
 Before an audience: make the terminal at least 150 columns wide, choose `/theme dark` or `/theme light`
 for the room, and go through it once. `/new` brings back an empty first page. If you have kept sessions of
@@ -17,11 +16,11 @@ a real account, leave out part 7: the list shows your own questions and profile 
 ## 1. A list is not an answer
 
 ```text
-/open examples/demo-investigation-snapshot.json
+/demo
 ```
 
-Eight findings, four of them high. Ask the audience which one they would correct first. Every scanner
-gives you a list like this one.
+Eight findings, four of them high. Every scanner gives you a list like this one. The box above it says where to
+begin, and the next part shows why.
 
 ## 2. Two findings, one role
 
@@ -37,7 +36,7 @@ an attack.
 ## 3. The same role again
 
 ```text
-/cicd examples/insecure-pipeline
+/cicd
 1
 ```
 
@@ -47,7 +46,7 @@ second way to the same administrator, and it begins outside of AWS. Only the wor
 ## 4. And it is busy
 
 ```text
-/load examples/demo-load.json
+/load
 ```
 
 The function behind the URL refused 16,060 requests in seven days and reached its limit. Whoever corrects

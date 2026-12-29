@@ -17,6 +17,7 @@ from textual.geometry import Region
 from textual.screen import Screen
 from textual.strip import Strip
 
+from awsherlock.screen import night
 from awsherlock.screen.hero import LARGE, SMALL, Field, Wordmark, pens
 
 CLEAR = 2  # Empty columns kept on both sides of text.
@@ -30,6 +31,7 @@ Paint = Callable[[int, dict[int, Strip | None], tuple[int, int]], None]
 
 @lru_cache(maxsize=8192)
 def _codes(color: tuple[int, int, int], system: ColorSystem, foreground: bool) -> str:
+    """Terminal codes of a color."""
     return ";".join(Color.from_rgb(*color).downgrade(system).get_ansi_codes(foreground))
 
 
@@ -38,8 +40,17 @@ def _style(pen: tuple) -> Style:
     return Style(color=Color.from_rgb(*pen[0]), bgcolor=Color.from_rgb(*pen[1]))
 
 
+def _triplet(value: str) -> tuple[int, int, int]:
+    return tuple(Color.parse(value).triplet)
+
+
 def _gray(pen: tuple) -> tuple:
     return tuple((round(0.3 * r + 0.59 * g + 0.11 * b),) * 3 for r, g, b in pen)
+
+
+@lru_cache(maxsize=8192)
+def _behind(style: Style, back: Color) -> Style:
+    return style + Style(bgcolor=back)
 
 
 class Raw:
@@ -60,7 +71,9 @@ class Backdrop:
         self.mood = HOME
         self.faint, self.speed = map(float, HOME)
         self.gone = 0.0  # The words: 0 is all there, 1 is gone.
-        self.night = self.colorless = False
+        self.look = night.LIGHT
+        self.colorless = False
+        self.few = False  # A terminal with 256 colors or fewer.
         self.field: Field | None = None
         self.mark: Wordmark | None = None
         self.place = (0, 0)
@@ -90,7 +103,7 @@ class Backdrop:
     @property
     def pens(self) -> tuple:
         faint = round(self.faint / _FAINT_STEP) * _FAINT_STEP
-        chosen = pens(self.night, faint)
+        chosen = pens(self.look.night, faint, self.look.paper, self.few)
         return tuple(map(_gray, chosen)) if self.colorless else chosen
 
     def advance(self, seconds: float) -> None:
@@ -130,10 +143,40 @@ class Backdrop:
 
     # Textual's own updates
 
-    def paint(
+    def paint(self, y: int, line: dict[int, Strip | None], span: tuple[int, int]) -> None:
+        """Finish one screen line: particles into its empty cells, then what is behind it."""
+        self._fill(y, line, _triplet(self.look.paper), span)
+        self._lay(line)
+
+    def _lay(self, line: dict[int, Strip | None]) -> None:
+        """Boxes had a paper of their own to keep particles out. Now it is the same paper.
+
+        In the terminal's own colors that is no color at all, so its background shows.
+        """
+        paper = _triplet(self.look.paper)
+        papers = {paper, _triplet(self.look.lens)}
+        back = Color.default() if self.own else Color.from_rgb(*paper)
+        for start, strip in line.items():
+            if strip is None:
+                continue
+            made = [
+                (
+                    Segment(text, _behind(style, back), control)
+                    if style and style.bgcolor and tuple(style.bgcolor.triplet or ()) in papers
+                    else Segment(text, style, control)
+                )
+                for text, style, control in strip
+            ]
+            line[start] = Strip(made, strip.cell_length)
+
+    @property
+    def own(self) -> bool:
+        return self.look.own and not self.colorless
+
+    def _fill(
         self, y: int, line: dict[int, Strip | None], paper: tuple, span: tuple[int, int]
     ) -> None:
-        """Fill the empty paper cells of one finished screen line.
+        """Particles go into the empty paper cells of a line.
 
         Only the columns in span were really drawn. The others look empty even if they have text.
         """
@@ -198,14 +241,14 @@ class Backdrop:
 
     def update(self, system: ColorSystem) -> str:
         """Terminal codes for every dot that differs from what is on the screen now."""
-        inks, paper = self.pens, pens(self.night, 100)[0][1]
+        inks, paper = self.pens, _triplet(self.look.paper)
         if self.colorless:
             paper = _gray((paper,))[0]
         fresh = inks != getattr(self, "_inks", None)
         self._inks = inks
         out: list[str] = []
         ink = back = None
-        blank = _codes(paper, system, False)
+        blank = "49" if self.own else _codes(paper, system, False)
         for y, row in enumerate(self._rows):
             used, free, shown = self._used[y], self._open[y], self._shown[y]
             all_of_it = fresh or y in self._touched
@@ -222,7 +265,7 @@ class Backdrop:
                 if cell:
                     front, behind = inks[cell >> 16]
                     code = _codes(front, system, True)
-                    under = _codes(behind, system, False)
+                    under = blank if behind == paper else _codes(behind, system, False)
                     if code != ink:
                         out.append(f"\x1b[{code}m")
                         ink = code

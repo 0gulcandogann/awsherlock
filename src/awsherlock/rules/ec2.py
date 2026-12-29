@@ -10,6 +10,8 @@ class EC2Rule:
     number: int
     required_fact: str
     title: str
+    risk: str
+    remediation: str
     ports: tuple[int, ...] = ()
 
     def evaluate(self, resource: Resource) -> list[Finding]:
@@ -57,8 +59,8 @@ class EC2Rule:
                 resource_id=resource.resource_id,
                 resource_arn=resource.resource_arn,
                 evidence={self.required_fact: matches},
-                risk="The configuration may expose workloads or weaken protection of instance data.",
-                remediation="Restrict ingress and public addressing; require IMDSv2 and use encrypted EBS volumes as applicable.",
+                risk=self.risk,
+                remediation=self.remediation,
                 references=[
                     "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-security.html"
                 ],
@@ -66,17 +68,52 @@ class EC2Rule:
         ]
 
 
+_NARROWER = "Allow only the addresses that need it, or use {instead}."
 EC2_RULES = (
-    EC2Rule(1, "ingress", "Security group permits internet-wide SSH", (22,)),
-    EC2Rule(2, "ingress", "Security group permits internet-wide RDP", (3389,)),
+    EC2Rule(
+        1,
+        "ingress",
+        "Security group permits internet-wide SSH",
+        "Everybody can try keys and known flaws of SSH on the machines in this group.",
+        _NARROWER.format(instead="Session Manager and close the port"),
+        (22,),
+    ),
+    EC2Rule(
+        2,
+        "ingress",
+        "Security group permits internet-wide RDP",
+        "Everybody can try passwords and known flaws of RDP on the machines in this group.",
+        _NARROWER.format(instead="Session Manager and close the port"),
+        (3389,),
+    ),
     EC2Rule(
         3,
         "ingress",
         "Security group permits internet-wide database access",
+        "Everybody can try to sign in to the databases in this group.",
+        "Allow only the security groups of the applications that use the database.",
         (1433, 1521, 3306, 5432, 6379, 9042, 9200, 27017),
     ),
-    EC2Rule(4, "metadata", "Instance permits IMDSv1"),
-    EC2Rule(5, "addresses", "Instance has public IPv4 or IPv6 addressing"),
-    EC2Rule(6, "encrypted", "EBS volume is not encrypted"),
+    EC2Rule(
+        4,
+        "metadata",
+        "Instance permits IMDSv1",
+        "A flaw that makes the application fetch an address can give away the keys of its role.",
+        "Require IMDSv2 once nothing on the instance uses the old way any more.",
+    ),
+    EC2Rule(
+        5,
+        "addresses",
+        "Instance has public IPv4 or IPv6 addressing",
+        "What its security groups open can be reached from the internet.",
+        "Put a load balancer in front, or move it to a private subnet.",
+    ),
+    EC2Rule(
+        6,
+        "encrypted",
+        "EBS volume is not encrypted",
+        "The data can be read from a copy or a shared snapshot of the volume.",
+        "Replace the volume with an encrypted copy.",
+    ),
 )
 EC2_RULES += EC2_SETTING_RULES

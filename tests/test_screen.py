@@ -28,11 +28,14 @@ from awsherlock.agent.subscription import AGENTS
 from awsherlock.agent.session import AgentError, AgentSession
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import SessionError
+from awsherlock.screen.commands import COMMANDS
 from awsherlock import escalation
 from awsherlock.cli import app as cli
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.screen import cards, night, theme, views
-from awsherlock.screen.app import UPDATE, Activity, HarnessApp, Prompt
+from awsherlock.screen.app import HarnessApp
+from awsherlock.screen.settings import UPDATE
+from awsherlock.screen.widgets import Activity, Prompt
 from awsherlock.screen.backdrop import CLEAR, HOME, QUIET, WORKING, Backdrop
 from awsherlock.screen.hero import LARGE, SMALL, Field, pens
 from awsherlock.snapshot import Snapshot, read_snapshot
@@ -154,18 +157,18 @@ def test_page_is_paper_and_the_prompt_stays_visible(size):
 async def test_slash_lists_commands_and_keys_choose(screen):
     menu = screen.app.query_one("#menu")
     await screen.pilot.press("/")
-    assert menu.has_class("open") and menu.option_count == len(views.COMMANDS)
+    assert menu.has_class("open") and menu.option_count == len(COMMANDS)
     await screen.pilot.press("down")
     await screen.pilot.pause()
     marked = [str(option.prompt).startswith(cards.DOTS) for option in menu.options]
-    assert marked == [index == 1 for index in range(len(views.COMMANDS))]
+    assert marked == [index == 1 for index in range(len(COMMANDS))]
     await screen.pilot.press("c", "o", "v")
     assert menu.option_count == 1
     await screen.pilot.press("tab")
     assert screen.app.query_one(Prompt).value == "/coverage "
     await screen.pilot.press("escape", "ctrl+c", "/", "down", "enter")
     await screen.pilot.pause()
-    assert screen.app.history == ["/findings"]
+    assert screen.app.history == ["/fix"]
 
 
 @screen()
@@ -201,7 +204,7 @@ async def test_paths_lists_ways_to_become_administrator(screen, monkeypatch):
     method = escalation._ATTACH["role"]
     path = escalation.Path(role, method, (role.resource_id,))
     found = escalation.Paths((path,), ("root",), ("arn:aws:iam::aws:policy/Unknown",))
-    monkeypatch.setattr("awsherlock.screen.app.escalation_paths", lambda snapshot: found)
+    monkeypatch.setattr("awsherlock.screen.looking.escalation_paths", lambda snapshot: found)
     await screen.enter("/paths")
     page = " ".join(screen.page().split())
     assert f"1 role {role.resource_id} can attach AdministratorAccess to itself" in page
@@ -236,8 +239,9 @@ async def test_fix_shows_commands_for_a_number_or_the_open_finding(screen):
     await screen.enter("/fix 1")
     assert "Nothing scanned yet" in screen.page()
     await screen.enter("/scan")
-    await screen.enter("/fix")
-    assert "Name a number from the list" in screen.page()
+    await screen.enter("/fix")  # The one that "Start here" names.
+    assert "example-webhook-handler" in screen.page()
+    await screen.enter("/clear")
 
     def number(check):
         items = enumerate(screen.app.items, start=1)
@@ -255,7 +259,7 @@ async def test_fix_shows_commands_for_a_number_or_the_open_finding(screen):
     await screen.enter("/fix")
     assert "put-bucket-versioning" in screen.page()
     await screen.enter("/fix 99")
-    assert screen.page().count("Name a number from the list") == 2
+    assert screen.page().count("Name a number from the list") == 1
 
 
 @screen()
@@ -397,7 +401,7 @@ async def test_profile_and_region_problems_keep_the_page_working(screen):
     assert screen.app.profile is None and screen.app.regions == ["eu-west-1"]
     await screen.enter("/profile bare")
     await screen.enter("/scan")
-    assert "No region is set" in screen.page()
+    assert "Which region?" in screen.page()
     await screen.enter("/region not/valid")
     assert "Problem" in screen.page()
     await screen.enter("/region eu-west-1, us-east-1")
@@ -446,7 +450,7 @@ async def test_a_result_that_comes_later_is_brought_into_view(screen, monkeypatc
     await screen.enter("/help")
     done = threading.Event()
     monkeypatch.setattr(
-        "awsherlock.screen.app.find_plans", lambda: done.wait(5) and [PLANS[0]] * 20
+        "awsherlock.screen.settings.find_plans", lambda: done.wait(5) and [PLANS[0]] * 20
     )
     screen.app.submit("/model")
     await screen.pilot.pause()
@@ -500,7 +504,7 @@ async def test_the_model_stays_chosen_for_the_next_start(screen, plans, monkeypa
     assert "stays your choice" in " ".join(screen.page().split())
     again = HarnessApp()
     assert (again.provider, again.model) == ("codex", "m-1")
-    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    monkeypatch.setattr("awsherlock.screen.settings.find_program", lambda name: [name])
     await screen.enter("/model claude")  # Without a yes it changes nothing.
     assert HarnessApp().provider == "codex"
     await screen.enter("/model codex")
@@ -591,30 +595,30 @@ def drawn(app):
 async def test_dark_theme_recolors_the_whole_page_and_is_remembered(screen):
     await screen.enter(f"/open {DEMO}")
     light = drawn(screen.app)
-    assert theme.PAPER in light and night.remembered() is False
+    assert theme.PAPER in light and night.choice() == "auto"
     await screen.enter("/theme dark")
     dark = drawn(screen.app)
     assert not dark & {theme.PAPER, theme.INK, theme.PURPLE, theme.ALERT}
     assert {theme.NIGHT[theme.PAPER], theme.NIGHT[theme.INK], theme.NIGHT[theme.ALERT]} <= dark
-    assert night.remembered() is True and HarnessApp().night is True
+    assert night.choice() == "dark" and HarnessApp().look.night
     await screen.enter("/theme")  # Without a word it switches.
-    assert theme.PAPER in drawn(screen.app) and night.remembered() is False
+    assert theme.PAPER in drawn(screen.app) and night.choice() == "light"
     await screen.enter("/theme blue")
-    assert "/theme dark or /theme light" in screen.page() and screen.app.night is False
+    assert "/theme dark or /theme light" in screen.page() and not screen.app.look.night
 
 
 @pytest.mark.parametrize("content", ["", "[]", "{}", "not json", '{"theme": 1}'])
-def test_unreadable_theme_choice_means_light(content):
+def test_unreadable_theme_choice_matches_the_terminal(content):
     night.SETTINGS.parent.mkdir()
     night.SETTINGS.write_text(content)
-    assert night.remembered() is False
+    assert night.choice() == "auto"
 
 
 def test_theme_choice_that_cannot_be_saved_is_reported(monkeypatch, tmp_path):
     blocker = tmp_path / "file"
     blocker.write_text("")
     monkeypatch.setattr(night, "SETTINGS", blocker / "screen.json")
-    assert night.remember(True) is False
+    assert night.remember("dark") is False
 
 
 def test_night_colors_keep_text_readable():
@@ -729,8 +733,8 @@ def plans(monkeypatch):
             return Answer("Fine.", None, 0, 0, "ChatGPT plan")
 
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
-    monkeypatch.setattr("awsherlock.screen.app.find_plans", lambda: PLANS)
-    monkeypatch.setattr("awsherlock.screen.app.codex_plan", lambda: "ChatGPT plan")
+    monkeypatch.setattr("awsherlock.screen.settings.find_plans", lambda: PLANS)
+    monkeypatch.setattr("awsherlock.screen.settings.codex_plan", lambda: "ChatGPT plan")
     monkeypatch.setitem(AGENTS, "codex", Agent)
     return asked
 
@@ -780,8 +784,8 @@ def claude(plans, monkeypatch):
                 return Answer("", "Claude Code was closed before it saved an answer.", 0, 0, "x")
             return Answer("The hook role [AWSH-LAMBDA-002].", None, 0, 0, "Claude Code")
 
-    monkeypatch.setattr("awsherlock.screen.app.ClaudeCode", Stand)
-    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    monkeypatch.setattr("awsherlock.screen.asking.ClaudeCode", Stand)
+    monkeypatch.setattr("awsherlock.screen.settings.find_program", lambda name: [name])
     monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
     return asked
 
@@ -838,15 +842,15 @@ async def test_a_waiting_question_is_dropped_when_something_else_comes_first(scr
 @screen()
 async def test_subscriptions_are_offered_and_claude_code_gets_the_terminal(screen, monkeypatch):
     monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
-    monkeypatch.setattr("awsherlock.screen.app.codex_plan", lambda: "ChatGPT plan")
-    monkeypatch.setattr("awsherlock.screen.app.find_program", lambda name: [name])
+    monkeypatch.setattr("awsherlock.screen.settings.codex_plan", lambda: "ChatGPT plan")
+    monkeypatch.setattr("awsherlock.screen.settings.find_program", lambda name: [name])
     opened = []
 
     def open_claude(session):
         opened.append(session)
         session.add_snapshot(read_snapshot(DEMO))
 
-    monkeypatch.setattr("awsherlock.screen.app.open_claude", open_claude)
+    monkeypatch.setattr("awsherlock.screen.settings.open_claude", open_claude)
     monkeypatch.setattr(HarnessApp, "suspend", lambda self: contextlib.nullcontext())
     await screen.enter("/model codex")
     assert "They use your ChatGPT plan" in screen.page() and screen.app.provider == "codex"
@@ -908,7 +912,8 @@ def test_long_lists_continue_with_more():
         report = screen.app.scans[0].report
         first = report.findings[0]
         for number in range(30):
-            clone = type(first)(**{**first.__dict__, "resource_id": f"copy-{number}"})
+            other = {"id": f"AWSH-X-{number}", "resource_id": f"copy-{number}"}  # No group.
+            clone = type(first)(**{**first.__dict__, **other})
             report.findings.append(clone)
         await screen.enter("/findings")
         assert "18 more" in screen.page()
@@ -1223,9 +1228,9 @@ async def test_every_row_is_sent_again_in_turn(screen):
     app, repaired = screen.app, set()
     paint = app.backdrop.paint
 
-    def watch(y, line, paper, span):
+    def watch(y, line, span):
         repaired.add(y)
-        paint(y, line, paper, span)
+        paint(y, line, span)
 
     app.backdrop.paint = watch
     for _ in range(300):
@@ -1238,9 +1243,8 @@ async def test_every_row_is_sent_again_in_turn(screen):
 def test_wide_letters_keep_their_room():
     backdrop = Backdrop()
     backdrop.fit(40, 20, Region(0, 2, 40, 7))
-    paper = tuple(Color.parse(theme.PAPER).triplet)
     line = {0: Strip([Segment("日本 " + " " * 35, Style(bgcolor=theme.PAPER))])}
-    backdrop.paint(0, line, paper, (0, 40))
+    backdrop.paint(0, line, (0, 40))
     assert line[0].cell_length == 40 and line[0].text.startswith("日本")
     assert list(backdrop._used[0][:5]) == [1, 1, 1, 1, 0] and not any(backdrop._open[0][:6])
 
@@ -1336,7 +1340,7 @@ def test_first_page_fits_without_scrolling(size):
         words, entry, hints = (app.query_one(name).region for name in ("#hero", "#entry", "#hints"))
         assert 0 <= words.y and words.bottom < entry.y < entry.bottom < hints.y
         assert hints.bottom < app.query_one("#edition").region.y < size[1]
-        assert "/scan to begin" in str(app.query_one("#keys").render())
+        assert "/scan your own" in str(app.query_one("#keys").render())
         mark = app.backdrop.mark
         if mark is None:
             assert "awsherlock" in str(app.query_one("#hero").render())

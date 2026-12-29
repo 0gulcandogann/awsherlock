@@ -60,6 +60,54 @@ def _broad_findings(context: CorrelationContext, reference) -> tuple:
     return _findings_for_reference(context, findings, reference)
 
 
+def _role_findings(context: CorrelationContext, reference) -> tuple[tuple, tuple]:
+    """Broad findings of a role, else of its policies, and the policies these are about.
+
+    A policy has its finding itself, and nearly every role has one with a wildcard. So a policy
+    only counts for a role that can do nearly everything or make itself an administrator.
+    """
+    broad = _broad_findings(context, reference)
+    if broad or reference.resource_arn not in context.powerful_roles:
+        return broad, ()
+    key = (reference.account_id, reference.region or "", reference.service, reference.resource_id)
+    attached = {
+        arn
+        for role in context.resources_by_key.get(key, ())
+        if role.resource_arn == reference.resource_arn
+        for arn in role.data.get("attached", ())
+    }
+    policies = tuple(
+        resource
+        for resource in context.snapshot.services["iam"].resources
+        if resource.resource_type == "policy" and resource.resource_arn in attached
+    )
+    found = tuple(
+        (policy, finding)
+        for policy in policies
+        for finding in _broad_findings(context, resource_ref(policy))
+    )
+    named = {policy.resource_arn: resource_ref(policy) for policy, _ in found}
+    return tuple(finding for _, finding in found), tuple(named.values())
+
+
+def _powerful_role(context: CorrelationContext, edges: tuple) -> tuple[tuple, tuple]:
+    """The same for a workload whose own finding knows two AWS-managed policies only."""
+    findings, policies = [], []
+    for edge in edges:
+        if edge.target.resource_arn in context.powerful_roles:
+            broad, about = _role_findings(context, edge.target)
+            findings += broad
+            policies += about
+    return tuple(findings), tuple(policies)
+
+
+_BY_ITS_ROLE = (
+    "IAM_BROAD_PERMISSION_FINDING",
+    "The policies of the role it runs as allow nearly everything, or a way to become "
+    "administrator.",
+)
+
+
 def _ordered_coverage(coverage: list[dict]) -> list[dict]:
     ordered = []
     for entry in coverage:
@@ -82,7 +130,7 @@ def _lambda_url_broad_role(context: CorrelationContext) -> tuple[Lead, ...]:
     url_findings = _by_resource(context, "AWSH-LAMBDA-001")
     role_findings = _by_resource(context, "AWSH-LAMBDA-002")
     candidates = []
-    for key in sorted(url_findings.keys() & role_findings.keys()):
+    for key in sorted(url_findings):
         exemplar = url_findings[key][0]
         resource = context.resource_for(
             key, resource_type="function", resource_arn=exemplar.resource_arn
@@ -99,16 +147,20 @@ def _lambda_url_broad_role(context: CorrelationContext) -> tuple[Lead, ...]:
                 and edge.target.service == "iam"
                 and edge.target.resource_type == "role"
             )
+        broad, policies = role_findings.get(key, ()), ()
+        managed = bool(broad)
+        if not managed:
+            broad, policies = _powerful_role(context, edges)
+        if not broad:
+            continue
         candidates.append(
             Lead(
                 pattern_id="LAMBDA-URL-BROAD-ROLE",
                 subjects=(subject,),
                 title="Lambda URL and broad execution-role policy signals are related",
                 priority=LeadPriority.HIGH,
-                related_resources=tuple(edge.target for edge in edges),
-                finding_refs=tuple(
-                    finding_ref(item) for item in url_findings[key] + role_findings[key]
-                ),
+                related_resources=(*(edge.target for edge in edges), *policies),
+                finding_refs=tuple(finding_ref(item) for item in url_findings[key] + broad),
                 relationship_refs=tuple(relationship_ref(edge) for edge in edges),
                 observed=_statements(
                     (
@@ -117,8 +169,12 @@ def _lambda_url_broad_role(context: CorrelationContext) -> tuple[Lead, ...]:
                             "The Lambda Function URL does not require IAM authentication.",
                         ),
                         (
-                            "LAMBDA_BROAD_MANAGED_ROLE_POLICY",
-                            "The Lambda execution role has a broad AWS-managed policy signal.",
+                            (
+                                "LAMBDA_BROAD_MANAGED_ROLE_POLICY",
+                                "The Lambda execution role has a broad AWS-managed policy signal.",
+                            )
+                            if managed
+                            else _BY_ITS_ROLE
                         ),
                     )
                 ),
@@ -170,7 +226,7 @@ def _public_ec2_imdsv1_broad_role(context: CorrelationContext) -> tuple[Lead, ..
                 or edge.target.resource_type != "role"
             ):
                 continue
-            broad = _broad_findings(context, edge.target)
+            broad, policies = _role_findings(context, edge.target)
             if not broad:
                 continue
             candidates.append(
@@ -179,7 +235,7 @@ def _public_ec2_imdsv1_broad_role(context: CorrelationContext) -> tuple[Lead, ..
                     subjects=(subject,),
                     title="Public EC2, IMDSv1, and broad role-permission signals are related",
                     priority=LeadPriority.HIGH,
-                    related_resources=(edge.target,),
+                    related_resources=(edge.target, *policies),
                     finding_refs=tuple(
                         finding_ref(item)
                         for item in metadata_findings[key] + public_findings[key] + broad
@@ -194,8 +250,12 @@ def _public_ec2_imdsv1_broad_role(context: CorrelationContext) -> tuple[Lead, ..
                                 "The EC2 instance is observed running as an IAM role.",
                             ),
                             (
-                                "IAM_BROAD_PERMISSION_FINDING",
-                                "The exact target role has a broad IAM permission finding.",
+                                (
+                                    "IAM_BROAD_PERMISSION_FINDING",
+                                    "The exact target role has a broad IAM permission finding.",
+                                )
+                                if not policies
+                                else _BY_ITS_ROLE
                             ),
                         )
                     ),
@@ -419,7 +479,7 @@ def _pull_request_build_broad_role(context: CorrelationContext) -> tuple[Lead, .
     entries = _by_resource(context, "AWSH-CB-001")
     roles = _by_resource(context, "AWSH-CB-004")
     candidates = []
-    for key in sorted(entries.keys() & roles.keys()):
+    for key in sorted(entries):
         resource = context.resource_for(
             key, resource_type="project", resource_arn=entries[key][0].resource_arn
         )
@@ -433,14 +493,20 @@ def _pull_request_build_broad_role(context: CorrelationContext) -> tuple[Lead, .
             and edge.target.service == "iam"
             and edge.target.resource_type == "role"
         )
+        broad, policies = roles.get(key, ()), ()
+        managed = bool(broad)
+        if not managed:
+            broad, policies = _powerful_role(context, edges)
+        if not broad:
+            continue
         candidates.append(
             Lead(
                 pattern_id="PIPELINE-ENTRY-BROAD-ROLE",
                 subjects=(subject,),
                 title="Pull requests can start a build that runs with a broad role",
                 priority=LeadPriority.HIGH,
-                related_resources=tuple(edge.target for edge in edges),
-                finding_refs=tuple(finding_ref(item) for item in entries[key] + roles[key]),
+                related_resources=(*(edge.target for edge in edges), *policies),
+                finding_refs=tuple(finding_ref(item) for item in entries[key] + broad),
                 relationship_refs=tuple(relationship_ref(edge) for edge in edges),
                 observed=_statements(
                     (
@@ -449,8 +515,12 @@ def _pull_request_build_broad_role(context: CorrelationContext) -> tuple[Lead, .
                             "A pull request starts the build without approval or a contributor filter.",
                         ),
                         (
-                            "BUILD_BROAD_MANAGED_ROLE_POLICY",
-                            "The build role has a broad AWS-managed policy signal.",
+                            (
+                                "BUILD_BROAD_MANAGED_ROLE_POLICY",
+                                "The build role has a broad AWS-managed policy signal.",
+                            )
+                            if managed
+                            else _BY_ITS_ROLE
                         ),
                     )
                 ),
@@ -516,7 +586,11 @@ def _public_ecs_service_broad_role(context: CorrelationContext) -> tuple[Lead, .
                 ),
                 (),
             )
-        ) + tuple(finding for edge in runs for finding in _broad_findings(context, edge.target))
+        )
+        policies = ()
+        for edge in runs:
+            own, about = _role_findings(context, edge.target)
+            broad, policies = broad + own, policies + about
         if not runs or not broad:
             continue
         linked = uses + runs
@@ -526,7 +600,7 @@ def _public_ecs_service_broad_role(context: CorrelationContext) -> tuple[Lead, .
                 subjects=(subject,),
                 title="ECS service with public addresses runs with a broad role",
                 priority=LeadPriority.HIGH,
-                related_resources=tuple(edge.target for edge in linked),
+                related_resources=(*(edge.target for edge in linked), *policies),
                 finding_refs=tuple(finding_ref(item) for item in public[key] + broad),
                 relationship_refs=tuple(relationship_ref(edge) for edge in linked),
                 observed=_statements(

@@ -5,7 +5,6 @@ import hashlib
 import json
 import re
 
-from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 
 from awsherlock import __version__
 from awsherlock.correlation import resource_ref
@@ -284,6 +283,9 @@ def _validate_selection(lead: dict) -> None:
     # The broad role shows on the task definition, or only in the IAM scan.
     if rule.pattern_id == "PUBLIC-ECS-SERVICE-BROAD-ROLE":
         required = (*required, ("AWSH-ECS-004", *BROAD))
+    # AWS-managed policies show on the function or the build, all others only in the IAM scan.
+    if rule.pattern_id in ("LAMBDA-URL-BROAD-ROLE", "PIPELINE-ENTRY-BROAD-ROLE"):
+        required = (required[0], (*required[1], *BROAD))
     if any(not identifiers.intersection(group) for group in required):
         raise InvestigationError("REQUIRED_FINDING_UNAVAILABLE")
     if rule.requires_relationships and not lead["relationships"]:
@@ -495,23 +497,34 @@ def render_evidence_json(pack: dict) -> str:
     return json.dumps(pack, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
 
+_WORDS = {
+    "API_OPERATION_UNAVAILABLE": "Findings do not record which AWS request they were read with.",
+    "EFFECTIVE_PERMISSIONS_NOT_EVALUATED": "What the role can really do was not worked out: "
+    "conditions, boundaries and organization policies were not combined.",
+    "IAM_INCARNATION_CONTINUITY_UNAVAILABLE": "Whether the role was deleted and created again under "
+    "the same name cannot be told.",
+    "RELATIONSHIP_INVENTORY_NOT_EXHAUSTIVE": "There may be more connections than the ones shown.",
+    "PROVENANCE_FIELD_UNAVAILABLE": "For a part of the evidence it is not recorded where it was read.",
+    "COLLECTION_OR_EVALUATION_INCOMPLETE": "A service was not read completely.",
+    "ACCESS_DENIED": "AWS refused some of the requests.",
+}
+
+
 def render_evidence_html(pack: dict) -> str:
     from awsherlock.html_report import _safe_https_url
+    from awsherlock.template import fill
 
-    environment = Environment(
-        loader=PackageLoader("awsherlock", "templates"),
-        autoescape=select_autoescape(default=True),
-        undefined=StrictUndefined,
-    )
     links = {
         reference: _safe_https_url(reference)
         for finding in pack["findings"]
         for reference in finding["references"]
     }
     return (
-        environment.get_template("investigation.html").render(
+        fill(
+            "investigation.html",
             pack=pack,
             links=links,
+            words=_WORDS,
             evidence_text={
                 index: json.dumps(finding["evidence"], sort_keys=True, indent=2, ensure_ascii=False)
                 for index, finding in enumerate(pack["findings"])

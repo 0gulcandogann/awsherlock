@@ -408,6 +408,7 @@ def test_changed_positive_iam_finding_membership_requires_false_witness():
 def test_missing_required_lambda_fact_never_proves_false(fact):
     after = pair(LAMBDA)
     after.services["lambda"].resources[0].data.pop(fact)
+    del after.services["iam"]  # Else the role itself still shows that it is an administrator.
     assert rows(pair(LAMBDA), after)[0]["state"] == "UNKNOWN"
 
 

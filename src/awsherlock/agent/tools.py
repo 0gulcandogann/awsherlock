@@ -14,6 +14,8 @@ from awsherlock.agent.session import (
     coverage_rows,
 )
 from awsherlock.catalog import describe_check as check_details
+from awsherlock.costs import COSTS
+from awsherlock.evaluation import Report
 from awsherlock.escalation import escalation_paths, to_dict
 from awsherlock.fixes import fix_for
 from awsherlock.investigation_engine import build_investigations
@@ -48,9 +50,23 @@ def _summary(scan: Scan) -> dict:
         "collected_at": scan.snapshot.metadata.started_at.isoformat(),
         "services": sorted(scan.snapshot.services),
         "findings": {level.value: severity[level] for level in Severity},
+        "accepted_findings": len(scan.report.suppression_matches),
         "coverage": {row["service"]: row["status"] for row in scan.report.coverage},
         "incomplete": scan.report.incomplete,
     }
+
+
+def _cost(check_id: str) -> str:
+    """What AWS charges after the correction. An empty value would leave the model guessing."""
+    return str(COSTS[check_id]) if check_id in COSTS else "no charge is known"
+
+
+def _accepted(report: Report, index: int) -> dict:
+    """Why the user lives with a finding. Who wrote that is nobody else's business."""
+    entry = report.suppression_matches.get(index)
+    if entry is None:
+        return {}
+    return {"accepted": {"reason": entry["reason"], "until": entry["expires_on"]}}
 
 
 def scan_summaries(session: AgentSession) -> list[dict]:
@@ -88,12 +104,16 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
     ) -> str:
         """List findings from a scan, up to 50 at a time.
 
+        A finding with "accepted" is one the user knows and lives with until that day.
+        "correction_cost" says what AWS charges once it is corrected.
+
         Args:
             scan_id: Scan ID, for example scan-1.
             severity: Only this severity.
             service: Only this service.
             offset: Start position; use next_offset from the previous page.
         """
+        report = session.get(scan_id).report
         rows = [
             {
                 "index": index,
@@ -104,13 +124,15 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
                 "region": finding.region,
                 "resource_id": finding.resource_id,
             }
-            for index, finding in enumerate(session.get(scan_id).report.findings)
+            | {"correction_cost": _cost(finding.id)}
+            | _accepted(report, index)
+            for index, finding in enumerate(report.findings)
             if severity in (None, finding.severity.value) and service in (None, finding.service)
         ]
         return _json(_page(rows, offset, "findings"))
 
     def get_finding(scan_id: str, index: int) -> str:
-        """Get one finding with its evidence, risk, remediation and references.
+        """Get one finding with its evidence, risk, remediation, references and correction cost.
 
         Args:
             scan_id: Scan ID, for example scan-1.
@@ -121,7 +143,8 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
             raise AgentError("This scan has no findings.")
         if not 0 <= index < len(findings):
             raise AgentError(f"index must be from 0 to {len(findings) - 1}.")
-        return _json(findings[index].to_dict())
+        finding = findings[index]
+        return _json(finding.to_dict() | {"correction_cost": _cost(finding.id)})
 
     def get_fix(scan_id: str, index: int) -> str:
         """Get ready AWS CLI commands and Terraform that correct one finding.
@@ -141,7 +164,7 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
                 "check_id": findings[index].id,
                 "resource_id": findings[index].resource_id,
                 "careful": fix.careful,
-                "cost": fix.cost,
+                "correction_cost": _cost(findings[index].id),
                 "check_first": [call.command() for call in fix.check],
                 "change": [call.command() for call in fix.change],
                 "undo": [call.command() for call in fix.undo],

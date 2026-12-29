@@ -131,7 +131,8 @@ creates no roles and attaches no policies.
 ### Choose services
 
 `/scan` reads the seven default services: `iam`, `s3`, `ec2`, `lambda`, `secretsmanager`, `cloudtrail` and
-`kms`. Name others to read them: `/scan iam,ecs,sqs`. The menu lists all of them.
+`kms`, and says which ones it did not read. `/scan all` reads all 22. Name some to read only those:
+`/scan iam,ecs,sqs`. The menu lists them. In CI it is `scan --services all`.
 
 ## Reading the results
 
@@ -172,25 +173,38 @@ awsherlock
 
 ![The AWSherlock screen with a list of findings from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-findings.png)
 
-The first command turns the opening page into a conversation. Set `TEXTUAL_ANIMATIONS=none` to
+`awsherlock --demo` begins in an invented account. `/leads`, `/cicd`, `/load` and `/fix 3` work there without a path,
+AWS is not asked, and nothing of it is kept unless you ask a model about it. `/scan` leaves it for your own account.
+
+**Start here** stands above the findings of a scan. It names one thing in one sentence: something critical if there is
+any, else the first lead, else the worst finding. What you accepted is left out. The sentence says what was read
+and not that somebody can get in. `/fix` without a number then stands for it.
+
+The first command turns the opening page into a conversation. After a minute without a key or the mouse the
+particles stand still, which spares the processor. Set `TEXTUAL_ANIMATIONS=none` to
 keep the particles still. On a wide terminal a column beside
 it shows the account, the model and what is known so far.
 
 | Type | To |
 | --- | --- |
-| `/scan`, or `/scan iam,lambda` | Scan now, read-only |
-| `/findings`, `/findings high`, `/findings s3` | List findings, most severe first |
-| `/leads` | List related findings worth reviewing together |
+| `/demo` | Look around in an example account, without AWS and without cost |
+| `/scan`, `/scan all`, `/scan iam,lambda` | Scan the seven default services, all 22, or those you name, read-only. Without a region it asks for one |
+| `/findings`, `/findings high s3` | List findings, most severe first. Each word is a severity, a service, a region, `global`, a check, or a part of a resource name. What the internet may reach comes first within a severity, and more than five findings of one check share a row: type its number to see them |
+| `/leads` | List related findings worth reviewing together, such as a public function whose role can do nearly everything or could make itself administrator |
+| `/evidence 1`, or `/evidence` for the open lead | [Save its evidence](#hand-a-lead-on) in a new folder |
 | `/cis` | Findings by the CIS AWS Foundations Benchmark 5.0.0 |
 | `/paths` | How an IAM identity could make itself an administrator |
 | `/fix 3`, or `/fix` for the open finding | Commands and Terraform that correct it. AWSherlock runs none of them. After `/leads` the number stands for all findings of that lead |
 | `/copy` | Put the commands of the open fix on the clipboard, each on one line |
-| `/fix all` | Save the fixes for every finding as Markdown |
+| `/fix all` | Save the fixes for every finding as Markdown, without the accepted ones |
+| `/accept 3 why`, `/accept 3 30d why` | [Live with a finding for now](#live-with-a-finding-for-now) |
+| `/accept`, `/accept undo 1` | List what you accepted, or take it back |
 | `/diff`, or `/diff before.json` | What changed since the scan before, or since a saved one |
+| `/history` | [Since when each finding has been there](#see-how-long-findings-have-been-there), and what is gone |
 | `/save`, or `/save before.json` | Save this scan for `/open` and `/diff` |
 | A number | Open that item from the last list |
 | `/coverage`, or `/coverage s3` | See what could not be checked, why, and what to do, such as the IAM action to allow |
-| `/load`, or `/load load.json` | What is growing, near a limit or unable to scale |
+| `/load`, `/load all`, `/load load.json` | What is growing, near a limit or unable to scale. Without `all` it stops at 200 resources of a kind in a region, and says so |
 | `/cicd`, or `/cicd path/to/repo` | Check GitHub Actions files |
 | `/report`, or `/report name.html` | Save the HTML report. Existing files are never replaced. |
 | `/open facts.json` | Read a saved snapshot, without AWS |
@@ -199,13 +213,16 @@ it shows the account, the model and what is known so far.
 | `/model` | See which AI plans on this computer are ready, with their models; a number chooses |
 | `/model codex`, `claude`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model. The choice is kept in `~/.awsherlock/screen.json` |
 | `/claude` | Open your Claude Code with these scans, then come back |
-| `/theme`, `/theme dark` or `/theme light` | Switch the colors. The choice is kept in `~/.awsherlock/screen.json` |
+| `/goal what you want` | [Let the model work until it is done](#let-the-model-work-towards-a-goal). `/goal` shows how it stands, `/goal pause`, `resume` and `clear` hold it, go on and end it |
+| `/theme auto`, `/theme dark` or `/theme light` | Match your terminal, which is the default, or choose. `/theme` alone switches. The choice is kept in `~/.awsherlock/screen.json` |
+| `/theme #1E1E1E` | Name the background of a terminal that does not tell it. Kept in the same file |
 | `/update` | Install the newest version and leave |
 | `/resume`, `/new` | Go on with an earlier session, or start an empty one |
 | `/keep on` or `/keep off` | Whether sessions stay on this computer |
-| `/help`, `/clear`, `/exit` | |
+| `/help`, `/help all` | The six commands for every day, or all of them in groups with the keys |
+| `/clear`, `/exit` | Empty the page, or leave |
 
-Type `/` to see the commands. Any part of a name finds one, and so does a word about what it does,
+Type `/` to see the commands, the ones for every day first. Any part of a name finds one, and so does a word about what it does,
 such as `/administrator`. After a command the menu offers what it can take: services, regions,
 profiles, files, findings and models.
 
@@ -229,8 +246,9 @@ included. `AWSHERLOCK_NO_HISTORY=1` turns that off.
 
 After your first scan AWSherlock asks once whether it may keep your sessions on this computer. After a
 `yes`, or `/keep on`, the last 20 stay in `~/.awsherlock/sessions`: scans, questions and answers, with
-account IDs, resource names and policies, without secrets. Only you can read the files, and `/keep off`
-deletes them.
+account IDs, resource names and policies, without secrets. Each scan also leaves a short note for
+[`/history`](#see-how-long-findings-have-been-there). Only you can read the files, and `/keep off`
+deletes all of them.
 
 ```bash
 awsherlock --resume    # choose an earlier session
@@ -247,6 +265,30 @@ with `/model`. No model is called before that. A ChatGPT, Kiro or Claude plan wo
 Anthropic API bill each question.
 
 The screen needs a terminal. For scripts there are [two commands](#in-ci).
+
+### Let the model work towards a goal
+
+A question gets one answer. With a goal the model goes on by itself, as in Claude Code and Codex, until it
+has what you asked for. The goal also decides what the result looks like:
+
+```text
+/goal findings as a table by service, with what each correction costs
+/goal every public resource, with its role and the command that closes it
+```
+
+- **It needs a model** (`/model`), and each round costs as much as a question. After five rounds it waits
+  for you, and `/goal resume` gives it five more.
+- **It ends** when the model says that the goal is met or impossible. The model that does the work also
+  decides this, so read the result. AWSherlock checks one thing itself: an answer that names a finding no scan has
+  is not accepted as done.
+- **Esc or `/goal pause` holds it**, and so does an error, such as a used-up plan. What you type meanwhile goes
+  first.
+- **It reads, like every question.** A goal that needs a change in AWS ends with commands for you.
+- One goal at a time: a new one replaces it. `/new`, `/open` and another profile or region end it. In a kept
+  session it waits for `/goal resume`.
+- With Claude Code, which opens in the terminal, each round waits for you.
+
+For one table a question is enough: `Which roles are too powerful? As a table with who uses them.`
 
 ### Compare with the CIS benchmark
 
@@ -290,6 +332,67 @@ of it.
 - A resource name with characters that a shell could act on gets no command.
 - The commands were run with the AWS CLI against a local emulator, not against a live account.
 
+### Hand a lead on
+
+`/evidence 1` after `/leads` puts what supports that lead into a new folder, for a colleague or an auditor:
+
+| File | What it is |
+| --- | --- |
+| `evidence.html` | A page that works offline: what the scan saw, what it does not show, what to check next, and where it comes from |
+| `evidence.json` | The same for programs, see its [format](investigation-evidence-pack.md) |
+| `corrections.md` | The commands of `/fix` for these findings |
+
+Only this lead is in the folder: no other finding, no policy documents, no tags and no secrets. **Account IDs, ARNs and
+names are in there**, so look through it before you share it. A folder that exists is never changed.
+
+### See how long findings have been there
+
+`/history` lists the open findings of the account with the day they were first seen, then those that are gone:
+
+```text
+AdministratorAccess is directly attached
+example-batch-role  AWSH-IAM-001
+2026-12-17, 8 days, came back  ⠶⠶⠶⠤⠶⠶⠶
+```
+
+Each sign at the end is one scan, the newest at the right: `⠶` found, `⠤` not found, `⠄` not checked. The page of a
+finding says since when it has been there, too.
+
+- **It knows only what scans saw.** "At least 41 days" means that the first scan already had the finding. Without "at
+  least", an earlier scan had looked and not found it.
+- **Gone means looked for and not found.** A scan of other services or regions, a service that was read only
+  partly, or a check that came with a newer version does not make a finding gone.
+- **Gone is not a proof of a correction.** Somebody may have deleted the resource.
+- **It needs `/keep on`.** Each scan of AWS then leaves a note in `~/.awsherlock/timeline`: time, region, services, and
+  the check, severity and resource name of each finding, without evidence. The last 300 stay for each account, one for
+  each region of a scan. Scans of sessions you kept before are noted the first time you type `/history`. Files you
+  open with `/open` are not. `/keep off` deletes everything.
+
+### Live with a finding for now
+
+Some findings are meant to be that way, such as the bucket of a public website. `/accept` takes them out of
+the list, with a reason and a last day:
+
+```text
+/accept 3 public on purpose       for 90 days
+/accept 3 30d waiting for the new role
+/accept                           what you accepted, why and until when
+/accept undo 1                    take the first one of that list back
+```
+
+- **It hides nothing but the line in `/findings`, its count and `/fix all`.** Leads, `/cis`, `/paths` and
+  `/diff` still have the finding, and `/report` shows it with your reason.
+- **It covers one check on one resource,** in the same account and region. A second problem that the same check
+  finds on that resource is covered too.
+- **It ends by itself.** After the last day (UTC, at most 365 days) the finding is in the list again.
+- **A model is told** the reason and the last day, so it can put the finding after the others.
+- The scans of CI do not know it: `awsherlock scan --fail-on high` counts every finding.
+
+The entries are in `~/.awsherlock/accepted.json` with the account ID, the resource, your reason and the name you
+are signed in with on this computer. The name and the reason are also in the reports you save. Only you can
+read the file. `/keep off` does not delete it.
+If it cannot be read, every finding is listed, and the page says so.
+
 
 ## Check your pipelines
 
@@ -330,7 +433,7 @@ themselves. After a scan it marks resources that are also a risk.
 | Check | Finds | Severity |
 | --- | --- | --- |
 | AWSH-LOAD-001 | Requests refused in the last 7 days | HIGH, or MEDIUM below 1% of calls |
-| AWSH-LOAD-002 | Peak at 80% of a limit or more | HIGH from 95%; CPU stays MEDIUM |
+| AWSH-LOAD-002 | Peak at 80% of a limit or more | HIGH from 95%, or if the limit is less than 8 days away; else MEDIUM. CPU stays MEDIUM |
 | AWSH-LOAD-003 | A clear trend that reaches the limit within 30 days | HIGH within 7 days, else MEDIUM |
 | AWSH-LOAD-004 | A busy resource without automatic scaling | MEDIUM |
 | AWSH-LOAD-005 | Load up by half or more in a week | LOW |
@@ -389,9 +492,8 @@ choose. If you ask a question first, it is sent after you choose.
   way. `/claude` opens it without a question; those answers are not checked.
 - AWSherlock never reads or stores your sign-in. Codex runs without your own Codex settings
   and with its shell, file, browser and web tools off; Kiro sees only AWSherlock's tools.
-- **Lightly tested:** one real question through Codex on a ChatGPT plan, with demo data. Kiro
-  was written from its documentation only. The way to Claude Code and back was tried with a
-  stand-in, not with a real answer.
+- **Lightly tested:** a few real questions through Codex on a ChatGPT plan, with demo data, and one
+  through Claude Code. Kiro was written from its documentation only.
 
 ### With your own API access
 
@@ -473,7 +575,7 @@ awsherlock cicd . --fail-on high > pipelines.json
 | `--output json` or `sarif` | The format, JSON without it |
 | `--report-file`, `--save-snapshot` | Write to new files. Existing files are never replaced. `/open` shows a saved scan on the screen; with `--regions` it is a folder with one file per scope |
 | `--fail-on high` or `critical` | Exit with 3 when there is such a finding. `cicd` takes `high` or `medium` |
-| `--timeout`, `--max-workers` | Seconds for each request, and services read at the same time |
+| `--timeout`, `--max-workers` | Seconds for each request, and services read at the same time (not requests per second) |
 
 `awsherlock scan facts.json` judges a saved scan again without asking AWS.
 
@@ -493,7 +595,10 @@ Up to v0.20 most pages of the screen were commands too. They are gone, and typin
 | `scan`, `leads`, `paths`, `cis`, `fix`, `diff`, `coverage`, `load`, `claude` | The same word with a slash, on the screen |
 | `snapshot`, `profiles`, `whoami`, `guide` | `/save`, `/profile`, `/profile`, `/scan` |
 | `agent` | A question on the screen |
-| `scan organization`, `--suppressions-file`, `--identity-governance`, `history`, `identities`, `investigate` | Not possible in this version. They are planned for the screen |
+| `--suppressions-file` | `/accept`. Not possible in CI |
+| `history` | `/history`, from the scans you let AWSherlock keep instead of files |
+| `investigate` | `/leads`, then a number, or `/evidence` for the files |
+| `scan organization`, `--identity-governance`, `identities` | Not possible in this version. They are planned for the screen |
 
 `scan` and `cicd` in scripts keep working. Without `--output` they now write JSON.
 
@@ -632,11 +737,15 @@ global and scanned once. Group attachments are reported on the group. Policy
 checks are risk indicators, not effective-permission simulation: conditions,
 explicit denies, boundaries, and SCPs may restrict access. Wildcard resources
 are necessary for some actions. Statements that only allow writing logs are not
-reported for them. Stale passwords are not checked.
+reported for them. A policy that AWS owns is reported only for wildcard actions that do
+more than read, such as `s3:*` in `AmazonS3FullAccess`: there a narrower one could be
+chosen. For `AdministratorAccess` the identities that have it are reported. Stale passwords are not checked.
 
 Required reads: `iam:GetAccountAuthorizationDetails`, `iam:GetLoginProfile`,
 `iam:ListMFADevices`, `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`,
-`iam:GetAccountSummary`, `iam:GetAccountPasswordPolicy`. For the ten core checks, a missing normalized fact names its check ID in
+`iam:GetAccountSummary`, `iam:GetAccountPasswordPolicy`. With `iam:ListPolicies` and
+`iam:GetPolicyVersion` the scan is faster: without them it takes the managed policies of AWS from a list that has all
+their old versions, often many megabytes. `SecurityAudit` includes all of these. For the ten core checks, a missing normalized fact names its check ID in
 coverage. A matching per-resource policy, console-MFA or key-last-used failure
 is reported separately; otherwise the fact is absent from the snapshot.
 Inactive keys are excluded from the stale-key check. Key IDs and raw policy
@@ -1162,65 +1271,5 @@ Findings are configuration indicators for review. Complete coverage applies only
 
 ## Release notes
 
-Version [0.6.0](releases/v0.6.0.md) redesigns the offline HTML report: Architecture
-and Review paths graph views, service icons, a severity bar and layouts for narrow
-screens. Scan JSON, snapshots, Leads, Evidence Packs and exit codes are unchanged.
-
-Version [0.5.1](releases/v0.5.1.md) derives contextual investigations from all existing Leads,
-separates observations/inferences/unknowns, explains bounded priority and adds an
-offline SVG graph to scoped HTML reports. Existing scan JSON, Evidence Packs,
-Lead Delta, Lead rules and snapshot v1/v2 compatibility remain intact.
-Live AWS validation has not been executed for this release preparation.
-
-Version [0.5.0](releases/v0.5.0.md) adds evidence-aware Lead Delta with
-`diff --include-leads`, minimized Investigation Evidence Packs, opt-in AgentCore
-endpoint live/target routing with exact runtime-version execution-role context,
-and offline Coverage Intelligence. It retains 11 registered services, seven
-defaults, 42 checks, five conservative Lead rules and snapshot schema v2.
-These artifacts report positive observations and uncertainty; they do not prove
-effective IAM access, workload traffic, compromise, remediation or exhaustive
-relationship inventory.
-
-Version [0.4.0](releases/v0.4.0.md) adds opt-in Amazon Bedrock security scanning, snapshot-v2 positive relationships, five conservative investigation Lead patterns, Bedrock Agent and AgentCore runtime-version execution-role relationships, investigation-oriented standalone HTML and opt-in bounded service collection with `--max-workers`. The public deterministic suite and Scanner CI now cover the release across supported platforms. The default scan remains seven services; Bedrock is opt-in, and AgentCore is not a registered check service.
-
-Important limits remain: AWSherlock does not simulate effective IAM permissions or prove attack paths. The Agents Classic Guardrail check evaluates only the current DRAFT configuration. Bedrock Runtime logging evidence covers that facility, not every Bedrock inference endpoint. AgentCore relationships cover the inventory-reported runtime version, not every historical or endpoint-pinned version. Worker count bounds service collector tasks, not AWS API requests per second. Missing relationships and incomplete coverage do not prove security.
-
-Version [0.3.0](https://pypi.org/project/awsherlock/0.3.0/) adds five opt-in security checks across RDS, GuardDuty and DynamoDB: public manual RDS snapshot restore access, non-cluster RDS instance storage encryption and public-access settings, regional GuardDuty detector posture, and DynamoDB table point-in-time recovery status. The seven-service default scan remains unchanged. Missing or denied reads remain incomplete coverage. See [validation and limits](#what-was-tried-where) for the bounded live pilot and untested resource cases.
-
-Version [0.2.0](https://pypi.org/project/awsherlock/0.2.0/) is published on GitHub, PyPI and TestPyPI. It adds offline `diff`, observed `history` and bounded investigation
-`leads`; exact expiring suppression records; opt-in automation exit thresholds;
-and a separate scanner CI workflow. Existing findings can also be exported as
-SARIF. Identity inventory/review views, guided scan setup, JSON scan preview,
-CloudTrail read/write coverage and explicit missing-fact explanations improve
-the existing 36-check catalog. Console findings now show normalized evidence,
-risk and remediation. Optional Kiro contributor aids are included. Missing
-permission coverage remains visible; no S-03 service expansion or attack-path
-engine is included.
-
-Version 0.1.15 is published on PyPI and TestPyPI. It adds `scan --preview` for
-an unverified local plan without AWS calls or output files, plus per-check
-CloudTrail missing-fact explanations in coverage issues. No new AWS reads,
-checks or report format were added in this version.
-
-Version 0.1.10 adds opt-in NHI/AI identity governance, declarations/approvals,
-bounded audit attribution across five connection branches, metadata-only native
-AI role bindings and existing Access Analyzer evidence. The catalog has 36 checks
-(29 default and six opt-in governance checks). It also includes explicit check,
-account, OU and resource selectors, S3 account safeguard context, CloudTrail
-management/source exclusions, scan-local collection measurements, successful
-trail read reuse and safer partial collection. Measurements count SDK invocations
-separately from HTTP retries; `--stats` remains elapsed/result counts. Synthetic
-benchmarks do not establish live AWS performance. Collection remains read-only.
-
-Version 0.1.5, dated 2026-09-16, adds explicit single/multiple-region selection,
-per-region coverage in all reports, expected-account verification, per-request
-timeouts and reusable snapshot saving during scans. IAM/S3 are collected once per
-account; identical repeated findings are deduplicated. New offline discovery
-commands explain checks and diagnose installation issues. Terminal output shares
-one palette with color controls, compact summaries, stage diagnostics and measured
-duration/count statistics. Existing 28 checks, SDK authentication, organization
-scanning, offline evaluation and report formats remain supported. Collection stays
-sequential; this release does not claim new security rules or measured API-call
-performance improvements. Version 0.1.0 remains the original release baseline.
-
-Recent changes simplify installation from a clone, add the convenience update command, organize terminal findings into severity-ordered cards, and make standalone HTML reports investigation-oriented. Untrusted terminal control and directional formatting characters are shown as visible escapes in terminal results and CLI file messages. JSON and HTML retain the original data. Synthetic examples and deterministic tests are public; development planning and generated reports remain excluded, and test/example files are not included in package archives.
+The [changelog](changelog.md) has what changed in every version. The
+[releases on GitHub](https://github.com/0gulcandogann/awsherlock/releases) say what to know before an upgrade.

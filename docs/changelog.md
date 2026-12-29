@@ -1,6 +1,83 @@
 # Changelog
 
-## Unreleased
+## v0.26.1 — 2026-12-29
+
+- The screen shows the background of your terminal instead of painting its own, and picks dark or light text to
+  suit it. Purple and orange stay. `/theme auto` goes back to this after `/theme dark` or `/theme light`.
+- Some terminals do not tell their background, for example those that use the console layer built into Windows. There
+  the screen looks as before until you type the color once, such as `/theme #1E1E1E`.
+- In WSL and in terminals with 256 colors, boxes were yellow and the particles green and pink. In WSL the screen now
+  uses every color, and with 256 it chooses tones that stay orange and purple.
+
+## v0.26.0 — 2026-12-26
+
+- Leads know a powerful role by all its policies: its own, those of your company and those of AWS. Before, only
+  `AdministratorAccess` or `PowerUserAccess` counted for a function or a build, and only the role's own policies for an
+  instance. A role that could make itself administrator counts too, as `/paths` shows it. "Start here" follows.
+- `/scan` says which services it did not read, and `/scan all` reads all 22. In CI it is `--services all`.
+- `/findings` takes a region, a check or a part of a resource name, and several words. An unknown word is no longer
+  answered with "No findings".
+- `/fix` after an item of `/load`, `/cicd` or `/paths` showed the commands of a lead that was open before.
+- The fix for a volume that is not encrypted no longer changes the setting of the region. Its Undo could switch off a
+  protection that was on before.
+- `/load` measures 200 resources of a kind instead of 50, and `/load all` every one. A disk that is nearly full now
+  also says when it will be, and is HIGH if that is less than 8 days away.
+- `/leads` names the resource on a narrow screen too.
+- More than five findings of one check share a row in `/findings`; its number opens them. Within a severity, what the
+  internet may reach comes first.
+- Security groups, instances, volumes and EFS file systems are shown with their name. A scan keeps the name of a group
+  and the `Name` tag for that, and no other tag.
+- Policies that AWS owns are no longer reported for wildcard resources, and for wildcard actions only if these do more
+  than read. Nobody can change them. In `/history` such findings appear as gone.
+- The EC2 and IAM checks each say their own risk and what to do, where all of them had one sentence.
+- In the HTML report the findings come before the tables of relationships and resources.
+- In CI, `--report-file` and `--save-snapshot` in a folder that does not exist fail before the scan, with its name.
+- The particles stand still after a minute without a key or the mouse. They used about a fifth of a processor core.
+- The reference no longer ends with the notes of v0.1 to v0.6. What they said about new things is in this file now.
+
+## v0.25.0 — 2026-12-26
+
+- Scans are faster. On a live account `awsherlock scan` took 5.7 seconds instead of 10.0, and 6.0 instead of 12.1 for
+  all 22 services, from the command to the result, which was the same:
+  - The managed policies of AWS are read in their current version only. Before, IAM sent every old version too. Without
+    `iam:ListPolicies` and `iam:GetPolicyVersion` the scan does it as before.
+  - The list of trusted certificates is read once and not again for each connection. That used up to 17 seconds of
+    computing time in one scan. Every connection is still checked against it.
+  - Eight services are read at the same time instead of four. `--max-workers` changes that.
+- `/help` shows the six commands for every day, and `/help all` has all of them in groups. The menu begins with the
+  same six. No command is gone.
+- The screen opens a little sooner, because templates, YAML and Markdown are loaded when they are needed.
+- On a long page the question "Which region?" stood behind the menu. Now the menu has it as its title.
+
+## v0.24.0 — 2026-12-26
+
+- `/demo`, or `awsherlock --demo`, opens an example account that comes with the program: findings, workflow files and
+  load, without AWS, the repository or a model. `uvx awsherlock --demo` shows it without installing anything.
+- Every scan begins with **Start here**, one sentence about what to look at first. `/fix` without a number corrects it.
+- `/scan` without a region asks for one and then goes on. Without a sign-in it says which command to type.
+- If AWS refuses requests, the page names the managed policies that allow them.
+
+## v0.23.0 — 2026-12-25
+
+- `/evidence 1` saves the evidence of a lead in a folder of its own, to hand it on: a page that works offline, the same
+  as JSON, and the commands that correct it. The page is new and says in plain words what the scan saw and
+  what it does not show. This replaces `investigate` of v0.20.0.
+- `/history` shows how long each finding has been there, what is gone and what came back. With `/keep on` every
+  scan of AWS leaves a short note for it, without evidence, and `/keep off` deletes the notes too. This replaces
+  the `history` command of v0.20.0, which compared files.
+
+## v0.22.0 — 2026-12-25
+
+- `/goal findings as a table by service` lets the model go on by itself, round after round, until it has what you asked
+  for. After five rounds, an error or Esc it waits for `/goal resume`. Models are also told to use the form you
+  ask for, such as a table with certain columns.
+- Models see what AWS charges after a correction with each finding, so a table with costs needs one look instead of
+  one for every finding.
+- `/accept 3 public on purpose` takes a finding you live with out of the list for 90 days, or for as many as you
+  say. Reports, leads and `/cis` keep it, `/accept` lists what you accepted, and `/accept undo` takes it back. This is
+  what `--suppressions-file` did on the command line, now on the screen.
+
+## v0.21.0 — 2026-12-25
 
 - **Everything happens on the screen now.** `leads`, `paths`, `cis`, `fix`, `diff`, `coverage`, `load`, `agent`,
   `claude`, `snapshot`, `profiles`, `whoami` and `guide` are no commands any more. Typing one says where it is on
@@ -357,6 +434,30 @@ Evidence-aware Lead Delta, minimized Investigation Evidence Packs, AgentCore
 production-routing context and offline Coverage Intelligence. Historical release
 details remain in [v0.5.0 notes](releases/v0.5.0.md).
 
-## Earlier releases
+## v0.4.0 — 2026-10-09
 
-See the historical [v0.4.0 notes](releases/v0.4.0.md) and README release history.
+Opt-in Amazon Bedrock checks, snapshot v2 with relationships, five kinds of leads, the investigation report and
+`--max-workers`. See the [v0.4.0 notes](releases/v0.4.0.md).
+
+## v0.3.0 — 2026-09-24
+
+Five opt-in checks: public RDS snapshots, RDS encryption and public access, GuardDuty detectors, and point-in-time
+recovery of DynamoDB tables.
+
+## v0.2.0 — 2026-09-23
+
+`diff`, `history` and `leads` from saved scans, suppressions that expire, exit thresholds for automation, SARIF, and
+CloudTrail coverage of reads and writes.
+
+## v0.1.15 — 2026-09-22
+
+`scan --preview`, and reasons for the facts a CloudTrail check is missing.
+
+## v0.1.10 — 2026-09-17
+
+Opt-in identity governance with owners and approvals, and selection by check, account, OU and resource.
+
+## v0.1.5 — 2026-09-16
+
+Several regions in one scan, coverage for each region, a check of the expected account, timeouts, and snapshots saved
+during a scan. v0.1.0 was the first release.

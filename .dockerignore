@@ -7,5 +7,7 @@
 !LICENSE
 !src/
 !src/**
+!examples/
+!examples/**
 src/**/__pycache__/
 src/**/*.pyc

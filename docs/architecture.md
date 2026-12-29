@@ -60,9 +60,11 @@ temporary folder. See the [design](superpowers/specs/2026-12-23-subscriptions-de
 
 ## Interactive screen
 
-`screen/` is the default entrance for a person at a terminal. `app.py` handles input,
-commands and background work, `views.py` turns existing results into text, and `theme.py`
-`hero.py` and `night.py` hold the look.
+`screen/` is the default entrance for a person at a terminal. `app.py` has the
+layout, the input and the scope. The rest of the app is in classes it inherits from: `looking.py` has the commands
+that scan and show, `keeping.py` those that save, `settings.py` the profile and model, `asking.py` questions and
+goals, and `working.py` what runs in the background. `commands.py` lists what can be typed. `views.py` turns existing
+results into text, and `theme.py`, `hero.py` and `night.py` hold the look.
 `cards.py` draws the boxes from dots; their paper, `theme.LENS`, keeps the particles out.
 `backdrop.py` paints the particles into empty cells as Textual's last drawing step, and between
 Textual's updates writes only the changed dots straight to the terminal. It uses a private class
