@@ -48,6 +48,7 @@ class _Unknown:
 _SETTINGS = {
     "iam": {
         "attached": "Attached policies",
+        "trust": "Who may enter a role",
         "statements": "What the policies allow",
         "console_mfa": "MFA of console users",
         "key_age": "Age of access keys",
@@ -83,6 +84,7 @@ _SETTINGS = {
         "urls": "Authentication of function URLs",
         "role_policies": "Policies of the function's role",
         "runtime": "Whether the runtime is deprecated",
+        "secret_like_names": "Secrets in variables of functions",
     },
     "secretsmanager": {
         "rotation": "Automatic rotation",
@@ -179,6 +181,7 @@ _READS = {
         ),
         "AuthorizationDetails": _Read(subject="Some users, roles or policies"),
         "PolicyNormalization": _Read(facts=("attached", "statements")),
+        "TrustPolicy": _Read(facts=("trust",)),
         "ConsoleMFA": _Read(("iam:GetLoginProfile", "iam:ListMFADevices"), ("console_mfa",)),
         "ListAccessKeys": _Read(("iam:ListAccessKeys",), ("key_age", "key_stale")),
         "GetAccessKeyLastUsed": _Read(("iam:GetAccessKeyLastUsed",), ("key_stale",)),
@@ -261,6 +264,7 @@ _READS = {
         "ListFunctions": _Read(("lambda:ListFunctions",), subject="Some or all functions"),
         "LambdaMetadata": _Read(subject="Some functions"),
         "ListFunctionUrlConfigs": _Read(("lambda:ListFunctionUrlConfigs",), ("urls",)),
+        "FunctionVariables": _Read(("kms:Decrypt",), ("secret_like_names",)),
         "ListAttachedRolePolicies": _ROLE_POLICIES,
         "ManagedRuntime (images/unknown runtimes not scanned)": _Read(facts=("runtime",)),
     },

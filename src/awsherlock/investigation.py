@@ -86,6 +86,7 @@ COVERAGE_OPERATIONS = {
             "GetAccountSummary",
             "AuthorizationDetails",
             "PolicyNormalization",
+            "TrustPolicy",
             "ConsoleMFA",
             "GetLoginProfile",
             "ListMFADevices",
@@ -119,6 +120,7 @@ COVERAGE_OPERATIONS = {
             "ListFunctions",
             "LambdaMetadata",
             "ListFunctionUrlConfigs",
+            "FunctionVariables",
             "ListAttachedRolePolicies",
             "ManagedRuntime (images/unknown runtimes not scanned)",
         }

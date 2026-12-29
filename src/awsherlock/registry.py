@@ -40,6 +40,7 @@ from awsherlock.rules.pipelines import CODEBUILD_RULES, CODEPIPELINE_RULES
 from awsherlock.rules.rds import RDS_RULES
 from awsherlock.rules.s3 import S3_RULES
 from awsherlock.rules.serverless import LAMBDA_RULES, SECRET_RULES
+from awsherlock.rules.trust import TRUST_RULES
 from awsherlock.rules.settings import (
     ANALYZER_RULES,
     CONFIG_RULES,
@@ -95,7 +96,7 @@ _SCOPES = {
     "iam": "Global IAM policy indicators and opt-in role/user governance; missing facts and incomplete policy joins appear in coverage issues. Declarations and observed callers are separate evidence; effective permissions are not simulated.",
     "s3": "Bucket configuration with known account Block Public Access context; missing bucket facts appear in coverage issues. Effective anonymous access is not evaluated.",
     "ec2": "Regional configuration; identified resources retain valid facts when another fact is invalid, with missing facts in coverage issues. Routes and application controls are not evaluated. Default network ACLs are not judged.",
-    "lambda": "Regional function metadata indicators; missing URL, role-policy or runtime facts appear in coverage issues. Function code and environment values are not read.",
+    "lambda": "Regional function metadata indicators; missing URL, role-policy or runtime facts appear in coverage issues. Function code is not read, and of variables only names that look like a secret are kept, never values.",
     "secretsmanager": "Regional secret metadata indicators; missing rotation, policy or encryption facts appear in coverage issues. Secret values are never read.",
     "cloudtrail": "Regional trail indicators; missing facts appear in coverage issues. CT-004 needs source and read/write context. Full API logging, delivery and retention are unverified.",
     "kms": "Regional key configuration indicators; missing rotation or policy facts appear in coverage issues for discovered keys. AWS-managed key policies are excluded.",
@@ -211,7 +212,7 @@ def _resource_facts(entries: dict[str, set[str] | frozenset[str]]) -> Mapping[st
 _IAM_CHECKS = _numbered(
     "iam",
     "IAM",
-    IAM_RULES[: -len(ROOT_RULES + PASSWORD_RULES + DIRECT_RULES)],
+    IAM_RULES[: -len(ROOT_RULES + PASSWORD_RULES + DIRECT_RULES + TRUST_RULES)],
     (
         Severity.HIGH,
         Severity.MEDIUM,
@@ -247,6 +248,7 @@ _IAM_CHECKS += _written(PASSWORD_RULES) + tuple(
     )
     for rule in DIRECT_RULES
 )
+_IAM_CHECKS += _written(TRUST_RULES)
 _S3_CHECKS = tuple(
     _check(
         f"AWSH-S3-{index:03}",
@@ -277,21 +279,28 @@ _EC2_CHECKS = _numbered(
     "ec2",
     "EC2",
     EC2_RULES[: -len(EC2_SETTING_RULES)],
-    (Severity.HIGH, Severity.HIGH, Severity.HIGH, Severity.MEDIUM, Severity.MEDIUM, Severity.HIGH),
+    (
+        Severity.HIGH,
+        Severity.HIGH,
+        Severity.HIGH,
+        Severity.MEDIUM,
+        Severity.MEDIUM,
+        Severity.MEDIUM,
+    ),
     "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-security.html",
 ) + _written(EC2_SETTING_RULES)
 _LAMBDA_CHECKS = _numbered(
     "lambda",
     "LAMBDA",
-    LAMBDA_RULES,
+    LAMBDA_RULES[:-1],
     (Severity.HIGH, Severity.HIGH, Severity.MEDIUM),
     "https://docs.aws.amazon.com/lambda/",
-)
+) + _written(LAMBDA_RULES[-1:])
 _SECRET_CHECKS = _numbered(
     "secretsmanager",
     "SECRET",
     SECRET_RULES,
-    (Severity.MEDIUM, Severity.MEDIUM, Severity.MEDIUM),
+    (Severity.MEDIUM, Severity.HIGH, Severity.MEDIUM),
     "https://docs.aws.amazon.com/secretsmanager/",
 )
 _CLOUDTRAIL_CHECKS = _numbered(
@@ -313,7 +322,7 @@ _KMS_CHECKS = _numbered(
     "kms",
     "KMS",
     KMS_RULES,
-    (Severity.MEDIUM, Severity.MEDIUM),
+    (Severity.MEDIUM, Severity.HIGH),
     "https://docs.aws.amazon.com/kms/",
 )
 _RDS_CHECKS = (
@@ -402,7 +411,7 @@ SERVICE_SPECS = (
         resource_facts=_resource_facts(
             {
                 "user": {"attached", "statements", "console_mfa"} | _IDENTITY_COMMON,
-                "role": {"attached", "statements", "identity_trust", "identity_usage"}
+                "role": {"attached", "statements", "trust", "identity_trust", "identity_usage"}
                 | _IDENTITY_COMMON,
                 "group": {"attached", "statements"},
                 "policy": {"statements"},
@@ -459,7 +468,9 @@ SERVICE_SPECS = (
         scope=_SCOPES["lambda"],
         default_enabled=True,
         collector=collect_lambda,
-        resource_facts=_resource_facts({"function": {"urls", "runtime", "role_policies"}}),
+        resource_facts=_resource_facts(
+            {"function": {"urls", "runtime", "role_policies", "secret_like_names"}}
+        ),
         evaluators=LAMBDA_RULES,
         checks=_LAMBDA_CHECKS,
     ),

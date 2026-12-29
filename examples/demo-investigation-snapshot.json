@@ -32,7 +32,8 @@
               "deprecated": false,
               "catalog_date": "2026-09-15",
               "evaluated_on": "2026-10-07"
-            }
+            },
+            "secret_like_names": []
           }
         }
       ],
@@ -96,6 +97,22 @@
               "arn:aws:iam::aws:policy/AdministratorAccess"
             ],
             "statements": [],
+            "trust": [
+              {
+                "kind": "service",
+                "who": "lambda.amazonaws.com",
+                "limit": "none",
+                "names": []
+              },
+              {
+                "kind": "github",
+                "who": "token.actions.githubusercontent.com",
+                "limit": "named",
+                "names": [
+                  "repo:example/shop:*"
+                ]
+              }
+            ],
             "identity_requested": true,
             "identity_profile": {
               "owner": true,
@@ -154,6 +171,14 @@
               "arn:aws:iam::aws:policy/AdministratorAccess"
             ],
             "statements": [],
+            "trust": [
+              {
+                "kind": "service",
+                "who": "ec2.amazonaws.com",
+                "limit": "none",
+                "names": []
+              }
+            ],
             "identity_requested": true,
             "identity_profile": {
               "owner": true,

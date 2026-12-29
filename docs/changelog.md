@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- New checks of who may enter a role: `AWSH-IAM-018` finds roles that everybody or any GitHub repository can enter,
+  `AWSH-IAM-019` those open to every repository of a GitHub organization, and `AWSH-IAM-020` those another account
+  can enter without an external ID.
+- `AWSH-LAMBDA-004` finds variables of functions whose names look like a secret. Values are never kept.
+- The same kind of public access now has the same severity: a public policy of a secret or a KMS key is HIGH, as it is
+  for queues and topics, and one with a condition is no longer a finding. A volume that is not encrypted is MEDIUM, as
+  databases and file systems are. In CI, `--fail-on high` changes with them.
+- Scans of older versions lack what the new checks read, so `/coverage` shows these as open for them.
+
 ## v0.26.1 — 2026-12-29
 
 - The screen shows the background of your terminal instead of painting its own, and picks dark or light text to

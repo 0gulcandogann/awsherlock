@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from awsherlock.models import Finding, Resource, Severity
+from awsherlock.rules.fact_rule import FactRule, broad_statements
 
 
 @dataclass(frozen=True)
@@ -38,11 +39,7 @@ class ServerlessRule:
             if self.number == 1:
                 matches = {"rotation": False} if value is False else []
             elif self.number == 2:
-                matches = [
-                    statement
-                    for statement in value
-                    if statement["effect"] == "Allow" and statement["broad_principal"]
-                ]
+                matches = broad_statements(value)
             else:
                 matches = value if value["state"] != "Enabled" else []
         if not matches:
@@ -55,7 +52,7 @@ class ServerlessRule:
                 + ". This is a configuration indicator; effective permissions are not simulated.",
                 severity=(
                     Severity.HIGH
-                    if self.number in {1, 2} and self.service == "lambda"
+                    if (prefix, self.number) in {("LAMBDA", 1), ("LAMBDA", 2), ("SECRET", 2)}
                     else Severity.MEDIUM
                 ),
                 service=self.service,
@@ -92,6 +89,20 @@ LAMBDA_RULES = (
         "runtime",
         "Lambda managed runtime is deprecated",
         "Migrate to a supported runtime; check the AWS runtime schedule before deployment.",
+    ),
+    FactRule(
+        "lambda",
+        "function",
+        "LAMBDA",
+        4,
+        Severity.HIGH,
+        "secret_like_names",
+        "Function variable looks like a secret",
+        "Variables of the function have names that suggest a secret. Values are not kept.",
+        "Everybody who may read the configuration of the function can read its variables.",
+        "Move the value to Secrets Manager or Parameter Store and rotate it.",
+        "https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html",
+        lambda value: value,
     ),
 )
 SECRET_RULES = (

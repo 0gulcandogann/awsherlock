@@ -25,8 +25,8 @@ SETTINGS = {
         (KMS_RULES[0], {"eligible": True, "enabled": False}, {"eligible": True, "enabled": True}),
         (
             KMS_RULES[1],
-            [{"effect": "Allow", "broad_principal": True}],
-            [{"effect": "Allow", "broad_principal": False}],
+            [{"effect": "Allow", "broad_principal": True, "conditional": False}],
+            [{"effect": "Allow", "broad_principal": True, "conditional": True}],
         ),
     ],
 )

@@ -80,6 +80,7 @@ COSTS = {
         "scanning it again.",
         "inspector/pricing",
     ),
+    "AWSH-LAMBDA-004": Cost(_SECRET, "secrets-manager/pricing"),
     "AWSH-ECS-002": Cost(_SECRET, "secrets-manager/pricing"),
     "AWSH-ECS-003": Cost(_NAT, "vpc/pricing"),
     "AWSH-EFS-001": Cost(

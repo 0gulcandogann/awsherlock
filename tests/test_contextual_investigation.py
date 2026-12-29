@@ -284,7 +284,9 @@ def test_reuses_one_evaluation_and_correlation_for_many_leads(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "name,incomplete", [("contextual-ec2-v2.json", False), ("contextual-ec2-partial-v2.json", True)]
+    # Both are older than the check of trust policies, which stays an open question.
+    "name,incomplete",
+    [("contextual-ec2-v2.json", True), ("contextual-ec2-partial-v2.json", True)],
 )
 def test_saved_historical_synthetic_fixtures_remain_replayable(name, incomplete):
     from pathlib import Path
