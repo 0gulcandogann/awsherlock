@@ -82,6 +82,7 @@ def test_roles_and_users_are_read(program):
 @pytest.mark.parametrize(
     "text",
     ["", "[]", "{", '{"roles": []}', '{"roles": {"a": 1}}', "[" * 100_000, '{"identities": 3}'],
+    ids=["empty", "list", "cut", "roles-list", "role-number", "deep", "users-number"],
 )
 def test_a_broken_file_has_no_roles(program, text):
     program.config.write_text(text)
