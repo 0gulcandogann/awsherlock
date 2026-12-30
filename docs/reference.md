@@ -654,7 +654,7 @@ prompt for a second factor is not supported.
 
 AWSherlock evaluates configuration indicators. It does not prove effective access or simulate policy conditions, explicit denies, permissions boundaries, or SCPs. Investigation Leads correlate exact normalized evidence but do not prove exploitability or an attack path. Unknown Lambda runtimes and container-image runtimes leave runtime coverage incomplete. OU analysis, automatic remediation, and compliance certification are not included.
 
-CodeBuild's API returns plaintext environment variables with their values. AWSherlock keeps only the names and discards the values at once. Apart from that, the scanner does not retrieve secret values, Lambda code or environment values, EC2 user data, or KMS key material. Validation includes mocked AWS APIs, local browser checks, and LocalStack integration scenarios; live AWS-account validation is not claimed.
+The APIs of CodeBuild, ECS and Lambda return plaintext environment variables with their values. AWSherlock keeps only names that look like a secret and discards the values at once. Apart from that, the scanner does not retrieve secret values, Lambda code, EC2 user data, or KMS key material. Validation includes mocked AWS APIs, local browser checks, and LocalStack integration scenarios; live AWS-account validation is not claimed.
 
 ## Checks and permissions
 
@@ -1100,6 +1100,24 @@ service's containers. Security groups are not evaluated.
   about routes. Requests with OPTIONS are left out, because browsers send them without a sign-in. For
   WebSocket APIs only `$connect` counts, the only route that can be authorized.
 
+### Who may enter a role
+
+A trust policy decides who may enter a role, whatever the role may do. AWSherlock keeps who is named, how far a
+condition narrows it, and for GitHub the patterns of the `sub` condition. The policy itself, external IDs and other
+values of conditions are not kept.
+
+- **GitHub:** the `sub` condition must name the owner in full. `repo:*` and `repo:acme*/shop:*` let in repositories
+  of other people. AWS refuses to save a role without this condition today, but older roles may lack it.
+- **Another account:** a finding means only that no condition is there. For an account of your own that is fine, so
+  `/accept` it, or require `aws:PrincipalOrgID`. A vendor should give you an external ID.
+- A statement that denies may narrow the others. How far is not judged, so then there is no finding.
+
+### Secrets in variables of functions
+
+`lambda:ListFunctions` returns the variables of a function with their values. AWSherlock looks at the names only,
+keeps those that look like a secret and drops the values at once. When the variables use a KMS key of your own and
+`kms:Decrypt` is not allowed, AWS leaves them out and the question stays open. `/coverage` says so then.
+
 ### Check IDs for the remaining services
 
 | Check | Finding trigger | Severity |
@@ -1115,12 +1133,15 @@ service's containers. Security groups are not evaluated.
 | AWSH-IAM-015 | Password policy, or the AWS default without one, allows fewer than 14 characters | MEDIUM |
 | AWSH-IAM-016 | Password policy does not remember 24 passwords | LOW |
 | AWSH-IAM-017 | A user has managed or inline policies of its own, and not only through groups | LOW |
+| AWSH-IAM-018 | A role's trust policy lets in everybody, or GitHub without the owner of the repository | HIGH |
+| AWSH-IAM-019 | A role's trust policy lets in every repository of a GitHub owner | MEDIUM |
+| AWSH-IAM-020 | A role's trust policy lets in another AWS account without any condition, such as an external ID | MEDIUM |
 | AWSH-EC2-001 | Security group permits internet-wide SSH | HIGH |
 | AWSH-EC2-002 | Security group permits internet-wide RDP | HIGH |
 | AWSH-EC2-003 | Security group permits internet-wide access to a listed database port | HIGH |
 | AWSH-EC2-004 | Instance metadata permits IMDSv1 | MEDIUM |
 | AWSH-EC2-005 | Instance has public IPv4 or global IPv6 addressing | MEDIUM |
-| AWSH-EC2-006 | EBS volume is unencrypted | HIGH |
+| AWSH-EC2-006 | EBS volume is unencrypted | MEDIUM |
 | AWSH-EC2-007 | EBS encryption by default is off in the region | MEDIUM |
 | AWSH-EC2-008 | VPC has no active flow log of its own. Logs of single subnets or interfaces do not count | MEDIUM |
 | AWSH-EC2-009 | Default security group of a VPC has inbound or outbound rules, as AWS creates it | LOW |
@@ -1128,8 +1149,9 @@ service's containers. Security groups are not evaluated.
 | AWSH-LAMBDA-001 | Function URL authentication is NONE | HIGH |
 | AWSH-LAMBDA-002 | Execution role directly has AWS AdministratorAccess or PowerUserAccess | HIGH |
 | AWSH-LAMBDA-003 | Managed runtime is deprecated in the bundled catalogue | MEDIUM |
+| AWSH-LAMBDA-004 | A variable of the function has a name that looks like a secret | HIGH |
 | AWSH-SECRET-001 | Automatic rotation is disabled | MEDIUM |
-| AWSH-SECRET-002 | Resource policy allows a broad principal | MEDIUM |
+| AWSH-SECRET-002 | Resource policy allows a broad principal without a condition | HIGH |
 | AWSH-SECRET-003 | Custom encryption KMS key is not Enabled | MEDIUM |
 | AWSH-CT-001 | No usable CloudTrail trail is visible in the scanned region | HIGH |
 | AWSH-CT-002 | Multi-region or global service event logging is disabled | MEDIUM |
@@ -1137,7 +1159,7 @@ service's containers. Security groups are not evaluated.
 | AWSH-CT-004 | Management read/write events or supported KMS/RDS Data API sources are excluded | MEDIUM |
 | AWSH-CT-005 | The trail names no KMS key for its log files | LOW |
 | AWSH-KMS-001 | Eligible customer key has automatic rotation disabled | MEDIUM |
-| AWSH-KMS-002 | Customer key policy allows a broad principal | MEDIUM |
+| AWSH-KMS-002 | Customer key policy allows a broad principal without a condition | HIGH |
 | AWSH-RDS-001 | Manual DB or DB-cluster snapshot permits public restore | HIGH |
 | AWSH-RDS-002 | Storage of a DB instance or cluster is not encrypted | MEDIUM |
 | AWSH-RDS-003 | Public-access setting of a DB instance is enabled | MEDIUM |

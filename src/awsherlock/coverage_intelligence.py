@@ -56,6 +56,7 @@ _COLLECTION_OPERATIONS = {
             "ListRoleTags",
             "ListUserTags",
             "PolicyNormalization",
+            "TrustPolicy",
             "RoleLastUsed",
             "RoleTrust",
         }
@@ -98,6 +99,7 @@ _COLLECTION_OPERATIONS = {
             "LambdaMetadata",
             "ListAttachedRolePolicies",
             "ListFunctionUrlConfigs",
+            "FunctionVariables",
             "ListFunctions",
             "ManagedRuntime (images/unknown runtimes not scanned)",
             "Region",

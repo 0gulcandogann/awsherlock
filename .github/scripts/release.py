@@ -314,30 +314,27 @@ def smoke(dist: Path) -> None:
             region=metadata.region,
             version=version,
         )
-        safe_volume = Resource(
-            service="ec2",
-            resource_type="volume",
-            account_id=metadata.account_id,
-            region=metadata.region,
-            resource_id="vol-smoke",
-            resource_arn=None,
-            data={"encrypted": True},
-        )
-        unsafe_volume = Resource(
-            service="ec2",
-            resource_type="volume",
-            account_id=metadata.account_id,
-            region=metadata.region,
-            resource_id="vol-smoke",
-            resource_arn=None,
-            data={"encrypted": False},
-        )
+
+        def ssh_from(cidr: str) -> Resource:
+            """A security group that opens port 22, which is HIGH when it is for everybody."""
+            rule = {"protocol": "tcp", "from": 22, "to": 22, "cidrs": [cidr]}
+            return Resource(
+                service="ec2",
+                resource_type="security-group",
+                account_id=metadata.account_id,
+                region=metadata.region,
+                resource_id="sg-smoke",
+                resource_arn=None,
+                data={"ingress": [rule]},
+            )
+
         before_path, after_path = work / "before.json", work / "after.json"
         write_snapshot(
-            Snapshot(before_meta, {"ec2": CollectionResult([safe_volume], [])}), before_path
+            Snapshot(before_meta, {"ec2": CollectionResult([ssh_from("10.0.0.0/8")], [])}),
+            before_path,
         )
         write_snapshot(
-            Snapshot(after_meta, {"ec2": CollectionResult([unsafe_volume], [])}), after_path
+            Snapshot(after_meta, {"ec2": CollectionResult([ssh_from("0.0.0.0/0")], [])}), after_path
         )
         before, after = read_snapshot(before_path), read_snapshot(after_path)
         if compare_snapshots(before, after)["summary"]["NEW"] != 1:

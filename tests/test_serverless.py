@@ -38,8 +38,8 @@ def resource(rule, value):
         (SECRET_RULES[0], False, True),
         (
             SECRET_RULES[1],
-            [{"effect": "Allow", "broad_principal": True}],
-            [{"effect": "Allow", "broad_principal": False}],
+            [{"effect": "Allow", "broad_principal": True, "conditional": False}],
+            [{"effect": "Allow", "broad_principal": True, "conditional": True}],
         ),
         (SECRET_RULES[2], {"state": "Disabled"}, {"state": "Enabled"}),
     ],

@@ -17,6 +17,7 @@ from awsherlock.snapshot import Snapshot, write_snapshot
 
 ACCOUNT = "000000000000"
 REGION = "eu-central-1"
+GITHUB = "token.actions.githubusercontent.com"
 
 
 def ref(item):
@@ -48,6 +49,7 @@ def function(name):
                 "catalog_date": "2026-09-15",
                 "evaluated_on": "2026-10-07",
             },
+            "secret_like_names": [],
         },
     )
 
@@ -67,7 +69,7 @@ def instance(name):
     )
 
 
-def role(name, principal):
+def role(name, principal, *repositories):
     return Resource(
         service="iam",
         resource_type="role",
@@ -78,6 +80,13 @@ def role(name, principal):
         data={
             "attached": ["arn:aws:iam::aws:policy/AdministratorAccess"],
             "statements": [],
+            "trust": [
+                {"kind": "service", "who": principal, "limit": "none", "names": []},
+                *(
+                    {"kind": "github", "who": GITHUB, "limit": "named", "names": [name]}
+                    for name in repositories
+                ),
+            ],
             "identity_requested": True,
             "identity_profile": {
                 "owner": True,
@@ -175,7 +184,7 @@ def runs_as(workload, target):
 def build() -> Snapshot:
     fn = function("example-webhook-handler")
     vm = instance("i-00000000000000001")
-    fn_role = role("example-webhook-role", "lambda.amazonaws.com")
+    fn_role = role("example-webhook-role", "lambda.amazonaws.com", "repo:example/shop:*")
     vm_role = role("example-batch-role", "ec2.amazonaws.com")
     data = bucket("example-demo-bucket")
     services = {}

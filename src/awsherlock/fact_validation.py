@@ -5,6 +5,7 @@ from ipaddress import ip_address, ip_network
 
 from awsherlock.models import Resource
 from awsherlock.s3_facts import validate_fact
+from awsherlock.trust_facts import KINDS, LIMITS
 
 IAM_STATEMENT = {
     "effect": str,
@@ -18,6 +19,7 @@ RESOURCE_STATEMENT = {"effect": str, "broad_principal": bool, "conditional": boo
 SCHEMAS = {
     ("iam", "attached"): [str],
     ("iam", "statements"): [IAM_STATEMENT],
+    ("iam", "trust"): [{"kind": str, "who": str, "limit": str, "names": [str]}],
     ("iam", "console_mfa"): {"console": bool, "mfa": bool},
     ("iam", "key_age"): {"active": bool, "days": int},
     ("iam", "key_stale"): {"days": int, "never_used": bool},
@@ -35,6 +37,7 @@ SCHEMAS = {
     ("ec2", "remote_admin"): {"default": bool, "open": [{"port": int, "cidr": str, "rule": int}]},
     ("lambda", "urls"): [{"arn": str, "auth": str}],
     ("lambda", "role_policies"): [str],
+    ("lambda", "secret_like_names"): [str],
     ("lambda", "runtime"): {
         "name": str,
         "deprecated": bool,
@@ -270,6 +273,10 @@ def validate_resource_facts(resource: Resource) -> None:
 
             if not set(value) <= MANAGEMENT_SOURCES:
                 raise ValueError("Invalid management source exclusions")
+        if fact == "trust" and any(
+            entry["kind"] not in KINDS or entry["limit"] not in LIMITS for entry in value
+        ):
+            raise ValueError("Invalid trust")
         if fact == "public_endpoint":
             for cidr in value["cidrs"]:
                 ip_network(cidr)

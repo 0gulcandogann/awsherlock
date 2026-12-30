@@ -52,7 +52,7 @@ class EC2Rule:
                 title=self.title,
                 description=self.title + ". "
                 "This is configuration evidence; network routes, NACLs, and application controls are not evaluated.",
-                severity=Severity.MEDIUM if self.number in {4, 5} else Severity.HIGH,
+                severity=Severity.MEDIUM if self.number in {4, 5, 6} else Severity.HIGH,
                 service="ec2",
                 account_id=resource.account_id,
                 region=resource.region,

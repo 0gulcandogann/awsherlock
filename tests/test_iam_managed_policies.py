@@ -7,7 +7,7 @@ import pytest
 
 from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.iam import collect_iam
-from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY
+from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY, TRUST
 from test_iam import aws_error
 
 NOW = datetime(2026, 12, 26, tzinfo=timezone.utc)
@@ -45,7 +45,11 @@ class Client:
             versions = [old, version(2)]
             return [{"Policies": [policy(name, PolicyVersionList=versions)]} for name in NAMES]
         assert "AWSManagedPolicy" not in asked["Filter"]
-        role = {"RoleName": "web", "Arn": "arn:aws:iam::123456789012:role/web"}
+        role = {
+            "RoleName": "web",
+            "Arn": "arn:aws:iam::123456789012:role/web",
+            "AssumeRolePolicyDocument": TRUST,
+        }
         return [{"RoleDetailList": [role | {"AttachedManagedPolicies": [], "RolePolicyList": []}]}]
 
     def get_policy_version(self, PolicyArn, VersionId):

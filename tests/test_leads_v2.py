@@ -24,6 +24,11 @@ ACCOUNT = "123456789012"
 REGION = "eu-west-1"
 
 
+def service(who):
+    """Its entrance in a trust policy."""
+    return {"kind": "service", "who": who, "limit": "none", "names": []}
+
+
 def function(name="fn", *, risky=True):
     arn = f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:{name}"
     return Resource(
@@ -42,6 +47,7 @@ def function(name="fn", *, risky=True):
                 "catalog_date": "2026-09-15",
                 "evaluated_on": "2026-10-07",
             },
+            "secret_like_names": [],
         },
     )
 
@@ -98,6 +104,7 @@ def role(name="worker", *, broad_check="AWSH-IAM-001", unowned=False, stale=Fals
         data={
             "attached": attached,
             "statements": statements,
+            "trust": [service("lambda.amazonaws.com")],
             "identity_requested": True,
             "identity_profile": {
                 "owner": not unowned,

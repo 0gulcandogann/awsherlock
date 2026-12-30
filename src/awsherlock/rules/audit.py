@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from awsherlock.models import Finding, Resource, Severity
-from awsherlock.rules.fact_rule import FactRule
+from awsherlock.rules.fact_rule import FactRule, broad_statements
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ class AuditRule:
             if self.number == 1:
                 matches = value if value["eligible"] and not value["enabled"] else []
             else:
-                matches = [s for s in value if s["effect"] == "Allow" and s["broad_principal"]]
+                matches = broad_statements(value)
         if not matches:
             return []
         return [
@@ -67,7 +67,7 @@ class AuditRule:
                 + ". Review this configuration indicator in its account and regional context.",
                 severity=(
                     Severity.HIGH
-                    if self.service == "cloudtrail" and self.number == 1
+                    if (self.service, self.number) in {("cloudtrail", 1), ("kms", 2)}
                     else Severity.MEDIUM
                 ),
                 service=self.service,

@@ -272,6 +272,10 @@ def _user_policies(finding: Finding) -> tuple[Call, ...]:
     return (Call("iam", "ListAttachedUserPolicies", user), Call("iam", "ListUserPolicies", user))
 
 
+def _role(finding: Finding) -> tuple[Call, ...]:
+    return (Call("iam", "GetRole", {"RoleName": _plain(finding.resource_id)}),)
+
+
 def _open_ports(finding: Finding) -> Fix:
     group = _plain(finding.resource_id)
     permissions, allowed = [], []
@@ -932,6 +936,38 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
         "Remove the policies from the user, and check that everything still works.",
         look=_user_policies,
         careful="Add the user to the group first. In between it would have no permissions.",
+    ),
+    "AWSH-IAM-018": _decide(
+        "Find out who uses the role: CloudTrail shows each AssumeRole and AssumeRoleWithWebIdentity "
+        "with its caller.",
+        "Name exactly those in the trust policy. For GitHub, set the sub condition to "
+        "repo:OWNER/REPOSITORY:ref:refs/heads/BRANCH or repo:OWNER/REPOSITORY:environment:NAME.",
+        "If you do not know the callers, narrow what the role may do first.",
+        look=_role,
+        careful="Whoever is not named any more can no longer enter the role.",
+    ),
+    "AWSH-IAM-019": _decide(
+        "List the repositories whose workflows use the role. Their files name its ARN.",
+        "Name each of them in the sub condition, with its branch or environment.",
+        "Give each repository a role of its own if they need different rights.",
+        look=_role,
+        careful="Workflows of repositories that are not named any more fail when they sign in.",
+    ),
+    "AWSH-IAM-020": _decide(
+        "Find out whose account it is. If it is yours, /accept the finding, or require "
+        "aws:PrincipalOrgID when both are in one organization.",
+        "Ask the vendor for the external ID they made for you. Do not invent one yourself.",
+        "Add the condition sts:ExternalId with that value to the trust policy.",
+        look=_role,
+        careful="The vendor has to send the external ID first, or their access stops.",
+    ),
+    "AWSH-LAMBDA-004": _decide(
+        "Rotate the value now. Everybody who can read the function's configuration has seen it.",
+        "Store the new one in Secrets Manager or Parameter Store, and let the function's role read "
+        "only that one.",
+        "Read it in the code, then remove the variable. Published versions keep the old one, so "
+        "delete those too.",
+        careful="Change the code first. Without the variable the old code cannot find the value.",
     ),
     "AWSH-EC2-001": _open_ports,
     "AWSH-EC2-002": _open_ports,
