@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- AWSherlock can sign in with [Cervus](https://github.com/0gulcandogann/cervus), which keeps AWS keys encrypted instead
+  of in a plain file. Without a sign-in, `/scan` asks which way you want, and goes on by itself after your choice.
+  `/profile` lists the roles of an installed Cervus. It asks for its passphrase itself, in the same
+  terminal, and AWSherlock does not see it. Every other way to sign in works as before.
+- `/role` shows how you enter that role with Cervus, with a red dot where a strong role needs no MFA.
+- When another program that has the terminal ends with an error, the screen comes back. Before, it stayed away.
 - `AWSH-LAMBDA-005` finds functions that every AWS account may call through the function's own policy. A scan of `lambda`
   now needs `lambda:GetPolicy`, which `SecurityAudit` has.
 - `/paths` and `/role` know permission boundaries, and follow ways over several roles: whoever can enter a role that is an

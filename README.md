@@ -43,9 +43,10 @@ story in ten minutes. It costs nothing, because the demo reaches neither AWS nor
 
 ## Scan your own account
 
-AWSherlock uses the profiles of the AWS CLI. Give it a user or role with the AWS managed policies
-`SecurityAudit` and `CloudWatchReadOnlyAccess`, open it, choose the profile with `/profile` and type
-`/scan`. Above the findings it says where to begin. If a permission is missing, the result says that this part was
+AWSherlock uses the profiles of the AWS CLI, or roles of
+[Cervus](https://github.com/0gulcandogann/cervus), a beta that keeps your keys encrypted. Give it a user or
+role with the AWS managed policies `SecurityAudit` and `CloudWatchReadOnlyAccess`, open it, choose the
+profile with `/profile` and type `/scan`. Above the findings it says where to begin. If a permission is missing, the result says that this part was
 not checked.
 
 | Type | To see |

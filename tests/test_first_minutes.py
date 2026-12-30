@@ -115,8 +115,12 @@ async def test_the_page_shows_the_way_into_aws(screen, monkeypatch):
         raise SessionError("No AWS sign-in was found.", recovery="configuration")
 
     monkeypatch.setattr("awsherlock.agent.command.create_scan_context", refuse)
+    monkeypatch.setattr("awsherlock.cervus.recommended", lambda: False)
     await screen.enter("/scan")
-    assert "No AWS sign-in was found" in words(screen) and "Then type /scan again" in words(screen)
+    assert "No AWS sign-in was found" in words(screen)
+    assert "How do you want to sign in to AWS?" in words(screen)
+    await screen.enter("1")
+    assert "Then type /scan again" in words(screen)
 
 
 def test_the_error_of_the_sdk_leads_there(monkeypatch):

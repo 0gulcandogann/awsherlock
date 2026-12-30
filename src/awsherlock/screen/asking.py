@@ -17,8 +17,9 @@ from awsherlock.agent.subscription import (
     AGENTS,
     ClaudeCode,
 )
-from awsherlock.aws.sdk import boto3
 from awsherlock.branding import terminal_text
+from awsherlock import cervus
+from awsherlock.cervus import CervusError
 from awsherlock.screen import theme, views
 from awsherlock.agent.command import ANSWERERS
 
@@ -120,6 +121,14 @@ class Asking:
         if session is None:
             self.ask_region(lambda: self.ask(question, goal))
             return
+        try:
+            if session.can_scan or self.provider == "bedrock":
+                self.sign_in_first()  # The answer may need a scan, which cannot ask any more.
+        except CervusError as error:
+            if goal is not None:
+                goal.state = goals.PAUSED
+            self.problem(self.explain(error))
+            return
 
         def job() -> Any:
             if self.agent is None:
@@ -167,9 +176,10 @@ class Asking:
             if self.agent is None:
                 self.agent = ClaudeCode(session, model=self.model)
                 self.agent.remember(self.record.exchanges)
-            with self.suspend():  # Claude Code gets the whole terminal for as long as it is open.
-                print("Claude Code answers your question. When it is done, type /exit there.\n")
-                answer = self.agent.ask(question)
+            answer = self.hand_over(
+                "Claude Code answers your question. When it is done, type /exit there.",
+                lambda: self.agent.ask(question),
+            )
         except (AgentError, OSError) as error:
             self.problem(self.explain(error))
             return
@@ -188,10 +198,10 @@ class Asking:
 
         region = None
         if self.provider == "bedrock":
-            region = (self.regions or [boto3.Session(profile_name=self.profile).region_name])[0]
+            region = (self.regions or [self.region_of(self.profile)])[0]
             if not region:
                 raise AgentError("Amazon Bedrock needs a region. Type /region eu-west-1.")
-        client = loop.create_client(profile=self.profile, region=region)
+        client = loop.create_client(profile=cervus.sdk_profile(self.profile), region=region)
         return loop.AgentLoop(
             session,
             client,

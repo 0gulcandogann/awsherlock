@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from botocore.exceptions import (
     BotoCoreError,
     ClientError,
+    CredentialRetrievalError,
     NoCredentialsError,
     PartialCredentialsError,
     ProfileNotFound,
@@ -18,6 +19,7 @@ from botocore.exceptions import (
 from awsherlock.aws.connections import read_certificates_once
 from awsherlock.aws.context import ScanContext
 from awsherlock.aws.sdk import boto3
+from awsherlock.cervus import SDK_PROFILE
 
 if TYPE_CHECKING:
     from boto3.session import Session
@@ -122,7 +124,12 @@ def create_scan_context(
                 "configuration" if code not in {"AccessDenied", "AccessDeniedException"} else None
             ),
         ) from None
-    except BotoCoreError:
+    except BotoCoreError as error:
+        if profile == SDK_PROFILE and isinstance(error, CredentialRetrievalError):
+            raise SessionError(
+                "Cervus gave no credentials. Its vault may be locked, or the role has ended.",
+                recovery="cervus",
+            ) from None
         # SDK errors may embed credential-process output, tokens, or endpoint URLs.
         raise SessionError(
             "AWS session failed. Check your AWS configuration, login, and network connection."

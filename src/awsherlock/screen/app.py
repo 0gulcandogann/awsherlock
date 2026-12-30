@@ -39,6 +39,7 @@ from awsherlock.aws.profiles import list_profiles
 from awsherlock.aws.sdk import boto3
 from awsherlock.branding import terminal_text
 from awsherlock.load.models import Measurement
+from awsherlock import cervus
 from awsherlock.roles import RIGHTS
 from awsherlock.screen import cards, complete, night, recall, sessions, surroundings, theme, views
 from awsherlock.screen.cards import Rim
@@ -92,7 +93,8 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         `terminal` is the background of the terminal, if it told.
         """
         super().__init__()
-        self.profile = profile
+        self.profile = profile if profile is not None else self.kept_profile()
+        self.cervus_open: str | None = None  # The Cervus role this program has opened.
         self.regions: list[str] = []
         self.session: AgentSession | None = None
         self.scans: list[Scan] = []
@@ -106,6 +108,8 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
             | views.LoadItem
             | views.PathItem
             | views.RoleItem
+            | views.ProfileItem
+            | views.SignInItem
             | views.PlanItem
         ] = []
         self.previous: list[Scan] = []  # The scans before the ones on the page.
@@ -129,6 +133,8 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         self.waiting: str | None = None  # A question asked before anybody could answer.
         self.goal: Goal | None = None
         self.after_region: Callable[[], None] | None = None  # What waits for a region.
+        self.tried: Callable[[], None] | None = None  # The last command that asked AWS.
+        self.after_sign_in: Callable[[], None] | None = None  # What waits for a way into AWS.
         # What a yes and a no do, while the page waits for one of them.
         self.agreeing: tuple[Callable[[], None], Callable[[], None]] | None = None
         self.start = start
@@ -516,7 +522,11 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         found: list[tuple[str, str]] = []
         if command == "/profile":
             with suppress(BotoCoreError, OSError):
-                found = [(entry.name, entry.region or "no region") for entry in list_profiles()]
+                found = [
+                    (entry.name, entry.region or "no region")
+                    for entry in cervus.others(list_profiles())
+                ]
+            found += [(entry.profile, entry.how) for entry in cervus.entries()]
         elif command == "/model":
             found = [*ANSWERERS.items(), ("none", "commands only")]
         elif command == "/help":
@@ -765,6 +775,8 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
     def dispatch_line(self, line: str) -> None:
         if self.agree(line):
             return
+        if not (line.isdecimal() or line.lower().startswith("/profile")):
+            self.after_sign_in = None  # Something else is going on by now.
         if not line.lower().startswith("/region"):
             self.after_region = None
         if not line.isdecimal() and not line.lower().startswith("/model"):
@@ -790,7 +802,7 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
 
     def load_scope(self) -> None:
         with suppress(Exception):  # A broken configuration is reported when it is needed.
-            self._region = boto3.Session(profile_name=self.profile).region_name
+            self._region = self.region_of(self.profile)
         self._loaded.set()
         with suppress(RuntimeError):  # The page closed in the meantime.
             self.call_from_thread(self.finish_scope)
@@ -803,11 +815,33 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
         self._loaded = None
         self.use_scope(self.profile, [self._region] if self._region else [])
 
+    @staticmethod
+    def region_of(profile: str | None) -> str | None:
+        """The region a profile comes with. A role of Cervus can have one of its own."""
+        if cervus.is_ours(profile):
+            known = {entry.profile: entry.region for entry in cervus.entries()}
+            if region := known.get(profile):
+                return region
+            with suppress(BotoCoreError):  # Its AWS profile is checked when the role is opened.
+                return boto3.Session(profile_name=cervus.SDK_PROFILE).region_name
+            return boto3.Session().region_name
+        return boto3.Session(profile_name=profile).region_name
+
+    @staticmethod
+    def kept_profile() -> str | None:
+        """The Cervus role chosen last time, unless the terminal names a profile itself."""
+        kept = night.setting("profile")
+        named = os.environ.get("AWS_PROFILE") or cervus.SDK_PROFILE
+        if named == cervus.SDK_PROFILE and isinstance(kept, str) and cervus.is_ours(kept):
+            if any(entry.profile == kept for entry in cervus.entries()):
+                return kept
+        return None
+
     def use_scope(self, profile: str | None, regions: list[str] | None) -> None:
         """Start a new session. Nothing contacts AWS until the first scan."""
         if regions is None:
             try:
-                configured = boto3.Session(profile_name=profile).region_name
+                configured = self.region_of(profile)
             except BotoCoreError:
                 if profile != self.profile:
                     raise
@@ -815,7 +849,12 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
             regions = [configured] if configured else []
         self.profile, self.regions, self.snapshot_name = profile, regions, None
         self.set_session(
-            open_session(profile=profile, regions=regions, snapshot_path=None, expect_account=None)
+            open_session(
+                profile=cervus.sdk_profile(profile),
+                regions=regions,
+                snapshot_path=None,
+                expect_account=None,
+            )
             if regions
             else None
         )

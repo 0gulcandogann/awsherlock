@@ -24,6 +24,8 @@ from awsherlock.escalation import LIMITS, Path, sentence
 from awsherlock.fixes import Call, Fix
 from awsherlock.load.models import LoadFinding, Measurement
 from awsherlock.load.rules import number as number_text, shown_trend, sparkline, trends
+from awsherlock import cervus
+from awsherlock.cervus import Entry
 from awsherlock.models import Finding, Severity
 from awsherlock.roles import RIGHTS, RoleStory, Way
 from awsherlock.scanner import SERVICES
@@ -112,6 +114,17 @@ class WorkflowItem:
 @dataclass(frozen=True)
 class PathItem:
     path: Path
+
+
+@dataclass(frozen=True)
+class ProfileItem:
+    name: str
+    about: str
+
+
+@dataclass(frozen=True)
+class SignInItem:
+    way: str  # "cervus", or "own" for the profiles of the AWS CLI.
 
 
 @dataclass(frozen=True)
@@ -536,6 +549,87 @@ def sign_in_view(recovery: str | None, profile: str | None, *, has_cli: bool) ->
     return Group(*parts, table, end.append("/demo", style=f"bold {PURPLE}"))
 
 
+_BETA = (
+    "Cervus is a beta by the author of AWSherlock, and nobody has reviewed it independently yet."
+)
+
+
+def _choices(rows: Sequence[tuple[str, RenderableType]]) -> Table:
+    table = Table.grid(padding=(0, 2, 0, 0))
+    table.add_column(justify="right", style=MUTED, min_width=3)
+    table.add_column(style=f"bold {INK}", overflow="fold")
+    table.add_column(style=MUTED, overflow="fold")
+    for number, (name, about) in enumerate(rows, 1):
+        table.add_row(str(number), Text(safe(name)), about)
+    return table
+
+
+def _way(item: SignInItem) -> tuple[str, str]:
+    if item.way == "own":
+        return "With what you have", "profiles of the AWS CLI, aws login, your company's sign-in"
+    if not cervus.runs_here():
+        return "With Cervus", "keeps keys encrypted. Not on Windows, but in WSL"
+    name = "With Cervus, recommended" if cervus.recommended() else "With Cervus"
+    return name, "keys stay encrypted on this computer, no plain files. Beta"
+
+
+def sign_in_choice(items: list[SignInItem]) -> RenderableType:
+    return section(
+        "How do you want to sign in to AWS?",
+        _choices([_way(item) for item in items]),
+        Text("\nType a number. Or look around first with ", style=MUTED).append(
+            "/demo", style=f"bold {PURPLE}"
+        ),
+    )
+
+
+def profiles_view(items: list[ProfileItem | SignInItem]) -> RenderableType:
+    rows = [
+        (item.name, item.about) if isinstance(item, ProfileItem) else _way(item) for item in items
+    ]
+    return section(
+        "Profiles", _choices(rows), Text("\nType a number, or /profile and a name.", style=MUTED)
+    )
+
+
+def cervus_view(items: list[ProfileItem], *, installed: bool, runs: bool) -> RenderableType:
+    """Its roles, or the way there. A person types these commands, nothing here runs them."""
+    if items:
+        return section(
+            "Roles in Cervus",
+            _choices([(item.name.removeprefix(cervus.PREFIX), item.about) for item in items]),
+            Text(
+                "\nType a number. If Cervus needs your passphrase or a yes, it asks in this "
+                "terminal, and AWSherlock does not see it. A role that only reads is enough.",
+                style=MUTED,
+            ),
+        )
+    if not runs:
+        return section(
+            "Cervus",
+            Text("Cervus does not run on Windows. Open AWSherlock in WSL to use it.", style=INK),
+            Text(cervus.SITE, style=PURPLE),
+        )
+    table = Table.grid(padding=(0, 3, 0, 0))
+    table.add_column(style=f"bold {PURPLE}", overflow="fold")
+    table.add_column(style=MUTED, overflow="fold")
+    steps = [
+        ("cervus identity add work", "asks for an access key and keeps it encrypted"),
+        ("cervus role add audit --identity work --arn ROLE-ARN", "a role to scan with"),
+    ]
+    if not installed:
+        steps = [(cervus.SITE, "how to install it"), ("cervus", "sets it up"), *steps]
+    for command, meaning in steps:
+        table.add_row(Text(command), Text(meaning))
+    return section(
+        "Cervus",
+        Text(_BETA, style=INK),
+        Text("\nIn another terminal:", style=INK),
+        table,
+        Text("\nThen type /profile again.", style=MUTED),
+    )
+
+
 def _accepted_line(number: int) -> Text:
     line = Text(f"{count(number, 'more finding')} you accepted  ", style=MUTED)
     return line.append("/accept", style=f"bold {PURPLE}")
@@ -834,7 +928,29 @@ def _ways(title: str, ways: Sequence[Way], nothing: str) -> list[RenderableType]
     return [head, table, *rest]
 
 
-def role_view(story: RoleStory, items: list[FindingItem], *, can_scan: bool) -> RenderableType:
+def _in_cervus(story: RoleStory, stored: Sequence[Entry]) -> list[RenderableType]:
+    """How the person enters this role, and what to change if that is too easy."""
+    if not stored:
+        return []
+    table = Table.grid(padding=(0, 1, 0, 0))
+    table.add_column(width=1)
+    table.add_column(style=INK, overflow="fold")
+    for entry in stored:
+        weak = story.strong and entry.without_mfa
+        mark = Text("●", style=ALERT) if weak else Text("–", style=MUTED)
+        line = Text(f"{entry.name}, {entry.how}")
+        if weak:
+            first = "" if entry.has_mfa else f"\ncervus identity mfa-setup {entry.identity}"
+            line.append(
+                f"{first}\ncervus role edit {entry.name} --mfa always --confirm", style=PURPLE
+            )
+        table.add_row(mark, line)
+    return [Text("\nIn Cervus on this computer", style=MUTED), table]
+
+
+def role_view(
+    story: RoleStory, items: list[FindingItem], stored: Sequence[Entry] = (), *, can_scan: bool
+) -> RenderableType:
     """Everything that meets in one role, and what to do about it first."""
     entrances = story.entrances
     unknown = "This scan does not have its trust policy. A new scan reads it."
@@ -849,6 +965,7 @@ def role_view(story: RoleStory, items: list[FindingItem], *, can_scan: bool) -> 
                     unknown if entrances is None else "Nobody: its trust policy lets nobody in.",
                 ),
                 *_ways("What runs as it", story.workloads, "Nothing in this scan."),
+                *_in_cervus(story, stored),
             ],
             [
                 *_paragraph("What it may do", RIGHTS[story.rights]),
