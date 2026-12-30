@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import pytest
 from botocore.exceptions import ClientError
 
+from iam_answers import NO_POLICY
 from awsherlock.regional import scan_regions
 from awsherlock.snapshot import capture_snapshot
 from awsherlock.evaluation import evaluate_snapshot
@@ -119,6 +120,7 @@ def test_lambda_reuses_one_iam_client_but_reads_each_role(s3_context, admin):
         return Mock(paginate=Mock(return_value=[values[operation]]))
 
     client.get_paginator.side_effect = pages
+    client.get_policy.side_effect = NO_POLICY
     report = evaluate_snapshot(
         capture_snapshot(replace(s3_context, region="eu-west-1"), ["lambda"])
     )

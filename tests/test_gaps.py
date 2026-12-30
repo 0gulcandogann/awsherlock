@@ -126,7 +126,7 @@ def test_a_container_image_is_not_blamed_on_aws():
         region="eu-west-1",
         resource_id="image",
         resource_arn="arn:aws:lambda:eu-west-1:000000000000:function:image",
-        data={"urls": [], "role_policies": [], "secret_like_names": []},
+        data={"urls": [], "role_policies": [], "secret_like_names": [], "policy": []},
     )
     operation = "ManagedRuntime (images/unknown runtimes not scanned)"
     (gap,) = coverage_gaps(

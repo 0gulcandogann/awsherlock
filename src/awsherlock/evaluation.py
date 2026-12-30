@@ -151,6 +151,7 @@ def lambda_missing_fact_issue(
         "role_policies": "ListAttachedRolePolicies",
         "runtime": "ManagedRuntime (images/unknown runtimes not scanned)",
         "secret_like_names": "FunctionVariables",
+        "policy": "GetPolicy",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id

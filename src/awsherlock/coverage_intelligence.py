@@ -100,6 +100,7 @@ _COLLECTION_OPERATIONS = {
             "ListAttachedRolePolicies",
             "ListFunctionUrlConfigs",
             "FunctionVariables",
+            "GetPolicy",
             "ListFunctions",
             "ManagedRuntime (images/unknown runtimes not scanned)",
             "Region",

@@ -18,6 +18,7 @@ FACT_OPERATIONS = (
     ("role_policies", "ListAttachedRolePolicies", "AWSH-LAMBDA-002"),
     ("runtime", "ManagedRuntime (images/unknown runtimes not scanned)", "AWSH-LAMBDA-003"),
     ("secret_like_names", "FunctionVariables", "AWSH-LAMBDA-004"),
+    ("policy", "GetPolicy", "AWSH-LAMBDA-005"),
 )
 
 
@@ -41,7 +42,7 @@ def test_matching_function_issue_names_only_check_and_fact(
     ]
     assert "private-marker" not in required[0]["message"]
     assert coverage["status"] == "PARTIAL"
-    assert coverage["evaluated"] == 3 and coverage["not_scanned"] == 1
+    assert coverage["evaluated"] == 4 and coverage["not_scanned"] == 1
 
 
 @pytest.mark.parametrize("fact,operation,check_id", FACT_OPERATIONS)
@@ -74,15 +75,15 @@ def test_missing_only_and_selection_exclusions(serverless_context):
     snapshot.services["lambda"].resources[0].data.clear()
     coverage = evaluate_snapshot(snapshot).coverage[0]
     assert coverage["status"] == "NOT_SCANNED"
-    assert coverage["evaluated"] == 0 and coverage["not_scanned"] == 4
-    assert sum(issue["operation"] == "RequiredFact" for issue in coverage["issues"]) == 4
+    assert coverage["evaluated"] == 0 and coverage["not_scanned"] == 5
+    assert sum(issue["operation"] == "RequiredFact" for issue in coverage["issues"]) == 5
     selected = evaluate_snapshot(snapshot, selected_checks=["AWSH-LAMBDA-001"])
     assert (
         sum(issue["operation"] == "RequiredFact" for issue in selected.coverage[0]["issues"]) == 1
     )
     excluded = evaluate_snapshot(snapshot, selected_resources=["different-function"])
     assert not any(issue["operation"] == "RequiredFact" for issue in excluded.coverage[0]["issues"])
-    assert excluded.coverage[0]["not_scanned"] == 4
+    assert excluded.coverage[0]["not_scanned"] == 5
 
 
 def test_complete_function_preserves_secure_and_insecure_results(serverless_context):
@@ -94,7 +95,7 @@ def test_complete_function_preserves_secure_and_insecure_results(serverless_cont
     resource.data["runtime"]["deprecated"] = False
     secure = evaluate_snapshot(snapshot)
     assert secure.coverage[0]["status"] == "COMPLETE"
-    assert secure.coverage[0]["evaluated"] == 4 and not secure.findings
+    assert secure.coverage[0]["evaluated"] == 5 and not secure.findings
     resource.data["urls"] = [{"arn": resource.resource_arn, "auth": "NONE"}]
     insecure = evaluate_snapshot(snapshot)
     assert [finding.id for finding in insecure.findings] == ["AWSH-LAMBDA-001"]
@@ -120,6 +121,8 @@ def test_actual_collector_issue_maps_to_required_fact(
         serverless_context.session.client("iam").get_paginator.side_effect = aws_error(
             "AccessDenied"
         )
+    elif fact == "policy":
+        client.get_policy.side_effect = aws_error("AccessDeniedException")
     elif fact == "secret_like_names":
         listed = client.get_paginator("list_functions").paginate.return_value
         listed[0]["Functions"][0]["Environment"] = {"Error": {"ErrorCode": "AccessDenied"}}

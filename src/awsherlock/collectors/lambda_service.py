@@ -22,6 +22,7 @@ from awsherlock.collectors.common import (
 from awsherlock.collectors.codebuild import is_secret_name
 from awsherlock.collectors.pipeline_roles import runs_as
 from awsherlock.models import Resource
+from awsherlock.resource_policy import statements
 from awsherlock.runtime_catalog import runtime_fact
 
 
@@ -98,6 +99,19 @@ def _read_function(
             return auth
 
         collect_fact(result, resource, "urls", "ListFunctionUrlConfigs", urls)
+
+        def policy():
+            try:
+                response = client.get_policy(FunctionName=name)
+            except ClientError as error:
+                if error.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+                    raise
+                return []  # Only its own account may call it.
+            if not isinstance(response, dict):
+                raise InvalidResponse()
+            return statements(response.get("Policy"))
+
+        collect_fact(result, resource, "policy", "GetPolicy", policy)
 
         def secret_like_names():
             environment = function.get("Environment", {})

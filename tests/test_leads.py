@@ -21,6 +21,7 @@ def function(name="fn", *, public=True, broad=True, missing_role=False):
             "evaluated_on": "2026-09-23",
         },
         "secret_like_names": [],
+        "policy": [],
     }
     if not missing_role:
         data["role_policies"] = ["arn:aws:iam::aws:policy/AdministratorAccess"] if broad else []

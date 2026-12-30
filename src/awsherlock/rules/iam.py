@@ -1,6 +1,8 @@
 """IAM risk indicators, not an effective-permission simulation."""
 
 from dataclasses import dataclass
+from functools import lru_cache
+from importlib.resources import files
 import re
 
 from awsherlock.models import Finding, Resource, Severity
@@ -54,6 +56,24 @@ def _only_writes_logs(statement: dict) -> bool:
     return named <= _WRITE_LOGS and not (statement["not_actions"] or statement["not_resources"])
 
 
+@lru_cache(maxsize=1)
+def _star_only() -> frozenset[str]:
+    """Actions for which AWS accepts no resource, from scripts/update_star_only.py."""
+    text = files("awsherlock").joinpath("star_only.txt").read_text(encoding="utf-8")
+    return frozenset(
+        f"{service}:{action}".lower()
+        for service, *actions in map(str.split, text.splitlines())
+        for action in actions
+    )
+
+
+def _needs_the_star(statement: dict) -> bool:
+    """Whether none of its actions can be limited to a resource. One name AWS added later can."""
+    return not (statement["not_actions"] or statement["not_resources"]) and all(
+        action.lower() in _star_only() for action in statement["actions"]
+    )
+
+
 def _too_wide(item: str, key: str) -> bool:
     if "*" not in item and "?" not in item:
         return False
@@ -92,6 +112,7 @@ class IAMRule:
                 if statement["effect"] == "Allow"
                 and not _only_writes_logs(statement)
                 and not _choice_of_aws(resource.resource_arn or "", self.number, statement)
+                and not (self.number == 3 and _needs_the_star(statement))
                 and (
                     statement[f"not_{key}"] or any(_too_wide(item, key) for item in statement[key])
                 )

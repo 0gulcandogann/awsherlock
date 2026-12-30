@@ -324,7 +324,7 @@ rights have several ways in, narrowing the rights helps for all of them.
 
 What was not looked at yet is listed with the command for it. `/scan iam,lambda,ec2,ecs,codebuild`, `/cicd` and
 `/load` give the whole picture. **It is read and not tried:** security groups, networks, conditions and approvals may
-still stop somebody, and permission boundaries and organization policies are not read.
+still stop somebody, and organization policies are not read.
 
 ### Find ways to become administrator
 
@@ -336,12 +336,15 @@ that could make itself an administrator, with the actions that allow it and how 
   administrator role
 - starting a function, instance, container, stack, build or Glue job with an administrator role
 - replacing the code of a function, or running commands on an instance, that has such a role
+- entering an administrator role, or a role from which one of these ways goes on, over as many roles as it takes
 
 Scan `iam`, `lambda` and `ec2` for all of them.
 
 **It reads, it does not try.** Allows with a condition do not count, and any matching deny closes a way.
-Permission boundaries, organization policies and trust policies are not read, so a way can still be
-closed. Members of a group and ways over several identities are not followed.
+A permission boundary counts as a limit. When its policy is not in the scan, the page says so and the way is shown as if
+there were none. A trust policy counts where a role is entered: a condition in it, such as MFA, closes that way.
+Organization policies are not read, and neither is whether a role that is passed on trusts the service, so a way can
+still be closed. Members of a group are not known.
 
 ### Correct findings
 
@@ -926,7 +929,7 @@ If rotation, policy or encryption metadata is missing, coverage names the affect
 reported separately; otherwise the fact is absent from the snapshot. Missing
 facts are never treated as passing checks.
 
-Required reads: `lambda:ListFunctions`, `lambda:ListFunctionUrlConfigs`,
+Required reads: `lambda:ListFunctions`, `lambda:ListFunctionUrlConfigs`, `lambda:GetPolicy`,
 `iam:ListAttachedRolePolicies`, `secretsmanager:ListSecrets`,
 `secretsmanager:GetResourcePolicy`, and `kms:DescribeKey` for custom secret keys.
 
@@ -1142,13 +1145,19 @@ values of conditions are not kept.
 keeps those that look like a secret and drops the values at once. When the variables use a KMS key of your own and
 `kms:Decrypt` is not allowed, AWS leaves them out and the question stays open. `/coverage` says so then.
 
+### Functions that everybody may call
+
+The policy of a function says who outside its role may call it. `AWSH-LAMBDA-005` finds a statement that names everybody
+without a condition. The statement AWS writes for a function URL has a condition and is not one of these; an open URL is
+`AWSH-LAMBDA-001`. Only the policy of the function itself is read, not those of its versions and aliases.
+
 ### Check IDs for the remaining services
 
 | Check | Finding trigger | Severity |
 | --- | --- | --- |
 | AWSH-IAM-001 | AWS AdministratorAccess directly attached | HIGH |
 | AWSH-IAM-002 | Allow statement uses wildcard actions or NotAction | MEDIUM |
-| AWSH-IAM-003 | Allow statement uses wildcard resources or NotResource. A wildcard AWS requires below one named bucket, log group, table or secret does not count, nor does a statement that only writes logs | MEDIUM |
+| AWSH-IAM-003 | Allow statement uses wildcard resources or NotResource. A wildcard AWS requires below one named bucket, log group, table or secret does not count, nor does a statement that only writes logs, or whose actions accept no resource, such as `ecr:GetAuthorizationToken` | MEDIUM |
 | AWSH-IAM-004 | Console user has no registered MFA device | HIGH |
 | AWSH-IAM-005 | Active access key is older than 90 days | MEDIUM |
 | AWSH-IAM-006 | Active access key unused for over 90 days, or never used and older than 90 days | MEDIUM |
@@ -1174,6 +1183,7 @@ keeps those that look like a secret and drops the values at once. When the varia
 | AWSH-LAMBDA-002 | Execution role directly has AWS AdministratorAccess or PowerUserAccess | HIGH |
 | AWSH-LAMBDA-003 | Managed runtime is deprecated in the bundled catalogue | MEDIUM |
 | AWSH-LAMBDA-004 | A variable of the function has a name that looks like a secret | HIGH |
+| AWSH-LAMBDA-005 | The function's own policy lets every AWS account call it, without a condition | HIGH |
 | AWSH-SECRET-001 | Automatic rotation is disabled | MEDIUM |
 | AWSH-SECRET-002 | Resource policy allows a broad principal without a condition | HIGH |
 | AWSH-SECRET-003 | Custom encryption KMS key is not Enabled | MEDIUM |

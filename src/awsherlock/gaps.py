@@ -85,6 +85,7 @@ _SETTINGS = {
         "role_policies": "Policies of the function's role",
         "runtime": "Whether the runtime is deprecated",
         "secret_like_names": "Secrets in variables of functions",
+        "policy": "Who may call a function",
     },
     "secretsmanager": {
         "rotation": "Automatic rotation",
@@ -265,6 +266,7 @@ _READS = {
         "LambdaMetadata": _Read(subject="Some functions"),
         "ListFunctionUrlConfigs": _Read(("lambda:ListFunctionUrlConfigs",), ("urls",)),
         "FunctionVariables": _Read(("kms:Decrypt",), ("secret_like_names",)),
+        "GetPolicy": _Read(("lambda:GetPolicy",), ("policy",)),
         "ListAttachedRolePolicies": _ROLE_POLICIES,
         "ManagedRuntime (images/unknown runtimes not scanned)": _Read(facts=("runtime",)),
     },
