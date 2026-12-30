@@ -63,7 +63,8 @@ unasked loses trust, and Cervus does not run on Windows.
        cervus role edit old-prod --mfa always --confirm
 
 A red dot only where a role with strong rights is entered without MFA. Names and settings of Cervus are not given to a
-model, not kept in sessions and not written into reports.
+model and not written into reports. A kept session has the name of the role that was chosen, as it has the name of any
+AWS profile, so that `--resume` can go on with it.
 
 ### Installing, in the version after
 

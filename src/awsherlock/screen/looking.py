@@ -5,7 +5,7 @@ from pathlib import Path
 
 from rich.text import Text
 
-from awsherlock import accepted, demo
+from awsherlock import accepted, cervus, demo
 from awsherlock.agent.command import open_session
 from awsherlock.agent.session import (
     Scan,
@@ -78,6 +78,8 @@ class Looking:
         except ValueError:
             self.problem("Unknown service. Example: /scan iam,lambda,s3, or /scan all")
             return
+        self.sign_in_first()
+        self.tried = lambda: self.command_scan(value)
         session = self.session
         session.begin_question()
 
@@ -105,6 +107,7 @@ class Looking:
                         "CloudWatchReadOnlyAccess allow them. /coverage lists what is missing."
                     )
                 self.show(Text(why, style=theme.MUTED))
+            self.advise_on_the_role()
             self.keep_session(scans=True)
             self.offer_to_keep()
 
@@ -135,7 +138,14 @@ class Looking:
 
     def command_more(self, value: str) -> None:
         # These lists have no next page.
-        whole = views.LeadItem | views.PathItem | views.PlanItem | views.AcceptedItem
+        whole = (
+            views.LeadItem
+            | views.PathItem
+            | views.PlanItem
+            | views.AcceptedItem
+            | views.ProfileItem
+            | views.SignInItem
+        )
         if not self.items or isinstance(self.items[0], whole):
             self.problem("There is no longer list to continue. Type /findings.")
         elif self.shown >= len(self.items):
@@ -184,6 +194,15 @@ class Looking:
         if isinstance(item, views.FindingItem):
             self.opened = item
             self.show(views.finding_view(item, self.known_since(item)))
+            return
+        if isinstance(item, views.ProfileItem):
+            self.command_profile(item.name)
+            return
+        if isinstance(item, views.SignInItem):
+            if item.way == "cervus":
+                self.show_cervus()
+            else:
+                self.show_own_ways("configuration")
             return
         if isinstance(item, views.RoleItem):
             self.show_role(item.story)
@@ -244,7 +263,21 @@ class Looking:
             self.items.sort(key=lambda item: item.finding.id not in BROAD_IAM_CHECKS)
         self.shown, self.word = views.PAGE, None
         can_scan = self.session is not None and self.session.can_scan
-        self.show(views.role_view(story, self.items, can_scan=can_scan))
+        stored = [entry for entry in cervus.entries() if entry.arn == story.role.resource_arn]
+        self.show(views.role_view(story, self.items, stored, can_scan=can_scan))
+
+    def advise_on_the_role(self) -> None:
+        """A scan needs no strong rights. Say so if the Cervus role it used has them."""
+        if not cervus.is_ours(self.profile):
+            return
+        arns = {entry.arn for entry in cervus.entries() if entry.profile == self.profile}
+        if any(story.strong and story.role.resource_arn in arns for story in self.stories()):
+            self.show(
+                views.notice(
+                    f"{self.profile} has strong rights, and a scan needs none of them. A role with "
+                    "the managed policies SecurityAudit and CloudWatchReadOnlyAccess is enough."
+                )
+            )
 
     def command_paths(self, value: str) -> None:
         if not self.need_scans():
@@ -403,6 +436,8 @@ class Looking:
                 "A saved snapshot is open. Add a saved load file, or type /new to leave it."
             )
             return
+        self.sign_in_first()
+        self.tried = lambda: self.command_load(value)
         session.begin_question()
         most = sys.maxsize if everything else None
         self.work_on(

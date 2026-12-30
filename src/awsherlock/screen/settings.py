@@ -1,8 +1,8 @@
 """The commands about the account, the model and the program itself."""
 
 import importlib.util
+import shutil
 
-from rich.text import Text
 
 from awsherlock import __version__, updates
 from awsherlock.agent.plans import Plan, find_plans
@@ -14,7 +14,8 @@ from awsherlock.agent.subscription import (
 )
 from awsherlock.aws.profiles import list_profiles
 from awsherlock.regional import parse_regions
-from awsherlock.screen import night, theme, views
+from awsherlock import cervus
+from awsherlock.screen import night, views
 from awsherlock.agent.command import ANSWERERS
 
 UPDATE = "update"  # Returned when the person leaves in order to update.
@@ -26,13 +27,62 @@ class Settings:
 
     def command_profile(self, value: str) -> None:
         if value:
+            if cervus.is_ours(value):
+                self.open_cervus(value)
             self.use_scope(value, None)
+            night.write_setting("profile", value if cervus.is_ours(value) else None)
+            then, self.after_sign_in = self.after_sign_in, None
+            if then is not None:
+                self.show(views.notice(f"Using profile {value}."))
+                then()
+                return
             self.show(views.notice(f"Using profile {value}. Type /scan to begin."))
             return
-        rows = [(entry.name, entry.region or "no region") for entry in list_profiles()]
-        body = views.facts(rows) if rows else Text("No profiles found.", style=theme.MUTED)
-        hint = Text("\nType /profile and a name to switch.", style=theme.MUTED)
-        self.show(views.section("Profiles", body, hint))
+        own = [
+            views.ProfileItem(entry.name, entry.region or "no region")
+            for entry in cervus.others(list_profiles())
+        ]
+        stored = [views.ProfileItem(entry.profile, entry.how) for entry in cervus.entries()]
+        self.items = [*own, *stored, *([] if stored else [views.SignInItem("cervus")])]
+        self.show(views.profiles_view(self.items))
+
+    def open_cervus(self, profile: str) -> None:
+        """Give the terminal to Cervus until the role is open. What is typed there stays there."""
+        chosen = cervus.entry(profile)
+        self.hand_over(
+            f"Cervus opens {chosen.name}. AWSherlock does not see what you type here.",
+            lambda: cervus.open_role(chosen),
+        )
+        self.cervus_open = profile
+
+    def sign_in_first(self) -> None:
+        """Before a scan: open the Cervus role if this program has not done it yet."""
+        if cervus.is_ours(self.profile) and self.cervus_open != self.profile:
+            self.open_cervus(self.profile)
+
+    def help_to_sign_in(self, recovery: str | None) -> None:
+        """After AWS let nobody in: what to type, or a choice between the two ways."""
+        if recovery == "cervus":
+            self.cervus_open = None  # The next scan opens it again.
+            self.show(views.notice("Type it again, and Cervus asks for what it needs."))
+        elif recovery == "configuration":
+            self.after_sign_in = self.tried
+            ways = ["cervus", "own"] if cervus.recommended() else ["own", "cervus"]
+            self.items = [views.SignInItem(way) for way in ways]
+            self.show(views.sign_in_choice(self.items))
+        else:
+            self.show_own_ways(recovery)
+
+    def show_own_ways(self, recovery: str | None) -> None:
+        has_cli = shutil.which("aws") is not None
+        self.show(views.sign_in_view(recovery, self.profile, has_cli=has_cli))
+
+    def show_cervus(self) -> None:
+        """The roles of Cervus to choose from, or how to get there."""
+        found = cervus.entries()
+        self.items = [views.ProfileItem(entry.profile, entry.how) for entry in found]
+        installed = cervus.command() is not None
+        self.show(views.cervus_view(self.items, installed=installed, runs=cervus.runs_here()))
 
     def command_region(self, value: str) -> None:
         if not value:
@@ -114,9 +164,12 @@ class Settings:
             self.ask_region(lambda: self.command_claude(value))
             return
         find_program("claude")
-        with self.suspend():
-            print("Opening Claude Code with AWSherlock's read-only tools. Close it to return.\n")
-            open_claude(session)
+        if session.can_scan:
+            self.sign_in_first()
+        self.hand_over(
+            "Opening Claude Code with AWSherlock's read-only tools. Close it to return.",
+            lambda: open_claude(session),
+        )
         if len(session.scans) > len(self.scans) or not self.scans:
             self.scans = list(session.scans.values())
         self.show(

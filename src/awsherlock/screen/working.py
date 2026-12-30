@@ -1,6 +1,5 @@
 """What runs beside the page: one job at a time, its progress, and an answer while it is written."""
 
-import shutil
 from collections.abc import Callable
 from threading import Thread
 from time import monotonic
@@ -16,6 +15,7 @@ from awsherlock.agent.session import (
 )
 from awsherlock.aws.session import SessionError
 from awsherlock.branding import terminal_text
+from awsherlock.cervus import CervusError
 from awsherlock.load.models import LoadError
 from awsherlock.screen import theme, views
 from awsherlock.screen.widgets import WRITING, Activity, written
@@ -24,6 +24,7 @@ from awsherlock.suppressions import SuppressionError
 from awsherlock.workflows.reader import WorkflowError
 
 _FAILURES = (
+    CervusError,
     AgentError,
     SessionError,
     SnapshotError,
@@ -51,6 +52,19 @@ class Working:
         if isinstance(error, _FAILURES):
             return str(error)
         return f"Unexpected failure ({type(error).__name__})."
+
+    def hand_over(self, words: str, job: Callable[[], Any]) -> Any:
+        """Give another program the whole terminal, and take it back however that ends."""
+        failure, result = None, None
+        with self.suspend():  # It does not take the terminal back by itself after an error.
+            print(f"{words}\n", flush=True)
+            try:
+                result = job()
+            except Exception as error:
+                failure = error
+        if failure is not None:
+            raise failure
+        return result
 
     def work_on(self, text: str, job: Callable[[], Any], done: Callable[[Any], None]) -> None:
         """Run a slow job in a thread; only the app thread touches the page."""
@@ -82,8 +96,7 @@ class Working:
             else:
                 self.problem(self.explain(failure))
                 if isinstance(failure, SignInError):
-                    has_cli = shutil.which("aws") is not None
-                    self.show(views.sign_in_view(failure.recovery, self.profile, has_cli=has_cli))
+                    self.help_to_sign_in(failure.recovery)
             self.drop_answer()
             self.show_answer()
             if busy.queue and (busy.stopping or failure is not None):

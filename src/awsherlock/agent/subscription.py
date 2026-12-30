@@ -31,7 +31,8 @@ _INSTALL = {
     "kiro-cli": "Install Kiro CLI and run kiro-cli login: https://kiro.dev/docs/cli/",
     "claude": "Install Claude Code and sign in: https://code.claude.com/docs/en/setup",
 }
-_AWS_VARIABLE = re.compile(r"AWS_[A-Z0-9_]+")
+# With Cervus the credentials belong to a session, whose name is no secret.
+_AWS_VARIABLE = re.compile(r"AWS_[A-Z0-9_]+|CERVUS_(?:SESSION|SOCKET|CONFIG)")
 # Everything in Codex that could act outside AWSherlock's read-only tools.
 _CODEX_FEATURES = {
     "apps",
