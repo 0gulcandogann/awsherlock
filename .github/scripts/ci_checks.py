@@ -27,6 +27,8 @@ def mocked_scan(volume_response):
             ),
             "describe_vpcs": [{"Vpcs": []}],
             "describe_network_acls": [{"NetworkAcls": []}],
+            "describe_snapshots": [{"Snapshots": []}],
+            "describe_images": [{"Images": []}],
         }[method]
         result = Mock()
         if isinstance(pages, Exception):

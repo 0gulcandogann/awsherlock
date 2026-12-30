@@ -197,7 +197,7 @@ def test_multiple_overlapping_broad_checks_contribute_one_factor():
         )
         == 1
     )
-    assert len(row["supporting_findings"]) == 5
+    assert len(row["supporting_findings"]) == 4  # AWSH-IAM-021 stands for 002 and 003.
 
 
 def test_boundary_and_deny_context_never_claim_effective_administration():

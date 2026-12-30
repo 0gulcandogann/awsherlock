@@ -8,11 +8,11 @@ from dataclasses import dataclass, field
 import re
 
 from awsherlock.coverage_intelligence import known_operation, reason_code
-from awsherlock.registry import SERVICE_SPECS
+from awsherlock.registry import SERVICE_SPECS, WHOLE_ACCOUNT
+from awsherlock.services import SERVICES
 
 _NAMES = 3  # Resources named before "and 4 more".
 _REQUIRED = re.compile(r"AWSH-[A-Z0-9]+-\d{3} requires (?:complete )?([a-z_]+); ")
-_WHOLE_ACCOUNT = frozenset({"iam", "s3"})  # Scanned completely with any region.
 
 
 @dataclass(frozen=True)
@@ -69,6 +69,7 @@ _SETTINGS = {
         "logging": "Server access logging",
         "policy_public": "Whether the bucket policy is public",
         "tls_only": "Whether the bucket policy asks for TLS",
+        "public_acl": "Whether the bucket ACL lets everybody in",
     },
     "ec2": {
         "ingress": "Ports open to the internet",
@@ -78,6 +79,7 @@ _SETTINGS = {
         "ebs_default_encryption": "Encryption of new volumes",
         "flow_logs": "Flow logs of VPCs",
         "default_rules": "Rules of default security groups",
+        "public": "Public copies of volumes and machines",
         "remote_admin": "SSH and RDP in network ACLs",
     },
     "lambda": {
@@ -86,6 +88,7 @@ _SETTINGS = {
         "runtime": "Whether the runtime is deprecated",
         "secret_like_names": "Secrets in variables of functions",
         "policy": "Who may call a function",
+        "open_services": "For whom a service may call a function",
     },
     "secretsmanager": {
         "rotation": "Automatic rotation",
@@ -143,9 +146,13 @@ _SETTINGS = {
     },
     "sqs": {
         "policy": "Who the queue policy allows",
+        "open_services": "For whom a service may use a queue",
         "encrypted": "Encryption of messages",
     },
-    "sns": {"policy": "Who the topic policy allows"},
+    "sns": {
+        "policy": "Who the topic policy allows",
+        "open_services": "For whom a service may use a topic",
+    },
     "apigateway": {
         "open_routes": "Authorization of routes",
         "unlogged_stages": "Access logs of stages",
@@ -237,6 +244,7 @@ _READS = {
         "GetBucketLogging": _Read(("s3:GetBucketLogging",), ("logging",)),
         "GetBucketPolicyStatus": _Read(("s3:GetBucketPolicyStatus",), ("policy_public",)),
         "GetBucketPolicy": _Read(("s3:GetBucketPolicy",), ("tls_only",)),
+        "GetBucketAcl": _Read(("s3:GetBucketAcl",), ("public_acl",)),
     },
     "ec2": {
         "EC2Client": _Read(subject="Every EC2 check"),
@@ -257,6 +265,12 @@ _READS = {
         ),
         "describe_vpcs": _Read(("ec2:DescribeVpcs",), subject="Some or all VPCs"),
         "describe_flow_logs": _Read(("ec2:DescribeFlowLogs",), ("flow_logs",)),
+        "describe_snapshots": _Read(
+            ("ec2:DescribeSnapshots", "ec2:DescribeSnapshotAttribute"),
+            ("public",),
+            "Public snapshots of volumes",
+        ),
+        "describe_images": _Read(("ec2:DescribeImages",), subject="Public machine images"),
         "describe_network_acls": _Read(
             ("ec2:DescribeNetworkAcls",), ("remote_admin",), "Some or all network ACLs"
         ),
@@ -266,7 +280,7 @@ _READS = {
         "LambdaMetadata": _Read(subject="Some functions"),
         "ListFunctionUrlConfigs": _Read(("lambda:ListFunctionUrlConfigs",), ("urls",)),
         "FunctionVariables": _Read(("kms:Decrypt",), ("secret_like_names",)),
-        "GetPolicy": _Read(("lambda:GetPolicy",), ("policy",)),
+        "GetPolicy": _Read(("lambda:GetPolicy",), ("policy", "open_services")),
         "ListAttachedRolePolicies": _ROLE_POLICIES,
         "ManagedRuntime (images/unknown runtimes not scanned)": _Read(facts=("runtime",)),
     },
@@ -331,6 +345,10 @@ _READS = {
     "bedrock": {
         "ListAgents": _Read(("bedrock:ListAgents",), subject="Some or all agents"),
         "GetAgent": _Read(("bedrock:GetAgent",), ("guardrail_configuration",)),
+        "GetAgentActionGroup": _Read(
+            ("bedrock:ListAgentActionGroups", "bedrock:GetAgentActionGroup"),
+            subject="Which functions an agent calls",
+        ),
         "GetModelInvocationLoggingConfiguration": _Read(
             ("bedrock:GetModelInvocationLoggingConfiguration",),
             ("model_invocation_logging_configuration",),
@@ -393,13 +411,13 @@ _READS = {
     "sqs": {
         "ListQueues": _Read(("sqs:ListQueues",), subject="Some or all queues"),
         "GetQueueAttributes": _Read(
-            ("sqs:GetQueueAttributes",), ("policy",), "Every setting of a queue"
+            ("sqs:GetQueueAttributes",), ("policy", "open_services"), "Every setting of a queue"
         ),
     },
     "sns": {
         "ListTopics": _Read(("sns:ListTopics",), subject="Some or all topics"),
         "GetTopicAttributes": _Read(
-            ("sns:GetTopicAttributes",), ("policy",), "The policy of a topic"
+            ("sns:GetTopicAttributes",), ("policy", "open_services"), "The policy of a topic"
         ),
     },
     "apigateway": {
@@ -418,6 +436,17 @@ _READS = {
         "ListAnalyzers": _Read(("access-analyzer:ListAnalyzers",), ("external_analyzer",)),
     },
 }
+for _service in SERVICES:
+    _facts = {name: fact for facts in _service.facts.values() for name, fact in facts.items()}
+    _SETTINGS[_service.identifier] = {n: fact.unknown for n, fact in _facts.items() if fact.unknown}
+    _READS[_service.identifier] = {
+        operation: _Read(
+            read.actions,
+            tuple(name for name, fact in _facts.items() if fact.operation == operation),
+            read.subject,
+        )
+        for operation, read in _service.reads.items()
+    }
 # What the evaluation, not a request to AWS, says is missing.
 _COLLECTIONS = {"rds": "DB instances", "bedrock": "Bedrock agents"}
 _EVALUATION = {
@@ -585,7 +614,7 @@ def explain_gaps(entries: Iterable[tuple[str | None, dict]]) -> list[Gap]:
             regions, together = found.setdefault(
                 (service, reason, frozenset(subjects)), (set(), {})
             )
-            if region is not None and service not in _WHOLE_ACCOUNT:
+            if region is not None and service not in WHOLE_ACCOUNT:
                 regions.add(region)
             for subject, unknown in subjects.items():
                 known = together.setdefault(subject, _Unknown())

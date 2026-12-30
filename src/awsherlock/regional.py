@@ -11,9 +11,9 @@ from awsherlock.aws.context import ScanContext
 from awsherlock.aws.session import validate_region
 from awsherlock.evaluation import Report, evaluate_snapshot, finalize_resource_selection
 from awsherlock.snapshot import Snapshot, SnapshotError, capture_snapshot
-from awsherlock.registry import service_spec
+from awsherlock.registry import WHOLE_ACCOUNT, service_spec
 
-GLOBAL_SERVICES = {"iam", "s3"}
+GLOBAL_SERVICES = WHOLE_ACCOUNT
 SnapshotSink = Callable[[Snapshot, str], None]
 EvaluatedScopeSink = Callable[[Snapshot, Report], None]
 

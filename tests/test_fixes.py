@@ -35,6 +35,7 @@ SPECIAL = {  # Check: (resource ID, ARN, evidence) where the ordinary ones do no
     "AWSH-EC2-001": ("sg-0a1b", None, {"ingress": [SSH]}),
     "AWSH-EC2-002": ("sg-0a1b", None, {"ingress": [{**SSH, "from": 3389, "to": 3389}]}),
     "AWSH-EC2-003": ("sg-0a1b", None, {"ingress": [{**SSH, "protocol": "-1"}]}),
+    "AWSH-EC2-011": ("sg-0a1b", None, {"ingress": [{**SSH, "from": 2375, "to": 2375}]}),
     "AWSH-EC2-004": ("i-0a1b", None, {}),
     "AWSH-EC2-009": (
         "sg-0a1b",

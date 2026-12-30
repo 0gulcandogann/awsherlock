@@ -53,6 +53,8 @@ class Fake:
             "describe_volumes": {"Volumes": []},
             "describe_vpcs": {"Vpcs": []},
             "describe_network_acls": {"NetworkAcls": []},
+            "describe_snapshots": {"Snapshots": []},
+            "describe_images": {"Images": []},
             "describe_instances": {
                 "Reservations": [
                     {"Instances": [{**instance, "InstanceId": f"i-{n}"} for n in (1, 2)]}

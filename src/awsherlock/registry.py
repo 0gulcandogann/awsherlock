@@ -34,14 +34,16 @@ from awsherlock.rules.dynamodb import DYNAMODB_RULES
 from awsherlock.rules.ec2 import EC2_RULES
 from awsherlock.rules.fact_rule import FactRule
 from awsherlock.rules.guardduty import GUARDDUTY_RULES
-from awsherlock.rules.iam import DIRECT_RULES, IAM_RULES, ROOT_RULES
+from awsherlock.rules.iam import DIRECT_RULES, IAM_RULES, OWN_RULES, ROOT_RULES
 from awsherlock.rules.messaging import APIGATEWAY_RULES, SNS_RULES, SQS_RULES
 from awsherlock.rules.pipelines import CODEBUILD_RULES, CODEPIPELINE_RULES
 from awsherlock.rules.rds import RDS_RULES
 from awsherlock.rules.s3 import S3_RULES
 from awsherlock.rules.serverless import LAMBDA_RULES, SECRET_RULES
 from awsherlock.rules.trust import TRUST_RULES
+from awsherlock.services import SERVICES
 from awsherlock.rules.settings import (
+    ACL_RULES,
     ANALYZER_RULES,
     CONFIG_RULES,
     EC2_SETTING_RULES,
@@ -116,6 +118,7 @@ _SCOPES = {
     "efs": "Opt-in regional EFS file systems: encryption at rest. Files, mount targets and file system policies are not read.",
     "accessanalyzer": "Opt-in regional check for an active analyzer of external access. Its findings are not read, and an analyzer in another account of the organization is not seen.",
 }
+_SCOPES |= {service.identifier: service.scope for service in SERVICES}
 
 _S3_TITLES = (
     "S3 bucket public access safeguards are incomplete",
@@ -212,7 +215,7 @@ def _resource_facts(entries: dict[str, set[str] | frozenset[str]]) -> Mapping[st
 _IAM_CHECKS = _numbered(
     "iam",
     "IAM",
-    IAM_RULES[: -len(ROOT_RULES + PASSWORD_RULES + DIRECT_RULES + TRUST_RULES)],
+    IAM_RULES[: -len(ROOT_RULES + PASSWORD_RULES + DIRECT_RULES + TRUST_RULES + OWN_RULES)],
     (
         Severity.HIGH,
         Severity.MEDIUM,
@@ -248,7 +251,7 @@ _IAM_CHECKS += _written(PASSWORD_RULES) + tuple(
     )
     for rule in DIRECT_RULES
 )
-_IAM_CHECKS += _written(TRUST_RULES)
+_IAM_CHECKS += _written(TRUST_RULES) + _written(OWN_RULES)
 _S3_CHECKS = tuple(
     _check(
         f"AWSH-S3-{index:03}",
@@ -267,14 +270,14 @@ _S3_CHECKS = tuple(
     )
     for index, (rule, severity) in enumerate(
         zip(
-            S3_RULES[: -len(TLS_RULES)],
+            S3_RULES[: -len(TLS_RULES + ACL_RULES)],
             (Severity.MEDIUM, Severity.LOW, Severity.MEDIUM, Severity.LOW, Severity.HIGH),
             strict=True,
         ),
         1,
     )
 )
-_S3_CHECKS += _written(TLS_RULES)
+_S3_CHECKS += _written(TLS_RULES + ACL_RULES)
 _EC2_CHECKS = _numbered(
     "ec2",
     "EC2",
@@ -421,7 +424,7 @@ SERVICE_SPECS = (
                 }
                 | _IDENTITY_COMMON,
                 "group": {"attached", "statements"},
-                "policy": {"statements"},
+                "policy": {"statements", "attachments"},
                 "access_key": {"key_age", "key_stale"},
                 "root_user": {"root_keys", "root_mfa"},
                 "password_policy": {"password_policy"},
@@ -445,6 +448,7 @@ SERVICE_SPECS = (
                     "logging",
                     "policy_public",
                     "tls_only",
+                    "public_acl",
                 }
             }
         ),
@@ -465,6 +469,8 @@ SERVICE_SPECS = (
                 "vpc": {"flow_logs", "name"},
                 "default-security-group": {"default_rules"},
                 "network-acl": {"remote_admin"},
+                "snapshot": {"public", "name"},
+                "image": {"public", "name"},
             }
         ),
         evaluators=EC2_RULES,
@@ -476,7 +482,16 @@ SERVICE_SPECS = (
         default_enabled=True,
         collector=collect_lambda,
         resource_facts=_resource_facts(
-            {"function": {"urls", "runtime", "role_policies", "secret_like_names", "policy"}}
+            {
+                "function": {
+                    "urls",
+                    "runtime",
+                    "role_policies",
+                    "secret_like_names",
+                    "policy",
+                    "open_services",
+                }
+            }
         ),
         evaluators=LAMBDA_RULES,
         checks=_LAMBDA_CHECKS,
@@ -573,6 +588,7 @@ SERVICE_SPECS = (
                     "agent_version",
                     "execution_role_arn",
                     "guardrail_configuration",
+                    "name",
                 },
                 "regional-settings": {"model_invocation_logging_configuration"},
             }
@@ -664,7 +680,7 @@ SERVICE_SPECS = (
         scope=_SCOPES["sqs"],
         default_enabled=False,
         collector=collect_sqs,
-        resource_facts=_resource_facts({"queue": {"policy", "encrypted"}}),
+        resource_facts=_resource_facts({"queue": {"policy", "encrypted", "open_services"}}),
         evaluators=SQS_RULES,
         checks=_written(SQS_RULES),
     ),
@@ -673,7 +689,7 @@ SERVICE_SPECS = (
         scope=_SCOPES["sns"],
         default_enabled=False,
         collector=collect_sns,
-        resource_facts=_resource_facts({"topic": {"policy"}}),
+        resource_facts=_resource_facts({"topic": {"policy", "open_services"}}),
         evaluators=SNS_RULES,
         checks=_written(SNS_RULES),
     ),
@@ -706,6 +722,20 @@ SERVICE_SPECS = (
     ),
 )
 
+SERVICE_SPECS += tuple(
+    ServiceSpec(
+        identifier=service.identifier,
+        scope=service.scope,
+        default_enabled=False,
+        collector=service.collector,
+        resource_facts=_resource_facts({kind: set(facts) for kind, facts in service.facts.items()}),
+        evaluators=service.checks,
+        checks=_written(service.checks),
+    )
+    for service in SERVICES
+)
+# The same answer in every region, so one scan of these is enough.
+WHOLE_ACCOUNT = frozenset({"iam", "s3"}) | {s.identifier for s in SERVICES if s.whole_account}
 _SERVICE_INDEX = MappingProxyType({spec.identifier: spec for spec in SERVICE_SPECS})
 RESOURCE_FACTS = MappingProxyType(
     {

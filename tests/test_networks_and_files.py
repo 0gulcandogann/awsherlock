@@ -52,6 +52,8 @@ def ec2(groups=(), acls=(), vpcs=("vpc-0a",)):
             "describe_flow_logs": {
                 "FlowLogs": [{"ResourceId": vpc, "FlowLogStatus": "ACTIVE"} for vpc in vpcs]
             },
+            "describe_snapshots": {"Snapshots": []},
+            "describe_images": {"Images": []},
             "describe_network_acls": (
                 acls if isinstance(acls, Exception) else {"NetworkAcls": list(acls)}
             ),

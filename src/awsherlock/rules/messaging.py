@@ -37,6 +37,21 @@ SQS_RULES = (
         _SQS + "sqs-server-side-encryption.html",
         lambda value: {"encrypted": False} if value is False else None,
     ),
+    FactRule(
+        "sqs",
+        "queue",
+        "SQS",
+        3,
+        Severity.MEDIUM,
+        "open_services",
+        "Queue policy lets a service in for anybody",
+        "Every customer of AWS can make a service act for them. Without a condition about the "
+        "source, this policy does not ask for whom it acts here.",
+        "Somebody else could send messages into the queue, for example from their own bucket.",
+        "Name the source in the statement: aws:SourceArn, or aws:SourceAccount with your account.",
+        "https://docs.aws.amazon.com/IAM/latest/UserGuide/confused-deputy.html",
+        lambda value: value,
+    ),
 )
 
 SNS_RULES = (
@@ -53,6 +68,21 @@ SNS_RULES = (
         "Name the accounts or services, or add a condition such as aws:SourceAccount.",
         _SNS,
         broad_statements,
+    ),
+    FactRule(
+        "sns",
+        "topic",
+        "SNS",
+        2,
+        Severity.MEDIUM,
+        "open_services",
+        "Topic policy lets a service in for anybody",
+        "Every customer of AWS can make a service act for them. Without a condition about the "
+        "source, this policy does not ask for whom it acts here.",
+        "Somebody else could publish to the topic, for example from their own bucket.",
+        "Name the source in the statement: aws:SourceArn, or aws:SourceAccount with your account.",
+        "https://docs.aws.amazon.com/IAM/latest/UserGuide/confused-deputy.html",
+        lambda value: value,
     ),
 )
 

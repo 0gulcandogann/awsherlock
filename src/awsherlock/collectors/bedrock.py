@@ -1,6 +1,7 @@
 """Read Amazon Bedrock Agents Classic and Runtime logging configuration."""
 
 import re
+from typing import Any
 
 from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.common import (
@@ -12,6 +13,7 @@ from awsherlock.collectors.common import (
     items,
     text_field,
 )
+from awsherlock.collectors.pipeline_roles import invokes
 from awsherlock.models import Resource
 
 _AGENT_ID = re.compile(r"[0-9A-Za-z]{10}")
@@ -148,8 +150,35 @@ def _agent_resource(context: ScanContext, agent_id: str, response: object) -> Re
             "agent_version": "DRAFT",
             "execution_role_arn": role_arn,
             "guardrail_configuration": normalized_guardrail,
+            # Without a name only an ID of ten letters says which agent it is.
+            **({"name": text_field(agent["agentName"])} if "agentName" in agent else {}),
         },
     )
+
+
+def _read_tools(client: Any, agent: Resource, result: CollectionResult) -> None:
+    """Link an agent to the functions it calls. A prompt can make it call each of them."""
+    draft = {"agentId": agent.resource_id, "agentVersion": "DRAFT"}
+    try:
+        for page in client.get_paginator("list_agent_action_groups").paginate(**draft):
+            for entry in items(page, "actionGroupSummaries"):
+                if not isinstance(entry, dict):
+                    raise InvalidResponse()
+                if entry.get("actionGroupState") != "ENABLED":
+                    continue
+                answer = client.get_agent_action_group(
+                    **draft, actionGroupId=text_field(entry.get("actionGroupId"))
+                )
+                group = answer.get("agentActionGroup") if isinstance(answer, dict) else None
+                if not isinstance(group, dict):
+                    raise InvalidResponse()
+                function = (group.get("actionGroupExecutor") or {}).get("lambda")
+                edge = invokes(agent, function, "GetAgentActionGroup")
+                if edge is not None:
+                    result.relationship_observations.append(edge)
+    except AWS_ERRORS as error:
+        issue = CollectionIssue(agent.resource_id, "GetAgentActionGroup", error_message(error))
+        result.issues.append(issue)
 
 
 def collect_bedrock(context: ScanContext) -> CollectionResult:
@@ -211,13 +240,13 @@ def collect_bedrock(context: ScanContext) -> CollectionResult:
                     continue
                 seen.add(agent_id)
                 try:
-                    result.resources.append(
-                        _agent_resource(
-                            context,
-                            agent_id,
-                            client.get_agent(agentId=agent_id),
-                        )
+                    agent = _agent_resource(
+                        context,
+                        agent_id,
+                        client.get_agent(agentId=agent_id),
                     )
+                    result.resources.append(agent)
+                    _read_tools(client, agent, result)
                 except AWS_ERRORS as error:
                     result.resources.append(
                         Resource(

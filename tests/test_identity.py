@@ -260,8 +260,7 @@ def test_user_group_and_managed_policy_association(identity_context):
     report = evaluate_snapshot(snapshot_at(context))
     assert {f.id for f in report.findings if f.resource_arn == USER} >= {
         "AWSH-IAM-001",
-        "AWSH-IAM-002",
-        "AWSH-IAM-003",
+        "AWSH-IAM-021",
     }
     assert not report.incomplete
     clients["iam"].get_policy_version.assert_called_once_with(PolicyArn=arn, VersionId="v1")

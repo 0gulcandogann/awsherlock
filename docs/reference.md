@@ -147,8 +147,8 @@ creates no roles and attaches no policies.
 ### Choose services
 
 `/scan` reads the seven default services: `iam`, `s3`, `ec2`, `lambda`, `secretsmanager`, `cloudtrail` and
-`kms`, and says which ones it did not read. `/scan all` reads all 22. Name some to read only those:
-`/scan iam,ecs,sqs`. The menu lists them. In CI it is `scan --services all`.
+`kms`, and says which ones it did not read. `/scan all` reads all 26. Name some to read only those:
+`/scan iam,ecs,sqs`. The menu lists them, and [More services](services.md) describes the newer ones. In CI it is `scan --services all`.
 
 ## Reading the results
 
@@ -204,7 +204,7 @@ it shows the account, the model and what is known so far.
 | Type | To |
 | --- | --- |
 | `/demo` | Look around in an example account, without AWS and without cost |
-| `/scan`, `/scan all`, `/scan iam,lambda` | Scan the seven default services, all 22, or those you name, read-only. Without a region it asks for one |
+| `/scan`, `/scan all`, `/scan iam,lambda` | Scan the seven default services, all 26, or those you name, read-only. Without a region it asks for one |
 | `/findings`, `/findings high s3` | List findings, most severe first. Each word is a severity, a service, a region, `global`, a check, or a part of a resource name. What the internet may reach comes first within a severity, and more than five findings of one check share a row: type its number to see them |
 | `/leads` | List related findings worth reviewing together, such as a public function whose role can do nearly everything or could make itself administrator |
 | `/evidence 1`, or `/evidence` for the open lead | [Save its evidence](#hand-a-lead-on) in a new folder |
@@ -329,7 +329,7 @@ leads to strong rights. `/role example-webhook-role`, or a part of a name, opens
 | Part | Where it comes from |
 | --- | --- |
 | Who can enter | The trust policy, and the workflow files of `/cicd` that name the role |
-| What runs as it | Functions, instances, ECS services, builds and pipelines of the scan |
+| What runs as it | Functions, instances, ECS services, builds, pipelines and agents of the scan, and which agent or gateway calls a function |
 | What it may do | All its policies together, and the ways of `/paths` |
 | How busy | The measured load of `/load` for what runs as it |
 | Findings | Those of the role, its policies and what runs as it. `/fix 1` corrects the first |
@@ -351,17 +351,20 @@ that could make itself an administrator, with the actions that allow it and how 
 - attaching or writing a policy for itself, or rewriting a policy that is attached to it
 - a new key, password or group membership of an administrator, or the trust policy of an
   administrator role
-- starting a function, instance, container, stack, build or Glue job with an administrator role
-- replacing the code of a function, or running commands on an instance, that has such a role
+- passing an administrator role on to a service that the role trusts: Lambda, EC2, ECS, Batch, App Runner,
+  CloudFormation, CodeBuild, Glue, SageMaker, Step Functions, EventBridge Scheduler, Systems Manager or Bedrock AgentCore
+- changing the code or the layers of a function, the commands of a build or the start script of an instance, or getting a
+  shell on an instance or in a container, where such a role is in use
+- taking away its own permission boundary
 - entering an administrator role, or a role from which one of these ways goes on, over as many roles as it takes
 
-Scan `iam`, `lambda` and `ec2` for all of them.
+Scan `iam`, `lambda`, `ec2`, `ecs` and `codebuild` for all of them.
 
 **It reads, it does not try.** Allows with a condition do not count, and any matching deny closes a way.
 A permission boundary counts as a limit. When its policy is not in the scan, the page says so and the way is shown as if
-there were none. A trust policy counts where a role is entered: a condition in it, such as MFA, closes that way.
-Organization policies are not read, and neither is whether a role that is passed on trusts the service, so a way can
-still be closed. Members of a group are not known.
+there were none. A trust policy counts where a role is entered or passed on: a condition in it, such as MFA, closes an
+entrance. Organization policies are not read, so a way can still be closed. A role that is passed on to several services
+is one way, because one correction closes all. Members of a group are not known.
 
 ### Correct findings
 
@@ -724,6 +727,7 @@ are reused. Required read permissions:
 - `s3:GetBucketLogging`
 - `s3:GetBucketPolicyStatus`
 - `s3:GetBucketPolicy`, only for buckets that have a policy
+- `s3:GetBucketAcl`, unless Block Public Access ignores public ACLs
 
 | Check | Finding trigger | Severity |
 | --- | --- | --- |
@@ -733,6 +737,7 @@ are reused. Required read permissions:
 | AWSH-S3-004 | Server access logging destination absent | LOW |
 | AWSH-S3-005 | S3 classifies the bucket policy as public (`IsPublic=true`) | HIGH |
 | AWSH-S3-006 | No statement of the bucket policy refuses all requests without TLS | LOW |
+| AWSH-S3-007 | The bucket ACL names everybody or every AWS account, and no Block Public Access makes it count for nothing | HIGH |
 
 Encryption accepts SSE-S3 (`AES256`), SSE-KMS, and DSSE-KMS, including the AWS-managed
 KMS default without an explicit key ID. A missing configuration finding does not
@@ -912,10 +917,12 @@ effective-permission decisions. No live agent is executed during scanning.
 `AWS_DEFAULT_REGION` or your profile region). It checks internet-wide SSH, RDP,
 and common database ports; IMDSv1; public IPv4/global IPv6 addresses; and EBS
 encryption. IPv4/IPv6 CIDRs, port ranges, and protocol -1 are supported. SSH uses
-TCP; RDP/database checks include TCP/UDP. Database ports: 1433, 1521, 3306, 5432,
-6379, 9042, 9200, 27017. Routing, NACLs, and application exposure are not assessed.
+TCP; RDP/database checks include TCP/UDP. Database ports: 1433, 1434, 1521, 2483, 2484, 3306, 5432, 5439, 5984,
+6379, 7000, 7001, 9042, 9160, 9200, 9300, 11211, 27017, 27018, 50000. Snapshots and images of the account are listed
+only if every AWS account can copy them. Routing, NACLs, and application exposure are not assessed.
 Required reads: `ec2:DescribeSecurityGroups`, `ec2:DescribeInstances`,
-`ec2:DescribeVolumes`, and `iam:GetInstanceProfile` to connect an instance to its role.
+`ec2:DescribeVolumes`, `ec2:DescribeSnapshots`,
+`ec2:DescribeSnapshotAttribute` for those that AWS lists as public, `ec2:DescribeImages`, and `iam:GetInstanceProfile` to connect an instance to its role.
 Missing region or permissions are visible errors.
 If a discovered resource has invalid ingress, metadata, address or encryption
 data, its valid facts remain evaluable while the affected `AWSH-EC2` checks
@@ -1066,8 +1073,13 @@ logging facility has no active normalized destination/modality configuration.
 This facility applies to supported calls through the `bedrock-runtime` endpoint;
 it does not establish logging coverage for every Bedrock inference endpoint.
 
-Required reads are `bedrock:ListAgents`, `bedrock:GetAgent` and
-`bedrock:GetModelInvocationLoggingConfiguration`. The collector stores only
+Functions that an agent calls through an action group are linked to it. The page of `/role` then says of the role of such
+a function that it is a tool of the agent: whatever makes the agent call it, such as a text in a document, acts with
+these rights. Agents and gateways of Bedrock AgentCore are a service of their own, `agentcore`, in
+[More services](services.md#agentcore).
+
+Required reads are `bedrock:ListAgents`, `bedrock:GetAgent`, `bedrock:ListAgentActionGroups`,
+`bedrock:GetAgentActionGroup` and `bedrock:GetModelInvocationLoggingConfiguration`. The collector stores only
 normalized configuration categories, never prompts, instructions, model
 inputs/outputs, bucket names, prefixes or log-group names. Logging content can
 contain request/response data, so enable and govern it according to applicable
@@ -1112,7 +1124,9 @@ Run `/scan config,ecr,ecs,eks,sqs,sns,apigateway,efs,accessanalyzer`, or only th
 | AWSH-EKS-002 | Cluster keeps no audit log | MEDIUM |
 | AWSH-SQS-001 | Queue policy allows everybody | HIGH |
 | AWSH-SQS-002 | Messages in the queue are not encrypted | MEDIUM |
+| AWSH-SQS-003 | The policy of the queue lets an AWS service use it without a condition about the source | MEDIUM |
 | AWSH-SNS-001 | Topic policy allows everybody | HIGH |
+| AWSH-SNS-002 | The policy of the topic lets an AWS service use it without a condition about the source | MEDIUM |
 | AWSH-APIGW-001 | API routes answer without authorization | MEDIUM |
 | AWSH-APIGW-002 | API stage keeps no access log | LOW |
 | AWSH-EFS-001 | EFS file system is not encrypted | MEDIUM |
@@ -1168,6 +1182,13 @@ The policy of a function says who outside its role may call it. `AWSH-LAMBDA-005
 without a condition. The statement AWS writes for a function URL has a condition and is not one of these; an open URL is
 `AWSH-LAMBDA-001`. Only the policy of the function itself is read, not those of its versions and aliases.
 
+### Services that act for somebody
+
+A policy of a function, queue or topic can let an AWS service in, such as S3. The service does what any customer of AWS
+asks for, so without a condition about the source somebody else can make it act here, for example with a bucket of their
+own. `AWSH-LAMBDA-006`, `AWSH-SQS-003` and `AWSH-SNS-002` find such statements. `aws:SourceArn`, `aws:SourceAccount`,
+`aws:SourceOwner` and the keys for organizations count as an answer.
+
 ### Check IDs for the remaining services
 
 | Check | Finding trigger | Severity |
@@ -1186,6 +1207,7 @@ without a condition. The statement AWS writes for a function URL has a condition
 | AWSH-IAM-018 | A role's trust policy lets in everybody, or GitHub without the owner of the repository | HIGH |
 | AWSH-IAM-019 | A role's trust policy lets in every repository of a GitHub owner | MEDIUM |
 | AWSH-IAM-020 | A role's trust policy lets in another AWS account without any condition, such as an external ID | MEDIUM |
+| AWSH-IAM-021 | An inline policy, or a managed one of your own that somebody has, allows every action on every resource without a condition | HIGH |
 | AWSH-EC2-001 | Security group permits internet-wide SSH | HIGH |
 | AWSH-EC2-002 | Security group permits internet-wide RDP | HIGH |
 | AWSH-EC2-003 | Security group permits internet-wide access to a listed database port | HIGH |
@@ -1196,11 +1218,15 @@ without a condition. The statement AWS writes for a function URL has a condition
 | AWSH-EC2-008 | VPC has no active flow log of its own. Logs of single subnets or interfaces do not count | MEDIUM |
 | AWSH-EC2-009 | Default security group of a VPC has inbound or outbound rules, as AWS creates it | LOW |
 | AWSH-EC2-010 | Network ACL lets any address reach TCP port 22 or 3389. The lowest rule that fits decides. Default ACLs are left out, because AWS creates them open | LOW |
+| AWSH-EC2-011 | Security group opens a port of an internal service to everybody: FTP, Telnet, RPC, SMB, LDAP, rexec, rlogin, rsh, rsync, NFS, ZooKeeper, Docker, etcd, Kibana, VNC, WinRM, Kubernetes, Hadoop or Kafka. Rules for all ports are left to AWSH-EC2-001 to 003 | HIGH |
+| AWSH-EC2-012 | A snapshot of a volume can be copied by every AWS account | HIGH |
+| AWSH-EC2-013 | A machine image of the account can be started by every AWS account | HIGH |
 | AWSH-LAMBDA-001 | Function URL authentication is NONE | HIGH |
 | AWSH-LAMBDA-002 | Execution role directly has AWS AdministratorAccess or PowerUserAccess | HIGH |
 | AWSH-LAMBDA-003 | Managed runtime is deprecated in the bundled catalogue | MEDIUM |
 | AWSH-LAMBDA-004 | A variable of the function has a name that looks like a secret | HIGH |
 | AWSH-LAMBDA-005 | The function's own policy lets every AWS account call it, without a condition | HIGH |
+| AWSH-LAMBDA-006 | The function's policy lets an AWS service call it without a condition about the source | MEDIUM |
 | AWSH-SECRET-001 | Automatic rotation is disabled | MEDIUM |
 | AWSH-SECRET-002 | Resource policy allows a broad principal without a condition | HIGH |
 | AWSH-SECRET-003 | Custom encryption KMS key is not Enabled | MEDIUM |

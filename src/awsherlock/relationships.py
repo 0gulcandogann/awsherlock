@@ -301,6 +301,8 @@ def _project_bedrock_agent(resource: Resource) -> Relationship | None:
 def _validate_ai_role_consistency(edges: Iterable[Relationship]) -> None:
     targets: dict[tuple[str, str, str, str, str], set[tuple[str, str, str, str, str]]] = {}
     for edge in edges:
+        if edge.relationship_type is not RelationshipType.RUNS_AS:
+            continue
         source_type = (edge.source.service, edge.source.resource_type)
         if source_type not in {("bedrock", "agent"), ("agentcore", "runtime-version")}:
             continue

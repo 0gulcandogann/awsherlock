@@ -100,6 +100,7 @@ def s3_missing_fact_issue(
         "logging": "GetBucketLogging",
         "policy_public": "GetBucketPolicyStatus",
         "tls_only": "GetBucketPolicy",
+        "public_acl": "GetBucketAcl",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -152,6 +153,7 @@ def lambda_missing_fact_issue(
         "runtime": "ManagedRuntime (images/unknown runtimes not scanned)",
         "secret_like_names": "FunctionVariables",
         "policy": "GetPolicy",
+        "open_services": "GetPolicy",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -203,6 +205,7 @@ def ec2_missing_fact_issue(
         "flow_logs": "describe_flow_logs",
         "default_rules": "describe_security_groups",
         "remote_admin": "describe_network_acls",
+        "public": "describe_snapshots",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -430,6 +433,10 @@ def finalize_resource_selection(report: Report) -> None:
 # leaves an issue, so without one the scan is from before, and stays as complete as it was.
 _ADDED_LATER = {
     ("s3", "bucket", "tls_only"): "GetBucketPolicy",
+    ("s3", "bucket", "public_acl"): "GetBucketAcl",
+    ("lambda", "function", "open_services"): "GetPolicy",
+    ("sqs", "queue", "open_services"): "GetQueueAttributes",
+    ("sns", "topic", "open_services"): "GetTopicAttributes",
     ("cloudtrail", "trail", "kms_encrypted"): "TrailEncryption",
     ("rds", "db-instance", "minor_upgrades"): "DescribeDBInstances",
     ("rds", "db-instance", "zones"): "DescribeDBInstances",
@@ -706,7 +713,7 @@ def evaluate_snapshot(
                     service == "iam"
                     and governance
                     and resource.resource_type in {"role", "user"}
-                    and rule.number in {2, 3}
+                    and rule.number in {2, 3, 21}
                     and resource.data.get("identity_policy_context", {}).get("complete") is not True
                 ):
                     try:

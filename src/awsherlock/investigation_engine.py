@@ -26,6 +26,7 @@ from awsherlock.investigation_models import (
 )
 from awsherlock.leads import investigation_leads
 from awsherlock.models import RelationshipType, ResourceRef
+from awsherlock.registry import WHOLE_ACCOUNT
 from awsherlock.snapshot import Snapshot
 
 # Exact existing observed-statement codes and their supporting predicates.
@@ -35,14 +36,16 @@ OBSERVED_CHECKS = {
     "LAMBDA_BROAD_MANAGED_ROLE_POLICY": frozenset({"AWSH-LAMBDA-002"}),
     "EC2_PUBLIC_ADDRESS": frozenset({"AWSH-EC2-005"}),
     "EC2_IMDSV1_ALLOWED": frozenset({"AWSH-EC2-004"}),
-    "IAM_BROAD_PERMISSION_FINDING": frozenset({"AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003"}),
+    "IAM_BROAD_PERMISSION_FINDING": frozenset(
+        {"AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003", "AWSH-IAM-021"}
+    ),
     "IAM_ROLE_OWNER_MISSING": frozenset({"AWSH-IAM-007"}),
     "IAM_ROLE_STALE_USAGE": frozenset({"AWSH-IAM-009"}),
     "PULL_REQUEST_STARTS_BUILD": frozenset({"AWSH-CB-001"}),
     "BUILD_BROAD_MANAGED_ROLE_POLICY": frozenset({"AWSH-CB-004"}),
     "ECS_PUBLIC_TASK_ADDRESSES": frozenset({"AWSH-ECS-003"}),
     "ECS_BROAD_TASK_ROLE": frozenset(
-        {"AWSH-ECS-004", "AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003"}
+        {"AWSH-ECS-004", "AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003", "AWSH-IAM-021"}
     ),
 }
 RELATIONSHIP_STATEMENTS = frozenset(
@@ -70,6 +73,7 @@ FACTOR_POLICY = (
                 "AWSH-IAM-001",
                 "AWSH-IAM-002",
                 "AWSH-IAM-003",
+                "AWSH-IAM-021",
                 "AWSH-LAMBDA-002",
                 "AWSH-CB-004",
                 "AWSH-ECS-004",
@@ -318,7 +322,7 @@ def build_investigations(
     # historical Evidence Pack projection. Raw messages never leave this boundary.
     rows = []
     for row in report.coverage:
-        region = None if row["service"] in {"iam", "s3"} else snapshot.metadata.region
+        region = None if row["service"] in WHOLE_ACCOUNT else snapshot.metadata.region
         issues = coverage_issue_rows(row["account_id"], region, row["service"], row["issues"])
         rows.append(
             {

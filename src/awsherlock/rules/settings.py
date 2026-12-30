@@ -45,6 +45,26 @@ TLS_RULES = (
     ),
 )
 
+ACL_RULES = (
+    FactRule(
+        "s3",
+        "bucket",
+        "S3",
+        7,
+        Severity.HIGH,
+        "public_acl",
+        "S3 bucket ACL lets everybody in",
+        "The access control list of the bucket names everybody, or every AWS account, and Block "
+        "Public Access does not cancel that. READ lists the names of the objects, WRITE stores "
+        "new ones. ACLs of single objects are not read.",
+        "Strangers can list, add or replace what is in the bucket.",
+        "Turn on Block Public Access, or turn ACLs off with the object ownership "
+        "BucketOwnerEnforced.",
+        "https://docs.aws.amazon.com/AmazonS3/latest/userguide/about-object-ownership.html",
+        lambda value: value,
+    ),
+)
+
 ANALYZER_RULES = (
     FactRule(
         "accessanalyzer",
@@ -95,6 +115,61 @@ PASSWORD_RULES = (
         lambda value: value if value["remembered"] < _REMEMBERED else None,
     ),
 )
+
+# Services that were made for a network where everybody is trusted, or that send passwords openly.
+RISKY_PORTS = {
+    20: "FTP",
+    21: "FTP",
+    23: "Telnet",
+    111: "RPC",
+    135: "RPC",
+    139: "SMB",
+    389: "LDAP",
+    445: "SMB",
+    512: "rexec",
+    513: "rlogin",
+    514: "rsh",
+    873: "rsync",
+    2049: "NFS",
+    2181: "ZooKeeper",
+    2375: "Docker",
+    2376: "Docker",
+    2379: "etcd",
+    2380: "etcd",
+    5601: "Kibana",
+    5900: "VNC",
+    5985: "WinRM",
+    5986: "WinRM",
+    6443: "Kubernetes",
+    8020: "Hadoop",
+    9092: "Kafka",
+    10250: "Kubernetes",
+    10255: "Kubernetes",
+}
+
+
+_ALSO_UDP = {111, 389, 2049}
+
+
+def _risky(rules: list[dict]) -> list[dict]:
+    """Rules for everybody that open one of these. A rule for all ports has findings already."""
+    found = []
+    for rule in rules:
+        if rule["protocol"] in {"tcp", "6"}:
+            ports = set(RISKY_PORTS)
+        elif rule["protocol"] in {"udp", "17"}:
+            ports = _ALSO_UDP
+        else:
+            continue
+        if not {"0.0.0.0/0", "::/0"} & set(rule["cidrs"]):
+            continue
+        if rule["from"] <= 22 and rule["to"] >= 3389:  # AWSH-EC2-001 to 003 name it.
+            continue
+        names = {RISKY_PORTS[port] for port in ports if rule["from"] <= port <= rule["to"]}
+        if names:
+            found.append({**rule, "services": sorted(names)})
+    return found
+
 
 EC2_SETTING_RULES = (
     FactRule(
@@ -155,6 +230,49 @@ EC2_SETTING_RULES = (
         "Allow these ports from your networks only, or refuse them in a rule with a lower number.",
         _ACL,
         lambda value: {"open": value["open"]} if value["open"] and not value["default"] else None,
+    ),
+    FactRule(
+        "ec2",
+        "security-group",
+        "EC2",
+        11,
+        Severity.HIGH,
+        "ingress",
+        "Security group opens an internal service to the internet",
+        "A rule for every address covers the port of a service that belongs inside a network, such "
+        "as Docker, SMB, Telnet, Kafka or etcd. Routes and network ACLs are not looked at.",
+        "Many of these ask for no password, so whoever finds the port can take over the machine.",
+        "Allow only the security groups or networks that use the service.",
+        "https://docs.aws.amazon.com/securityhub/latest/userguide/ec2-controls.html#ec2-19",
+        _risky,
+    ),
+    FactRule(
+        "ec2",
+        "snapshot",
+        "EC2",
+        12,
+        Severity.HIGH,
+        "public",
+        "Snapshot of a volume is public",
+        "Every AWS account can make a volume from it.",
+        "Whatever was on the disk can be read by anybody: data, keys and passwords.",
+        "Take the permission for all accounts away, and replace every secret that was on the disk.",
+        "https://docs.aws.amazon.com/ebs/latest/userguide/block-public-access-snapshots.html",
+        lambda value: {"public": True} if value else None,
+    ),
+    FactRule(
+        "ec2",
+        "image",
+        "EC2",
+        13,
+        Severity.HIGH,
+        "public",
+        "Machine image is public",
+        "Every AWS account can start an instance from it.",
+        "Whatever is in the image can be read by anybody: code, keys and passwords.",
+        "Share it with single accounts only, and replace every secret that is in it.",
+        "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/block-public-access-to-amis.html",
+        lambda value: {"public": True} if value else None,
     ),
 )
 

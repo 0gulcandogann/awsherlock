@@ -9,7 +9,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from awsherlock.aws.context import ScanContext
 from awsherlock.models import JSONValue, Resource
-from awsherlock.s3_facts import PUBLIC_ACCESS_FLAGS, validate_fact
+from awsherlock.s3_facts import ACL_PERMISSIONS, PUBLIC_ACCESS_FLAGS, validate_fact
 from awsherlock.collectors.common import InvalidResponse, error_message
 from awsherlock.resource_policy import requires_tls
 
@@ -95,8 +95,40 @@ def _tls_fact(client: Any, name: str, arn: str, account_id: str) -> dict[str, JS
     return {"policy": True, "enforced": requires_tls(response.get("Policy"), arn)}
 
 
+_EVERYBODY = {
+    "http://acs.amazonaws.com/groups/global/AllUsers",
+    "http://acs.amazonaws.com/groups/global/AuthenticatedUsers",  # Every AWS account.
+}
+
+
+def _public_acl(client: Any, name: str, account_id: str) -> list[str]:
+    """What the ACL of a bucket allows everybody. Who else is named stays here."""
+    response = client.get_bucket_acl(Bucket=name, ExpectedBucketOwner=account_id)
+    grants = response.get("Grants") if isinstance(response, dict) else None
+    if not isinstance(grants, list):
+        raise InvalidResponse()
+    found = set()
+    for grant in grants:
+        grantee = grant.get("Grantee") if isinstance(grant, dict) else None
+        if not isinstance(grantee, dict) or grant.get("Permission") not in ACL_PERMISSIONS:
+            raise InvalidResponse()
+        if grantee.get("URI") in _EVERYBODY:
+            found.add(grant["Permission"])
+    return sorted(found)
+
+
+def _ignores_acls(*blocks: JSONValue) -> bool:
+    """Block Public Access of the bucket or of the account makes public ACLs count for nothing."""
+    return any(isinstance(block, dict) and block["IgnorePublicAcls"] for block in blocks)
+
+
 def _bucket_facts(
-    client: Any, name: str, arn: str, account_id: str, result: S3Collection
+    client: Any,
+    name: str,
+    arn: str,
+    account_id: str,
+    result: S3Collection,
+    account_facts: dict[str, JSONValue],
 ) -> dict[str, JSONValue]:
     # Missing facts are omitted; confirmed absence is None. Each API is read once.
     requests = (
@@ -134,6 +166,14 @@ def _bucket_facts(
                 result.issues.append(CollectionIssue(name, operation, _message(error)))
         except (BotoCoreError, InvalidResponse) as error:
             result.issues.append(CollectionIssue(name, operation, _message(error)))
+    account = account_facts.get("account_public_access_block")
+    if _ignores_acls(facts.get("public_access_block"), account):
+        facts["public_acl"] = []
+    else:
+        try:
+            facts["public_acl"] = _public_acl(client, name, account_id)
+        except (ClientError, BotoCoreError, InvalidResponse) as error:
+            result.issues.append(CollectionIssue(name, "GetBucketAcl", _message(error)))
     if facts.get("policy_public", True) is None:  # There is no policy, so there is no request.
         facts["tls_only"] = {"policy": False, "enforced": False}
         return facts
@@ -184,7 +224,7 @@ def _collect_bucket(
                 resource_id=name,
                 resource_arn=arn,
                 data={
-                    **_bucket_facts(regional, name, arn, context.account_id, result),
+                    **_bucket_facts(regional, name, arn, context.account_id, result, account_facts),
                     **account_facts,
                 },
             )
@@ -216,7 +256,7 @@ def collect_s3(context: ScanContext) -> S3Collection:
     if not names:
         return result
     account_facts = _account_facts(context, result)
-    # Each bucket needs up to eight requests, so one after another takes minutes in a large account.
+    # Each bucket needs up to nine requests, so one after another takes minutes in a large account.
     with ThreadPoolExecutor(min(_WORKERS, len(names)), "awsherlock-s3") as pool:
         for found in pool.map(
             lambda name: _collect_bucket(context, client, name, account_facts), names

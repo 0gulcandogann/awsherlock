@@ -8,6 +8,8 @@ import pytest
 
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.models import Resource, ScanMetadata, Severity
+from awsherlock.services import SERVICES
+from service_examples import WRONG
 from awsherlock.registry import (
     RESOURCE_FACTS,
     SERVICE_SPECS,
@@ -40,13 +42,17 @@ EXPECTED_SERVICES = (
     "apigateway",
     "efs",
     "accessanalyzer",
+    *(service.identifier for service in SERVICES),
 )
-EXPECTED_COUNTS = (20, 6, 10, 5, 3, 5, 2, 5, 1, 1, 2, 4, 2, 1, 3, 4, 2, 2, 1, 2, 1, 1)
+EXPECTED_COUNTS = (
+    *(21, 7, 13, 6, 3, 5, 2, 5, 1, 1, 2, 4, 2, 1, 3, 4, 2, 3, 2, 2, 1, 1),
+    *(len(service.checks) for service in SERVICES),
+)
 EXPECTED_IDS = (
-    *(f"AWSH-IAM-{number:03}" for number in range(1, 21)),
-    *(f"AWSH-S3-{number:03}" for number in range(1, 7)),
-    *(f"AWSH-EC2-{number:03}" for number in range(1, 11)),
-    *(f"AWSH-LAMBDA-{number:03}" for number in range(1, 6)),
+    *(f"AWSH-IAM-{number:03}" for number in range(1, 22)),
+    *(f"AWSH-S3-{number:03}" for number in range(1, 8)),
+    *(f"AWSH-EC2-{number:03}" for number in range(1, 14)),
+    *(f"AWSH-LAMBDA-{number:03}" for number in range(1, 7)),
     *(f"AWSH-SECRET-{number:03}" for number in range(1, 4)),
     *(f"AWSH-CT-{number:03}" for number in range(1, 6)),
     *(f"AWSH-KMS-{number:03}" for number in range(1, 3)),
@@ -65,11 +71,14 @@ EXPECTED_IDS = (
     "AWSH-EKS-002",
     "AWSH-SQS-001",
     "AWSH-SQS-002",
+    "AWSH-SQS-003",
     "AWSH-SNS-001",
+    "AWSH-SNS-002",
     "AWSH-APIGW-001",
     "AWSH-APIGW-002",
     "AWSH-EFS-001",
     "AWSH-AA-001",
+    *(check.identifier for service in SERVICES for check in service.checks),
 )
 
 
@@ -294,7 +303,7 @@ def _runtime_parity_resources() -> dict[str, Resource]:
     statement = {
         "effect": "Allow",
         "conditional": False,
-        "actions": ["*"],
+        "actions": ["iam:*"],
         "resources": ["*"],
         "not_actions": False,
         "not_resources": False,
@@ -400,8 +409,22 @@ def _runtime_parity_resources() -> dict[str, Resource]:
             (1, 2),
             {"public_endpoint": {"public": True, "cidrs": ["0.0.0.0/0"]}, "audit_log": False},
         ),
-        ("SQS", "sqs", "queue", (1, 2), {"policy": [everybody], "encrypted": False}),
-        ("SNS", "sns", "topic", (1,), {"policy": [everybody]}),
+        (
+            "SQS",
+            "sqs",
+            "queue",
+            (1, 2, 3),
+            {"policy": [everybody], "encrypted": False, "open_services": ["s3.amazonaws.com"]},
+        ),
+        (
+            "SNS",
+            "sns",
+            "topic",
+            (1, 2),
+            {"policy": [everybody], "open_services": ["s3.amazonaws.com"]},
+        ),
+        ("EC2", "ec2", "snapshot", (12,), {"public": True}),
+        ("EC2", "ec2", "image", (13,), {"public": True}),
         (
             "APIGW",
             "apigateway",
@@ -431,9 +454,32 @@ def _runtime_parity_resources() -> dict[str, Resource]:
         ("EFS", "efs", "file-system", (1,), {"encrypted": False}),
         ("AA", "accessanalyzer", "regional-summary", (1,), {"external_analyzer": False}),
         ("IAM", "iam", "user", (17,), {"attached": broad, "statements": []}),
+        (
+            "IAM",
+            "iam",
+            "policy",
+            (21,),
+            {
+                "statements": [
+                    {
+                        "effect": "Allow",
+                        "conditional": False,
+                        "actions": ["*"],
+                        "not_actions": False,
+                        "resources": ["*"],
+                        "not_resources": False,
+                    }
+                ]
+            },
+        ),
     ):
         found = _resource(kind, data, service=service)
         cases.update({f"AWSH-{prefix}-{number:03}": found for number in numbers})
+    for service in SERVICES:
+        for check in service.checks:
+            cases[check.identifier] = _resource(
+                check.resource_type, WRONG[check.identifier], service=service.identifier
+            )
     s3 = _resource(
         "bucket",
         {
@@ -443,10 +489,11 @@ def _runtime_parity_resources() -> dict[str, Resource]:
             "logging": None,
             "policy_public": True,
             "tls_only": {"policy": False, "enforced": False},
+            "public_acl": ["READ"],
         },
         service="s3",
     )
-    cases.update({f"AWSH-S3-{number:03}": s3 for number in range(1, 7)})
+    cases.update({f"AWSH-S3-{number:03}": s3 for number in range(1, 8)})
     group = _resource(
         "security-group",
         {
@@ -474,6 +521,15 @@ def _runtime_parity_resources() -> dict[str, Resource]:
             "AWSH-EC2-001": group,
             "AWSH-EC2-002": group,
             "AWSH-EC2-003": group,
+            "AWSH-EC2-011": _resource(
+                "security-group",
+                {
+                    "ingress": [
+                        {"protocol": "tcp", "from": 2375, "to": 2375, "cidrs": ["0.0.0.0/0"]}
+                    ]
+                },
+                service="ec2",
+            ),
             "AWSH-EC2-004": instance,
             "AWSH-EC2-005": instance,
             "AWSH-EC2-006": _resource("volume", {"encrypted": False}, service="ec2"),
@@ -493,6 +549,7 @@ def _runtime_parity_resources() -> dict[str, Resource]:
                 "evaluated_on": "2026-10-07",
             },
             "secret_like_names": ["DB_PASSWORD"],
+            "open_services": ["s3.amazonaws.com"],
             "policy": [
                 {
                     "effect": "Allow",
@@ -504,7 +561,7 @@ def _runtime_parity_resources() -> dict[str, Resource]:
         },
         service="lambda",
     )
-    cases.update({f"AWSH-LAMBDA-{number:03}": function for number in range(1, 6)})
+    cases.update({f"AWSH-LAMBDA-{number:03}": function for number in range(1, 7)})
     secret = _resource(
         "secret",
         {

@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from awsherlock.catalog import check_catalog, describe_check
 from awsherlock.cli import app
+from awsherlock.services import SERVICES
 from dataclasses import replace
 
 
@@ -33,14 +34,14 @@ def test_doctor_needs_no_aws_and_does_not_leak_environment(no_aws, monkeypatch):
 def test_catalog_ids_are_unique_and_match_supported_check_families():
     catalog = check_catalog()
     ids = {entry[0] for entry in catalog}
-    assert len(ids) == len(catalog) == 83
+    assert len(ids) == len(catalog)
     expected = {
         f"AWSH-{prefix}-{number:03}"
         for prefix, count in (
-            ("IAM", 20),
-            ("S3", 6),
-            ("EC2", 10),
-            ("LAMBDA", 5),
+            ("IAM", 21),
+            ("S3", 7),
+            ("EC2", 13),
+            ("LAMBDA", 6),
             ("SECRET", 3),
             ("CT", 5),
             ("KMS", 2),
@@ -54,14 +55,14 @@ def test_catalog_ids_are_unique_and_match_supported_check_families():
             ("ECR", 3),
             ("ECS", 4),
             ("EKS", 2),
-            ("SQS", 2),
-            ("SNS", 1),
+            ("SQS", 3),
+            ("SNS", 2),
             ("APIGW", 2),
             ("EFS", 1),
             ("AA", 1),
         )
         for number in range(1, count + 1)
-    }
+    } | {check.identifier for service in SERVICES for check in service.checks}
     assert ids == expected
     assert all(title for _, _, title in catalog)
 
@@ -165,6 +166,7 @@ def test_s3_description_guidance_matches_actual_findings():
             "logging": None,
             "policy_public": True,
             "tls_only": {"policy": False, "enforced": False},
+            "public_acl": ["READ"],
         },
     )
     for rule in S3_RULES:

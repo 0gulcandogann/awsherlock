@@ -118,6 +118,21 @@ LAMBDA_RULES = (
         "https://docs.aws.amazon.com/lambda/latest/dg/access-control-resource-based.html",
         broad_statements,
     ),
+    FactRule(
+        "lambda",
+        "function",
+        "LAMBDA",
+        6,
+        Severity.MEDIUM,
+        "open_services",
+        "Function policy lets a service in for anybody",
+        "Every customer of AWS can make a service act for them. Without a condition about the "
+        "source, this policy does not ask for whom it acts here.",
+        "Somebody else could run the function with their own events, for example from their bucket.",
+        "Name the source in the statement: aws:SourceArn, or aws:SourceAccount with your account.",
+        "https://docs.aws.amazon.com/IAM/latest/UserGuide/confused-deputy.html",
+        lambda value: value,
+    ),
 )
 SECRET_RULES = (
     ServerlessRule(

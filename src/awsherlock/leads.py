@@ -20,7 +20,7 @@ from awsherlock.evaluation import Report, evaluate_snapshot
 from awsherlock.models import RelationshipType
 from awsherlock.snapshot import Snapshot
 
-BROAD_IAM_CHECKS = frozenset({"AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003"})
+BROAD_IAM_CHECKS = frozenset({"AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003", "AWSH-IAM-021"})
 
 
 def _statements(entries: tuple[tuple[str, str], ...]) -> tuple[LeadStatement, ...]:

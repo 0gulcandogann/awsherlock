@@ -58,6 +58,7 @@ def context() -> ScanContext:
     client.get_bucket_logging.return_value = LOGGING
     client.get_bucket_policy_status.return_value = {"PolicyStatus": {"IsPublic": False}}
     client.get_bucket_policy.return_value = TLS_ONLY
+    client.get_bucket_acl.return_value = {"Grants": []}
     account_client = Mock()
     account_client.get_public_access_block.return_value = {
         "PublicAccessBlockConfiguration": dict.fromkeys(FLAGS, False)

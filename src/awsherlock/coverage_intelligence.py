@@ -4,6 +4,8 @@ from collections import Counter
 import hashlib
 import json
 
+from awsherlock.services import SERVICES
+
 SCHEMA_VERSION = 1
 
 # Exact normalized operation labels that existing collectors/evaluation can
@@ -69,6 +71,7 @@ _COLLECTION_OPERATIONS = {
             "GetBucketEncryption",
             "GetBucketLocation",
             "GetBucketLogging",
+            "GetBucketAcl",
             "GetBucketPolicy",
             "GetBucketPolicyStatus",
             "GetBucketVersioning",
@@ -84,11 +87,13 @@ _COLLECTION_OPERATIONS = {
             "EC2Client",
             "Region",
             "describe_flow_logs",
+            "describe_images",
             "describe_instances",
             "describe_instances.addresses",
             "describe_instances.metadata",
             "describe_network_acls",
             "describe_security_groups",
+            "describe_snapshots",
             "describe_volumes",
             "describe_vpcs",
             "get_ebs_encryption_by_default",
@@ -145,6 +150,7 @@ _COLLECTION_OPERATIONS = {
     "bedrock": frozenset(
         {
             "GetAgent",
+            "GetAgentActionGroup",
             "GetModelInvocationLoggingConfiguration",
             "ListAgents",
             "Region",
@@ -186,6 +192,10 @@ _COLLECTION_OPERATIONS = {
     "apigateway": frozenset({"GetApis", "GetRoutes", "GetStages", "Region"}),
     "efs": frozenset({"DescribeFileSystems", "Region"}),
     "accessanalyzer": frozenset({"ListAnalyzers", "Region"}),
+}
+
+_COLLECTION_OPERATIONS |= {
+    service.identifier: frozenset({*service.reads, "Region"}) for service in SERVICES
 }
 
 _MESSAGE_REASONS = {

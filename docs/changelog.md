@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- New service `agentcore`: gateways that answer everybody, agents and gateways whose policy lets every AWS account in,
+  secrets in variables of agents, credentials of an agent without a session token, and code of a model that runs with a
+  role and an open network.
+- `/role` shows agents, gateways and code interpreters with their roles, and says of a function which agent or gateway
+  calls it. If strangers can call the gateway, the role of the function is open too.
+- Three new services on request: `ssm` finds documents that are public, `cognito` finds identity pools that give guests a
+  role, and `cloudfront` finds distributions whose bucket does not exist. They are in [More services](services.md).
+- The role of Cognito guests is on the page of `/role` as a way in from outside, with what it may do.
+- `AWSH-EC2-012` and `013` find snapshots of volumes and machine images that every AWS account can copy.
+- `AWSH-SQS-003`, `AWSH-SNS-002` and `AWSH-LAMBDA-006` find policies that let an AWS service in without saying for whom.
+- `AWSH-IAM-021` finds policies of your own that allow everything. Until now they were two findings of MEDIUM, although
+  the same policy by AWS is HIGH. A managed policy that nobody has is no finding.
+- `AWSH-S3-007` finds buckets that an ACL opens to everybody. It needs `s3:GetBucketAcl`, which `SecurityAudit` has.
+- `AWSH-EC2-011` finds internal services open to the internet, such as Docker, SMB, Telnet, Kafka and etcd, and
+  `AWSH-EC2-003` knows more databases.
+- `/paths` knows 34 ways instead of 18, among them builds with own commands, layers of functions, start scripts of
+  instances, and roles passed on to Batch, App Runner, SageMaker, Step Functions, EventBridge Scheduler, Systems Manager
+  and Bedrock AgentCore. A role counts only if it trusts the service.
+
 ## v0.28.0 — 2026-12-30
 
 - AWSherlock can sign in with [Cervus](https://github.com/0gulcandogann/cervus), which keeps AWS keys encrypted instead

@@ -14,6 +14,7 @@ from awsherlock.collectors.common import (
     collect_fact,
     error_message,
     items,
+    side_by_side,
     text_field,
 )
 from awsherlock.collectors.pipeline_roles import InstanceProfiles, runs_as
@@ -234,6 +235,79 @@ def _read_settings(context: ScanContext, client: Any) -> CollectionResult:
     return result
 
 
+def _snapshot_is_public(client: Any, entry: dict) -> bool:
+    """AWS lists only the public ones when asked so. Not everything that speaks its language does."""
+    response = client.describe_snapshot_attribute(
+        SnapshotId=text_field(entry.get("SnapshotId")), Attribute="createVolumePermission"
+    )
+    granted = items(response, "CreateVolumePermissions")
+    return any(isinstance(grant, dict) and grant.get("Group") == "all" for grant in granted)
+
+
+def _image_is_public(client: Any, entry: dict) -> bool:
+    return entry.get("Public") is True
+
+
+# Only the public ones are asked for. An account can have thousands of the others.
+_PUBLIC_COPIES = (
+    (
+        "snapshot",
+        "describe_snapshots",
+        "Snapshots",
+        "SnapshotId",
+        {"OwnerIds": ["self"], "RestorableByUserIds": ["all"]},
+        _snapshot_is_public,
+    ),
+    (
+        "image",
+        "describe_images",
+        "Images",
+        "ImageId",
+        {"Owners": ["self"], "Filters": [{"Name": "is-public", "Values": ["true"]}]},
+        _image_is_public,
+    ),
+)
+
+
+def _read_public_copies(context: ScanContext, client: Any) -> CollectionResult:
+    """Snapshots and images that every AWS account can copy."""
+    result = CollectionResult()
+    for kind, method, key, id_key, only, is_public in _PUBLIC_COPIES:
+
+        def read(entry: Any) -> CollectionResult:
+            part, name = CollectionResult(), None
+            try:
+                if not isinstance(entry, dict):
+                    raise InvalidResponse()
+                name = text_field(entry.get(id_key))
+                if not is_public(client, entry):
+                    return part
+                place = f"{context.region}:{context.account_id}"
+                part.resources.append(
+                    Resource(
+                        service="ec2",
+                        resource_type=kind,
+                        account_id=context.account_id,
+                        region=context.region,
+                        resource_id=name,
+                        resource_arn=f"arn:{context.partition}:ec2:{place}:{kind}/{name}",
+                        data={**name_fact(entry), "public": True},
+                    )
+                )
+            except AWS_ERRORS as error:
+                part.issues.append(CollectionIssue(name, method, error_message(error)))
+            return part
+
+        entries = []
+        try:
+            for page in client.get_paginator(method).paginate(**only):
+                entries += items(page, key)
+        except AWS_ERRORS as error:
+            result.issues.append(CollectionIssue(None, method, error_message(error)))
+        result.add(side_by_side(read, entries))
+    return result
+
+
 def collect_ec2(context: ScanContext) -> CollectionResult:
     result = CollectionResult()
     if context.region is None:
@@ -337,4 +411,5 @@ def collect_ec2(context: ScanContext) -> CollectionResult:
         except AWS_ERRORS as error:
             result.issues.append(CollectionIssue(None, method, error_message(error)))
     result.add(_read_settings(context, client))
+    result.add(_read_public_copies(context, client))
     return result
