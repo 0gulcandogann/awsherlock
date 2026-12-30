@@ -36,7 +36,7 @@ class Pages:
     def __init__(self, pages):
         self.pages = pages
 
-    def paginate(self):
+    def paginate(self, **_):
         for page in self.pages:
             if isinstance(page, Exception):
                 raise page
@@ -50,6 +50,8 @@ class AgentClient:
         self.requested = []
 
     def get_paginator(self, operation):
+        if operation == "list_agent_action_groups":
+            return Pages([{"actionGroupSummaries": []}])
         assert operation == "list_agents"
         return Pages(self.pages)
 
@@ -719,6 +721,11 @@ def test_collector_matches_installed_botocore_request_and_response_contract():
             {},
         )
         agent_stub.add_response("get_agent", agent_response, {"agentId": AGENT_A})
+        agent_stub.add_response(
+            "list_agent_action_groups",
+            {"actionGroupSummaries": []},
+            {"agentId": AGENT_A, "agentVersion": "DRAFT"},
+        )
 
         context = SimpleNamespace(
             account_id=ACCOUNT,

@@ -147,6 +147,7 @@ COVERAGE_OPERATIONS = {
             "Region",
             "ListAgents",
             "GetAgent",
+            "GetAgentActionGroup",
             "GetModelInvocationLoggingConfiguration",
             "RequiredCollection",
         }

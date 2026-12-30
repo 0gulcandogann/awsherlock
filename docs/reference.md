@@ -147,7 +147,7 @@ creates no roles and attaches no policies.
 ### Choose services
 
 `/scan` reads the seven default services: `iam`, `s3`, `ec2`, `lambda`, `secretsmanager`, `cloudtrail` and
-`kms`, and says which ones it did not read. `/scan all` reads all 25. Name some to read only those:
+`kms`, and says which ones it did not read. `/scan all` reads all 26. Name some to read only those:
 `/scan iam,ecs,sqs`. The menu lists them, and [More services](services.md) describes the newer ones. In CI it is `scan --services all`.
 
 ## Reading the results
@@ -204,7 +204,7 @@ it shows the account, the model and what is known so far.
 | Type | To |
 | --- | --- |
 | `/demo` | Look around in an example account, without AWS and without cost |
-| `/scan`, `/scan all`, `/scan iam,lambda` | Scan the seven default services, all 25, or those you name, read-only. Without a region it asks for one |
+| `/scan`, `/scan all`, `/scan iam,lambda` | Scan the seven default services, all 26, or those you name, read-only. Without a region it asks for one |
 | `/findings`, `/findings high s3` | List findings, most severe first. Each word is a severity, a service, a region, `global`, a check, or a part of a resource name. What the internet may reach comes first within a severity, and more than five findings of one check share a row: type its number to see them |
 | `/leads` | List related findings worth reviewing together, such as a public function whose role can do nearly everything or could make itself administrator |
 | `/evidence 1`, or `/evidence` for the open lead | [Save its evidence](#hand-a-lead-on) in a new folder |
@@ -329,7 +329,7 @@ leads to strong rights. `/role example-webhook-role`, or a part of a name, opens
 | Part | Where it comes from |
 | --- | --- |
 | Who can enter | The trust policy, and the workflow files of `/cicd` that name the role |
-| What runs as it | Functions, instances, ECS services, builds and pipelines of the scan |
+| What runs as it | Functions, instances, ECS services, builds, pipelines and agents of the scan, and which agent or gateway calls a function |
 | What it may do | All its policies together, and the ways of `/paths` |
 | How busy | The measured load of `/load` for what runs as it |
 | Findings | Those of the role, its policies and what runs as it. `/fix 1` corrects the first |
@@ -1073,8 +1073,13 @@ logging facility has no active normalized destination/modality configuration.
 This facility applies to supported calls through the `bedrock-runtime` endpoint;
 it does not establish logging coverage for every Bedrock inference endpoint.
 
-Required reads are `bedrock:ListAgents`, `bedrock:GetAgent` and
-`bedrock:GetModelInvocationLoggingConfiguration`. The collector stores only
+Functions that an agent calls through an action group are linked to it. The page of `/role` then says of the role of such
+a function that it is a tool of the agent: whatever makes the agent call it, such as a text in a document, acts with
+these rights. Agents and gateways of Bedrock AgentCore are a service of their own, `agentcore`, in
+[More services](services.md#agentcore).
+
+Required reads are `bedrock:ListAgents`, `bedrock:GetAgent`, `bedrock:ListAgentActionGroups`,
+`bedrock:GetAgentActionGroup` and `bedrock:GetModelInvocationLoggingConfiguration`. The collector stores only
 normalized configuration categories, never prompts, instructions, model
 inputs/outputs, bucket names, prefixes or log-group names. Logging content can
 contain request/response data, so enable and govern it according to applicable

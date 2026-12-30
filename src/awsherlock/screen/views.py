@@ -386,7 +386,7 @@ _SEVERITIES = {severity.value.lower() for severity in Severity}
 _SAME = 5  # More findings of one check share a row.
 # Somebody outside the account may get to these. They come first within their severity.
 # Their IDs say nothing to a person, so the name comes with it.
-_NAMED = {"ec2", "efs"} | {service.identifier for service in described.SERVICES}
+_NAMED = {"ec2", "efs", "bedrock"} | {service.identifier for service in described.SERVICES}
 _FROM_OUTSIDE = frozenset(
     f"AWSH-{check}"
     for check in (

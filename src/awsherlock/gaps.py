@@ -345,6 +345,10 @@ _READS = {
     "bedrock": {
         "ListAgents": _Read(("bedrock:ListAgents",), subject="Some or all agents"),
         "GetAgent": _Read(("bedrock:GetAgent",), ("guardrail_configuration",)),
+        "GetAgentActionGroup": _Read(
+            ("bedrock:ListAgentActionGroups", "bedrock:GetAgentActionGroup"),
+            subject="Which functions an agent calls",
+        ),
         "GetModelInvocationLoggingConfiguration": _Read(
             ("bedrock:GetModelInvocationLoggingConfiguration",),
             ("model_invocation_logging_configuration",),

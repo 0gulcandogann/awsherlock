@@ -3,7 +3,7 @@
 [README](../README.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 94 registered checks: 51 default, six opt-in
+evaluation pipeline. There are 99 registered checks: 51 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
 one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks,
 two opt-in CodePipeline checks and 17 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer. A bounded v0.3.0 live pilot exercised empty RDS and

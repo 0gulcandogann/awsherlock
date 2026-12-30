@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New service `agentcore`: gateways that answer everybody, agents and gateways whose policy lets every AWS account in,
+  secrets in variables of agents, credentials of an agent without a session token, and code of a model that runs with a
+  role and an open network.
+- `/role` shows agents, gateways and code interpreters with their roles, and says of a function which agent or gateway
+  calls it. If strangers can call the gateway, the role of the function is open too.
 - Three new services on request: `ssm` finds documents that are public, `cognito` finds identity pools that give guests a
   role, and `cloudfront` finds distributions whose bucket does not exist. They are in [More services](services.md).
 - The role of Cognito guests is on the page of `/role` as a way in from outside, with what it may do.

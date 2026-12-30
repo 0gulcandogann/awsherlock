@@ -9,6 +9,7 @@ import pytest
 from awsherlock.collectors.common import CollectionResult
 from awsherlock.models import Resource, ScanMetadata, Severity
 from awsherlock.services import SERVICES
+from service_examples import WRONG
 from awsherlock.registry import (
     RESOURCE_FACTS,
     SERVICE_SPECS,
@@ -424,9 +425,6 @@ def _runtime_parity_resources() -> dict[str, Resource]:
         ),
         ("EC2", "ec2", "snapshot", (12,), {"public": True}),
         ("EC2", "ec2", "image", (13,), {"public": True}),
-        ("SSM", "ssm", "document", (1,), {"public": True}),
-        ("COGNITO", "cognito", "identity-pool", (1,), {"guests": {"allowed": True, "role": True}}),
-        ("CF", "cloudfront", "distribution", (1,), {"missing_buckets": ["shop"]}),
         (
             "APIGW",
             "apigateway",
@@ -477,6 +475,11 @@ def _runtime_parity_resources() -> dict[str, Resource]:
     ):
         found = _resource(kind, data, service=service)
         cases.update({f"AWSH-{prefix}-{number:03}": found for number in numbers})
+    for service in SERVICES:
+        for check in service.checks:
+            cases[check.identifier] = _resource(
+                check.resource_type, WRONG[check.identifier], service=service.identifier
+            )
     s3 = _resource(
         "bucket",
         {

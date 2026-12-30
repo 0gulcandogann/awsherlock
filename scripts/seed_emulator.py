@@ -451,6 +451,42 @@ def doors(region: str, account: str, roles: dict[str, str]) -> None:
         sqs.create_queue(QueueName=name, Attributes={"Policy": policy_text})
 
 
+def agents(region: str, account: str, roles: dict[str, str]) -> None:
+    """A gateway for everybody in front of a function, and one that asks who calls."""
+    core = boto3.client("bedrock-agentcore-control")
+    function = f"arn:aws:lambda:{region}:{account}:function:webhook"
+    schema = {
+        "inlinePayload": [{"name": "x", "description": "x", "inputSchema": {"type": "object"}}]
+    }
+    for name, kind in (("tools-for-anybody", "NONE"), ("tools", "AWS_IAM")):
+
+        def create(name: str = name, kind: str = kind) -> None:
+            gateway = core.create_gateway(
+                name=name, roleArn=roles["report-role"], protocolType="MCP", authorizerType=kind
+            )["gatewayId"]
+            core.create_gateway_target(
+                gatewayIdentifier=gateway,
+                name="hook",
+                targetConfiguration={
+                    "mcp": {"lambda": {"lambdaArn": function, "toolSchema": schema}}
+                },
+                credentialProviderConfigurations=[{"credentialProviderType": "GATEWAY_IAM_ROLE"}],
+            )
+
+        attempt(f"gateway {name}", create)
+    image = f"{account}.dkr.ecr.{region}.amazonaws.com/agent:1"
+    attempt(
+        "agent",
+        lambda: core.create_agent_runtime(
+            agentRuntimeName="shop_agent",
+            agentRuntimeArtifact={"containerConfiguration": {"containerUri": image}},
+            roleArn=roles["report-role"],
+            networkConfiguration={"networkMode": "PUBLIC"},
+            environmentVariables={"API_KEY": "PLANTED-SECRET-5"},
+        ),
+    )
+
+
 def load() -> None:
     """Two weeks of growing load, two points a day."""
     cloudwatch = boto3.client("cloudwatch")
@@ -514,6 +550,7 @@ def main() -> None:
     pipelines(roles)
     platform(region, account, roles)
     doors(region, account, roles)
+    agents(region, account, roles)
     load()
     print(f"Ready: emulated account {account} in {region}.")
     for item in skipped:

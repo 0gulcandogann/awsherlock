@@ -106,3 +106,31 @@ def runs_as(
         ),
         evidence=(RelationshipEvidence(service=resource.service, fact=fact, operation=operation),),
     )
+
+
+_FUNCTION = re.compile(
+    r"(?P<arn>arn:[a-z0-9-]+:lambda:(?P<region>[a-z0-9-]+):(?P<account>[0-9]{12}):function:"
+    r"(?P<name>[A-Za-z0-9_-]{1,64}))(?::[A-Za-z0-9$_-]+)?"
+)
+
+
+def invokes(resource: Resource, function_arn: object, operation: str) -> Relationship | None:
+    """Link something to a function of the same account that it calls, without a version."""
+    match = _FUNCTION.fullmatch(function_arn) if isinstance(function_arn, str) else None
+    if match is None or match["account"] != resource.account_id:
+        return None
+    return Relationship(
+        source=reference(resource),
+        relationship_type=RelationshipType.INVOKES,
+        target=ResourceRef(
+            service="lambda",
+            resource_type="function",
+            account_id=resource.account_id,
+            region=match["region"],
+            resource_id=match["name"],
+            resource_arn=match["arn"],
+        ),
+        evidence=(
+            RelationshipEvidence(service=resource.service, fact="tool", operation=operation),
+        ),
+    )

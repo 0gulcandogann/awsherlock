@@ -150,6 +150,7 @@ _COLLECTION_OPERATIONS = {
     "bedrock": frozenset(
         {
             "GetAgent",
+            "GetAgentActionGroup",
             "GetModelInvocationLoggingConfiguration",
             "ListAgents",
             "Region",

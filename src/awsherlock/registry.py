@@ -588,6 +588,7 @@ SERVICE_SPECS = (
                     "agent_version",
                     "execution_role_arn",
                     "guardrail_configuration",
+                    "name",
                 },
                 "regional-settings": {"model_invocation_logging_configuration"},
             }

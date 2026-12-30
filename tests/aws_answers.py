@@ -4,7 +4,7 @@ Each request and each answer is held against AWS's own definition, so a test can
 parameter or a field. Nothing leaves the computer.
 """
 
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, ParamValidationError
 from botocore.validate import validate_parameters
 import boto3
 
@@ -21,6 +21,14 @@ def refused(code="AccessDeniedException", status=400):
     )
 
 
+def _hold(operation, value, shape):
+    """A collector would take the error of botocore for one of AWS, and go on."""
+    try:
+        validate_parameters(value, shape)
+    except ParamValidationError as error:
+        raise AssertionError(f"{operation}: {error}") from None
+
+
 class Session:
     """Answers by operation: a map, a list with one map for each page, a function or an error."""
 
@@ -35,14 +43,14 @@ class Session:
         def call(operation, params):
             model = client.meta.service_model.operation_model(operation)
             if model.input_shape is not None:
-                validate_parameters(params, model.input_shape)
+                _hold(operation, params, model.input_shape)
             self.calls.append((operation, params))
             answer = self.answers[operation]
             answer = answer(params) if callable(answer) else answer
             if isinstance(answer, Exception):
                 raise answer
             if model.output_shape is not None:
-                validate_parameters(answer, model.output_shape)
+                _hold(operation, answer, model.output_shape)
             return answer
 
         client._make_api_call = call

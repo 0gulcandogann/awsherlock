@@ -126,6 +126,10 @@ _BEDROCK_MODALITIES = {"audio", "embedding", "image", "text", "video"}
 
 def _bedrock_fact(resource: Resource, fact: str, value: object) -> None:
     if resource.resource_type == "agent":
+        if fact == "name":
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("Invalid Bedrock Agent name")
+            return
         if fact == "agent_status":
             if value not in _BEDROCK_AGENT_STATUSES:
                 raise ValueError("Invalid Bedrock Agent status")

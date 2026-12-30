@@ -216,6 +216,30 @@ def _missing(
     )
 
 
+def _callers(scan: Scan) -> dict[str, list[tuple[str | None, str, bool]]]:
+    """For the ARN of a function the agents and gateways that call it, and whether that is open."""
+    found: dict[str, list[tuple[str | None, str, bool]]] = {}
+    open_ones = {finding.resource_arn for finding in scan.report.findings if finding.id in _EXPOSED}
+    names = {
+        item.resource_arn: item.data["name"]
+        for service in scan.snapshot.services.values()
+        for item in service.resources
+        if item.data.get("name")
+    }
+    for link in scan.snapshot.relationships:
+        if link.relationship_type is not RelationshipType.INVOKES:
+            continue
+        source, target = link.source, link.target.resource_arn or ""
+        kind = _KINDS.get((source.service, source.resource_type), source.service)
+        name = names.get(source.resource_arn, source.resource_id)
+        is_open = source.resource_arn in open_ones
+        words = f"is a tool of the {kind} {name}"
+        if is_open:
+            words += ", which strangers can call"
+        found.setdefault(target, []).append((source.resource_arn, words, is_open))
+    return found
+
+
 def role_stories(
     scans: Sequence[Scan],
     report: WorkflowReport | None = None,
@@ -252,6 +276,7 @@ def role_stories(
                     for item in service.resources
                     if item.data.get("name")
                 }
+                callers = _callers(scan)
                 for link in scan.snapshot.relationships:
                     source = link.source
                     if (
@@ -270,9 +295,12 @@ def role_stories(
                     known = names.get(source.resource_arn)
                     name = f"{known} ({source.resource_id})" if known else source.resource_id
                     text = f"{kind.capitalize()} {name}, {source.region}"
-                    if exposed:
-                        text += f": {' and '.join(exposed)}"
-                    workloads.append(Way(text, bool(exposed)))
+                    called = callers.get(source.resource_arn or "", [])
+                    about.update(caller for caller, _, _ in called)
+                    said = [*exposed, *(words for _, words, _ in called)]
+                    if said:
+                        text += f": {' and '.join(said)}"
+                    workloads.append(Way(text, bool(exposed) or any(way for *_, way in called)))
             abilities = [
                 sentence(path).partition(" ")[2] for path in paths if path.identity is role
             ]
