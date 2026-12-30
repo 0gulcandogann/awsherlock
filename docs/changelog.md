@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.27.0 — 2026-12-30
 
 - New `/role`: one page for a role with who can enter it, what it may do, what runs as it and how busy that is. It joins
   the scan, the workflow files and the measured load, and puts roles first where a way from outside leads to strong
