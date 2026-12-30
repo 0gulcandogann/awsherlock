@@ -7,6 +7,8 @@ Looking up the price of the scanned region would need another permission.
 
 from dataclasses import dataclass
 
+from awsherlock.services import SERVICES
+
 READ = "December 2026"
 REGION = "Frankfurt (eu-central-1)"
 _HOURS = 730  # A month, the way AWS counts it.
@@ -94,4 +96,10 @@ COSTS = {
         "records daily. Rules cost extra.",
         "config/pricing",
     ),
+}
+COSTS |= {
+    check.identifier: Cost(*check.cost)
+    for service in SERVICES
+    for check in service.checks
+    if check.cost
 }

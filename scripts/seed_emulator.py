@@ -365,6 +365,92 @@ def platform(region: str, account: str, roles: dict[str, str]) -> None:
     attempt("http api", http)
 
 
+def doors(region: str, account: str, roles: dict[str, str]) -> None:
+    """What strangers can copy, read or use. One of each kind is as it should be."""
+    ec2, ssm = boto3.client("ec2"), boto3.client("ssm")
+    volume = ec2.create_volume(AvailabilityZone=f"{region}a", Size=1, Encrypted=True)["VolumeId"]
+    for shared in (True, False):
+        copy = ec2.create_snapshot(VolumeId=volume, Description="disk")["SnapshotId"]
+        if shared:
+            attempt(
+                "public snapshot",
+                lambda copy=copy: ec2.modify_snapshot_attribute(
+                    SnapshotId=copy,
+                    Attribute="createVolumePermission",
+                    OperationType="add",
+                    GroupNames=["all"],
+                ),
+            )
+    content = json.dumps({"schemaVersion": "2.2", "description": "x", "mainSteps": []})
+    for name, accounts in (("public-setup", ["all"]), ("own-setup", ["999999999999"])):
+        ssm.create_document(Name=name, Content=content, DocumentType="Command")
+        attempt(
+            f"share {name}",
+            lambda name=name, accounts=accounts: ssm.modify_document_permission(
+                Name=name, PermissionType="Share", AccountIdsToAdd=accounts
+            ),
+        )
+    pools = boto3.client("cognito-identity")
+    for name, guests in (("shop", True), ("members", False)):
+        pool = pools.create_identity_pool(
+            IdentityPoolName=name, AllowUnauthenticatedIdentities=guests
+        )["IdentityPoolId"]
+        attempt(
+            f"roles of the identity pool {name}",
+            lambda pool=pool: pools.set_identity_pool_roles(
+                IdentityPoolId=pool, Roles={"unauthenticated": roles["webhook-role"]}
+            ),
+        )
+    front = boto3.client("cloudfront")
+    boto3.client("s3").create_bucket(
+        Bucket="shop-pages", CreateBucketConfiguration={"LocationConstraint": region}
+    )
+    for bucket in ("shop-pages", "shop-pages-of-last-year"):
+        origin = {
+            "Id": "pages",
+            "DomainName": f"{bucket}.s3.{region}.amazonaws.com",
+            "S3OriginConfig": {"OriginAccessIdentity": ""},
+        }
+        attempt(
+            f"distribution {bucket}",
+            lambda origin=origin, bucket=bucket: front.create_distribution(
+                DistributionConfig={
+                    "CallerReference": bucket,
+                    "Comment": "",
+                    "Enabled": True,
+                    "Origins": {"Quantity": 1, "Items": [origin]},
+                    "DefaultCacheBehavior": {
+                        "TargetOriginId": "pages",
+                        "ViewerProtocolPolicy": "https-only",
+                        "MinTTL": 0,
+                        "ForwardedValues": {"QueryString": False, "Cookies": {"Forward": "none"}},
+                    },
+                }
+            ),
+        )
+    sqs = boto3.client("sqs")
+    for name, condition in (
+        ("uploads-of-anybody", {}),
+        ("uploads", {"Condition": {"StringEquals": {"aws:SourceAccount": account}}}),
+    ):
+        arn = f"arn:aws:sqs:{region}:{account}:{name}"
+        policy_text = json.dumps(
+            {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Principal": {"Service": "s3.amazonaws.com"},
+                        "Action": "sqs:SendMessage",
+                        "Resource": arn,
+                        **condition,
+                    }
+                ],
+            }
+        )
+        sqs.create_queue(QueueName=name, Attributes={"Policy": policy_text})
+
+
 def load() -> None:
     """Two weeks of growing load, two points a day."""
     cloudwatch = boto3.client("cloudwatch")
@@ -427,6 +513,7 @@ def main() -> None:
     databases()
     pipelines(roles)
     platform(region, account, roles)
+    doors(region, account, roles)
     load()
     print(f"Ready: emulated account {account} in {region}.")
     for item in skipped:

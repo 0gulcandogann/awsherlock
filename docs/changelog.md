@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Three new services on request: `ssm` finds documents that are public, `cognito` finds identity pools that give guests a
+  role, and `cloudfront` finds distributions whose bucket does not exist. They are in [More services](services.md).
+- The role of Cognito guests is on the page of `/role` as a way in from outside, with what it may do.
+- `AWSH-EC2-012` and `013` find snapshots of volumes and machine images that every AWS account can copy.
+- `AWSH-SQS-003`, `AWSH-SNS-002` and `AWSH-LAMBDA-006` find policies that let an AWS service in without saying for whom.
 - `AWSH-IAM-021` finds policies of your own that allow everything. Until now they were two findings of MEDIUM, although
   the same policy by AWS is HIGH. A managed policy that nobody has is no finding.
 - `AWSH-S3-007` finds buckets that an ACL opens to everybody. It needs `s3:GetBucketAcl`, which `SecurityAudit` has.

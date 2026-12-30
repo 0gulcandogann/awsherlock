@@ -202,6 +202,7 @@ def test_every_check_and_operation_has_words():
 def test_every_permission_is_one_the_documentation_names():
     documented = (ROOT / "docs/reference.md").read_text("utf-8")
     documented += (ROOT / "docs/validation-matrix.md").read_text("utf-8")
+    documented += (ROOT / "docs/services.md").read_text("utf-8")
     for reads in _READS.values():
         for read in reads.values():
             assert all(action in documented for action in read.actions), read

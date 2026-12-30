@@ -87,14 +87,16 @@ def read_region(
     read: Callable[[Any, Any], CollectionResult],
     *,
     at_once: int = _AT_ONCE,
+    region: str | None = None,
 ) -> CollectionResult:
-    """List what a service has in the scanned region and read each of it."""
-    if context.region is None:
+    """List what a service has in the scanned region, or in the one it answers in, and read it."""
+    region = region or context.region
+    if region is None:
         issue = CollectionIssue(None, "Region", f"Configure an AWS region for {name}")
         return CollectionResult(issues=[issue])
     client, things, failed = None, [], []
     try:
-        client = context.client(service, region_name=context.region)
+        client = context.client(service, region_name=region)
         for thing in listed(client):
             things.append(thing)
     except AWS_ERRORS as error:

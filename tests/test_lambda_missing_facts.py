@@ -42,7 +42,7 @@ def test_matching_function_issue_names_only_check_and_fact(
     ]
     assert "private-marker" not in required[0]["message"]
     assert coverage["status"] == "PARTIAL"
-    assert coverage["evaluated"] == 4 and coverage["not_scanned"] == 1
+    assert coverage["evaluated"] == 5 and coverage["not_scanned"] == 1
 
 
 @pytest.mark.parametrize("fact,operation,check_id", FACT_OPERATIONS)
@@ -83,7 +83,7 @@ def test_missing_only_and_selection_exclusions(serverless_context):
     )
     excluded = evaluate_snapshot(snapshot, selected_resources=["different-function"])
     assert not any(issue["operation"] == "RequiredFact" for issue in excluded.coverage[0]["issues"])
-    assert excluded.coverage[0]["not_scanned"] == 5
+    assert excluded.coverage[0]["not_scanned"] == 6
 
 
 def test_complete_function_preserves_secure_and_insecure_results(serverless_context):
@@ -95,7 +95,7 @@ def test_complete_function_preserves_secure_and_insecure_results(serverless_cont
     resource.data["runtime"]["deprecated"] = False
     secure = evaluate_snapshot(snapshot)
     assert secure.coverage[0]["status"] == "COMPLETE"
-    assert secure.coverage[0]["evaluated"] == 5 and not secure.findings
+    assert secure.coverage[0]["evaluated"] == 6 and not secure.findings
     resource.data["urls"] = [{"arn": resource.resource_arn, "auth": "NONE"}]
     insecure = evaluate_snapshot(snapshot)
     assert [finding.id for finding in insecure.findings] == ["AWSH-LAMBDA-001"]
@@ -142,7 +142,8 @@ def test_actual_collector_issue_maps_to_required_fact(
         == f"{check_id} requires {fact}; a related collection issue is recorded separately."
         for issue in coverage["issues"]
     )
-    assert coverage["status"] == "PARTIAL" and coverage["not_scanned"] == 1
+    open_ = 2 if fact == "policy" else 1  # Two checks read the policy.
+    assert coverage["status"] == "PARTIAL" and coverage["not_scanned"] == open_
 
 
 def test_offline_json_console_html_explain_without_authenticating(

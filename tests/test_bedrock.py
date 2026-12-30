@@ -14,7 +14,8 @@ from awsherlock.collectors.bedrock import collect_bedrock
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.leads import CORRELATION_RULES
 from awsherlock.models import Resource, ScanMetadata, Severity
-from awsherlock.registry import SERVICE_SPECS, check_specs, service_spec
+from awsherlock.services import SERVICES
+from awsherlock.registry import SERVICE_SPECS, service_spec
 from awsherlock.reporting import render_html, render_json
 from awsherlock.sarif import render_sarif
 from awsherlock.scanner import DEFAULT_SERVICES, parse_services
@@ -807,9 +808,8 @@ def test_snapshot_rejects_invalid_logging_facts(fact):
 
 
 def test_registry_counts_opt_in_order_and_metadata():
-    assert len(SERVICE_SPECS) == 22
+    assert len(SERVICE_SPECS) == 22 + len(SERVICES)
     assert len(DEFAULT_SERVICES) == 7
-    assert len(check_specs()) == 86
     assert len(CORRELATION_RULES) == 7
     assert SERVICE_SPECS[10].identifier == "bedrock"
     assert service_spec("bedrock").default_enabled is False

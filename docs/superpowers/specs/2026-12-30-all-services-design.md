@@ -35,8 +35,9 @@ settings only, and `SecurityAudit` allows the read. Where a role is involved, th
 | 6. Compute and delivery | Launch templates, Batch, Beanstalk, SageMaker, EMR, Step Functions, EventBridge, CloudFormation, App Runner, Lightsail |
 | 7. Guards and accounts | Organizations, Security Hub, Inspector, Macie, Backup, Roles Anywhere, SES, user pools of Cognito, WorkSpaces |
 
-Before wave 2 a small service becomes one file: what it reads, its checks, its corrections and the permissions. Today it
-touches about 30 files, and with 40 more services that would be the largest source of mistakes.
+A small service is one file in `src/awsherlock/services`: what it reads, its checks, its corrections and the permissions.
+Before, it touched about 30 files. `scripts/update_service_docs.py` writes its documentation and every count, and
+`tests/aws_answers.py` holds each request and answer of a test against AWS's own definition.
 
 ## How each wave is proven
 

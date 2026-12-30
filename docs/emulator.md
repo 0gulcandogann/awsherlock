@@ -32,6 +32,8 @@ refuses an endpoint that is not on your computer. Then try `/scan`, `/leads` and
   `alerts` and `GET /mine` must have no finding.
 - One of two EFS file systems is not encrypted. Of two network ACLs, only the one that allows SSH before it
   refuses it is a finding.
+- `/scan ec2,ssm,cloudfront,sqs` finds one public snapshot, the document `public-setup`, a distribution whose bucket is
+  gone and the queue `uploads-of-anybody`. `own-setup`, `uploads` and the distribution of `shop-pages` are as they should be.
 - `/paths` shows that `release-user` can start a function with an administrator role and replace the
   code of one that has such a role. `report-role` must not be there.
 - The planted values `PLANTED-SECRET-1` to `4` must not appear in any output.
@@ -45,5 +47,6 @@ Checked with moto 5.2.7 on 2026-12-23. AWSherlock reports each of these as not c
 - With managed policies loaded, IAM answers contain AWS policies without a name, so IAM coverage
   is partial.
 - CodeBuild webhooks cannot be created, so AWSH-CB-001 cannot appear.
+- Identity pools have no roles, so AWSH-COGNITO-001 cannot appear.
 
 An emulator does not prove that a real account behaves the same way.

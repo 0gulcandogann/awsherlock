@@ -66,7 +66,10 @@ async def test_fix_does_not_go_back_to_an_older_lead(screen):
 async def test_a_scan_says_what_it_did_not_read(screen, aws):
     await screen.enter("/scan")
     page = words(screen)
-    assert "Not read: rds, guardduty" in page and "/scan all reads all 22 services" in page
+    assert (
+        "Not read: rds, guardduty" in page
+        and f"/scan all reads all {len(SERVICES)} services" in page
+    )
     assert "Not read: rds" in await fresh(screen, "/coverage")
     assert "Not read" not in await fresh(screen, "/coverage iam")
     assert "Not read" not in await fresh(screen, "/scan iam")  # Somebody chose that.

@@ -21,6 +21,7 @@ from awsherlock.lead_delta import (
     _support,
 )
 from awsherlock.leads import CORRELATION_RULES, investigation_leads
+from awsherlock.registry import WHOLE_ACCOUNT
 from awsherlock.relationships import (
     RelationshipError,
     normalize_relationships,
@@ -356,7 +357,7 @@ def _coverage(report, resources: list[dict], gaps: set[str]) -> list[dict]:
             {
                 "service": row["service"],
                 "account_id": row["account_id"],
-                "region": None if row["service"] in {"iam", "s3"} else report.metadata["region"],
+                "region": None if row["service"] in WHOLE_ACCOUNT else report.metadata["region"],
                 "status": row["status"],
                 "scope": "SERVICE_COVERAGE_NOT_PER_LEAD_CHECK_COMPLETENESS",
                 "issues": sorted(issues, key=lambda item: json.dumps(item, sort_keys=True)),

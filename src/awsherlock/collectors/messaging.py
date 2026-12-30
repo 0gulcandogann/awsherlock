@@ -16,7 +16,7 @@ from awsherlock.collectors.common import (
     text_field,
 )
 from awsherlock.models import Resource
-from awsherlock.resource_policy import statements
+from awsherlock.resource_policy import open_services, statements
 
 _QUEUE = ["QueueArn", "Policy", "KmsMasterKeyId", "SqsManagedSseEnabled"]
 
@@ -45,6 +45,7 @@ def _read(
     result.resources.append(resource)
     policy = attributes.get("Policy") or None
     collect_fact(result, resource, "policy", operation, lambda: statements(policy))
+    collect_fact(result, resource, "open_services", operation, lambda: open_services(policy))
     return result, resource, attributes
 
 

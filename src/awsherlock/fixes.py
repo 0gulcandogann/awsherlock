@@ -14,6 +14,7 @@ from botocore import xform_name
 
 from awsherlock.costs import COSTS
 from awsherlock.models import Finding
+from awsherlock.services import SERVICES
 
 _VALUE = re.compile(r"[A-Za-z0-9_+=,.@:/ -]{1,1024}")
 _BARE = re.compile(r"[A-Za-z0-9_.:/][A-Za-z0-9_.:/-]*")
@@ -835,6 +836,11 @@ def _queue_attributes(finding: Finding) -> tuple[Call, ...]:
     return (Call("sqs", "GetQueueAttributes", params, finding.region),)
 
 
+def _topic_attributes(finding: Finding) -> tuple[Call, ...]:
+    params = {"TopicArn": _plain(finding.resource_arn or "")}
+    return (Call("sns", "GetTopicAttributes", params, finding.region),)
+
+
 def _queue_encryption(finding: Finding) -> Fix:
     def call(value: str) -> Call:
         params = {"QueueUrl": _queue_url(finding), "Attributes": {"SqsManagedSseEnabled": value}}
@@ -896,6 +902,37 @@ _BROAD_PRINCIPAL = (
     "Find who needs access, for example with CloudTrail.",
     "Replace the wildcard principal, or add a condition such as aws:PrincipalOrgID.",
 )
+
+_NAME_THE_SOURCE = (
+    "Find out what in your account uses it through this service, such as a bucket or a rule.",
+    "Add a condition with aws:SourceArn and the ARN of that, or aws:SourceAccount with your "
+    "account if there are many.",
+    "Send a test event afterwards. A wrong ARN stops the messages without an error for you.",
+)
+
+
+def _public_copy(kind: str, attribute: str, permission: str) -> Callable[[Finding], Fix]:
+    """A snapshot or an image that is shared with everybody."""
+
+    def write(finding: Finding) -> Fix:
+        name = {f"{kind}Id": _plain(finding.resource_id)}
+        everybody = [{"Group": "all"}]
+
+        def change(verb: str) -> Call:
+            params = {**name, permission: {verb: everybody}}
+            return Call("ec2", f"Modify{kind}Attribute", params, finding.region)
+
+        look = {**name, "Attribute": attribute}
+        return Fix(
+            careful="Whoever copied it already keeps the copy. Replace every secret that was in it.",
+            check=(Call("ec2", f"Describe{kind}Attribute", look, finding.region),),
+            change=(change("Remove"),),
+            undo=(change("Add"),),
+            steps=("Then block public sharing for the region, so that it cannot happen again.",),
+        )
+
+    return write
+
 
 _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-IAM-001": _administrator,
@@ -995,6 +1032,8 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-EC2-002": _open_ports,
     "AWSH-EC2-003": _open_ports,
     "AWSH-EC2-011": _open_ports,
+    "AWSH-EC2-012": _public_copy("Snapshot", "createVolumePermission", "CreateVolumePermission"),
+    "AWSH-EC2-013": _public_copy("Image", "launchPermission", "LaunchPermission"),
     "AWSH-EC2-004": _imds,
     "AWSH-EC2-005": _public_address,
     "AWSH-EC2-006": _volume,
@@ -1150,17 +1189,10 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-EKS-002": _cluster_audit,
     "AWSH-SQS-001": _decide(*_BROAD_PRINCIPAL, look=_queue_attributes),
     "AWSH-SQS-002": _queue_encryption,
-    "AWSH-SNS-001": _decide(
-        *_BROAD_PRINCIPAL,
-        look=lambda finding: (
-            Call(
-                "sns",
-                "GetTopicAttributes",
-                {"TopicArn": _plain(finding.resource_arn or "")},
-                finding.region,
-            ),
-        ),
-    ),
+    "AWSH-SQS-003": _decide(*_NAME_THE_SOURCE, look=_queue_attributes),
+    "AWSH-SNS-002": _decide(*_NAME_THE_SOURCE, look=_topic_attributes),
+    "AWSH-LAMBDA-006": _decide(*_NAME_THE_SOURCE, look=_one("lambda", "GetPolicy", "FunctionName")),
+    "AWSH-SNS-001": _decide(*_BROAD_PRINCIPAL, look=_topic_attributes),
     "AWSH-APIGW-001": _decide(
         "Go through the routes. Some are meant for everybody, such as a sign-in or a webhook that "
         "checks a signature itself.",
@@ -1171,6 +1203,15 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
         "Create a log group with a retention time and name it in the settings of the stage.",
         "Log who called what and the result, and leave out tokens and bodies.",
     ),
+}
+
+
+_WRITERS |= {
+    check.identifier: _decide(
+        *check.steps, look=_one(*check.look) if check.look else None, careful=check.careful
+    )
+    for service in SERVICES
+    for check in service.checks
 }
 
 

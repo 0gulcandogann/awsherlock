@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from awsherlock.cli import app
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.models import Severity
+from awsherlock.registry import check_specs
 from awsherlock.sarif import SCHEMA_URI, render_sarif
 from awsherlock.snapshot import write_snapshot
 
@@ -21,7 +22,7 @@ def test_sarif_findings_rules_and_full_coverage(snapshot):
     assert len(document["runs"]) == 1
     run = document["runs"][0]
     assert run["tool"]["driver"]["name"] == "AWSherlock"
-    assert len(run["tool"]["driver"]["rules"]) == 86
+    assert len(run["tool"]["driver"]["rules"]) == len(check_specs())
     assert run["properties"]["coverage"] == report.coverage
     assert run["properties"]["incomplete"] is True
     assert len(run["results"]) == len(report.findings)

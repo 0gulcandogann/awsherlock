@@ -21,7 +21,7 @@ from awsherlock.relationships import (
     relationship_from_dict,
     relationship_to_dict,
 )
-from awsherlock.registry import RESOURCE_FACTS, service_spec
+from awsherlock.registry import RESOURCE_FACTS, WHOLE_ACCOUNT, service_spec
 from awsherlock.scanner import SERVICES, service_components
 from awsherlock.fact_validation import validate_resource_facts
 
@@ -214,8 +214,6 @@ def capture_snapshot(
     return Snapshot(metadata, results, project_relationships(results), CURRENT_SCHEMA_VERSION)
 
 
-# The same answer in every region, so one collection serves all of them.
-_ACCOUNT_WIDE = ("iam", "s3")
 _REGIONS_AT_ONCE = 4
 
 
@@ -228,8 +226,8 @@ def capture_regions(
     capture: Callable[..., Snapshot] = capture_snapshot,
 ) -> list[Snapshot]:
     """One snapshot per region, collected side by side. Each is complete on its own."""
-    shared = [service for service in services if service in _ACCOUNT_WIDE]
-    regional = [service for service in services if service not in _ACCOUNT_WIDE]
+    shared = [service for service in services if service in WHOLE_ACCOUNT]
+    regional = [service for service in services if service not in WHOLE_ACCOUNT]
     parts = [(contexts[0], shared)] if shared else []
     parts += [(context, regional) for context in contexts] if regional else []
     total = sum(len(names) for _, names in parts)

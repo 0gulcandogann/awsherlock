@@ -61,6 +61,35 @@ def requires_tls(document: object, bucket_arn: str) -> bool:
     return bucket and any(f"{bucket_arn}/".startswith(start) for start in starts)
 
 
+_SOURCE = {"aws:sourcearn", "aws:sourceaccount", "aws:sourceowner"} | {
+    "aws:sourceorgid",
+    "aws:sourceorgpaths",
+}
+
+
+def open_services(document: object) -> list[str]:
+    """AWS services that may use the resource on behalf of anybody.
+
+    A service acts for all of its customers. Only a condition about the source, or about the
+    organization, says for whom it may do so here.
+    """
+    if document is None:
+        return []
+    found = set()
+    for statement in _entries(document):
+        principal, condition = statement.get("Principal"), statement.get("Condition") or {}
+        if statement["Effect"] != "Allow" or not isinstance(principal, dict):
+            continue
+        if not isinstance(condition, dict) or not all(
+            isinstance(keys, dict) for keys in condition.values()
+        ):
+            raise InvalidResponse()
+        keys = {str(key).lower() for keys in condition.values() for key in keys}
+        if not keys & _SOURCE:
+            found.update(text_field(name) for name in _listed(principal.get("Service", [])))
+    return sorted(found)
+
+
 def statements(document: object) -> list[dict]:
     if document is None:
         return []

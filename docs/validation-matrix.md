@@ -3,7 +3,7 @@
 [README](../README.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 86 registered checks: 48 default, six opt-in
+evaluation pipeline. There are 94 registered checks: 51 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
 one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks,
 two opt-in CodePipeline checks and 17 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer. A bounded v0.3.0 live pilot exercised empty RDS and
@@ -105,6 +105,8 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-EC2-009 | `default_rules`: any inbound or outbound rule | `ec2:DescribeSecurityGroups` | Default group as AWS creates it / without rules | Whether anything uses the group is not read |
 | AWSH-EC2-010 | `remote_admin`: the lowest rule about TCP 22 or 3389 and any address allows it | `ec2:DescribeNetworkAcls` | Own ACL that allows everything / that refuses the port first | Default ACLs are left out; security groups are not considered |
 | AWSH-EC2-011 | `ingress` for `0.0.0.0/0` or `::/0` covers a listed port | EC2 bundle | TCP 2375 / a private range, HTTPS, or UDP on a TCP service | Routes, network ACLs and what listens there are not known |
+| AWSH-EC2-012 | `public` snapshot | `ec2:DescribeSnapshots` | Shared with all / private or shared with single accounts | Only public ones are listed, so others are not resources of the scan |
+| AWSH-EC2-013 | `public` image | `ec2:DescribeImages` | Shared with all / private or shared with single accounts | Only public ones are listed; what is in an image is not read |
 
 ## Lambda and Secrets Manager — regional configuration
 
@@ -116,6 +118,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-SECRET-001 | `rotation` is false | Secrets bundle | Rotation disabled / enabled | No rotation execution or secret-value read |
 | AWSH-LAMBDA-004 | `secret_like_names` is not empty | Lambda bundle, and `kms:Decrypt` for variables with a key of your own | Variable `DB_PASSWORD` / `STAGE` or `TOKEN_URL` | Names only; what the variable holds is never kept |
 | AWSH-LAMBDA-005 | Allow `policy` has broad principal and no condition | `lambda:GetPolicy` + Lambda bundle | Principal `*` / an account, a service with its source, the statement of a function URL, or no policy | Policies of versions and aliases are not read |
+| AWSH-LAMBDA-006 | `open_services` is not empty | `lambda:GetPolicy` + Lambda bundle | `s3.amazonaws.com` alone / with `aws:SourceArn`, `aws:SourceAccount` or an organization | Whether the service can act for others at all is not known for each service |
 | AWSH-SECRET-002 | Allow `policy` has broad principal and no condition | `secretsmanager:GetResourcePolicy` + Secrets bundle | Broad Allow principal / restricted principal or confirmed no policy | Conditions/denies not simulated; never retrieve secret values |
 | AWSH-SECRET-003 | Custom-key `encryption` state is not Enabled | `kms:DescribeKey` + Secrets bundle | Custom key Disabled / Enabled or AWS-managed default | Key state only; no decrypt/permission test |
 

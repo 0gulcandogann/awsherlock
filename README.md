@@ -51,7 +51,7 @@ not checked.
 
 | Type | To see |
 | --- | --- |
-| `/scan` | Findings in IAM, S3, EC2, Lambda, Secrets Manager, CloudTrail and KMS. [Fifteen more services](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services) on request |
+| `/scan` | Findings in IAM, S3, EC2, Lambda, Secrets Manager, CloudTrail and KMS. [More services](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services) on request |
 | `/leads` | Findings on one function, server or build that are worse together with its role |
 | `/role NAME` | Everything that meets in one role: who can enter, what it may do, what runs as it and how busy that is |
 | `/evidence 1` | The evidence of a lead in a folder of its own, with a page to hand on |
@@ -126,7 +126,7 @@ AWS's price page. Questions to a model count against your plan, or are billed by
 
 ## When another tool is the better choice
 
-AWSherlock has 86 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
+AWSherlock has 94 checks for AWS and 5 for GitHub Actions. If you need wide coverage or a compliance
 audit, use [Prowler](https://github.com/prowler-cloud/prowler), which listed 662 checks and 50 frameworks
 for AWS in December 2026. AWSherlock is for the question after that: which of these belong together, and
 where do I start?
@@ -136,7 +136,7 @@ somebody could get in.
 
 ## What has been tested
 
-The test suite runs on Linux, Windows and macOS. All 22 services were read on a live account, and what was
+The test suite runs on Linux, Windows and macOS. 22 of the services were read on a live account, and what was
 in use there agreed with the AWS CLI: IAM, S3, EC2, Lambda, KMS and API Gateway. The others, such as RDS,
 DynamoDB, ECS and SQS, answered with empty lists there. Their checks are tested with an
 [AWS emulator](https://github.com/0gulcandogann/awsherlock/blob/main/docs/emulator.md) or scripted answers.

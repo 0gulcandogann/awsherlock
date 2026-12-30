@@ -5,6 +5,7 @@ from ipaddress import ip_address, ip_network
 
 from awsherlock.models import Resource
 from awsherlock.s3_facts import validate_fact
+from awsherlock.services import SERVICES
 from awsherlock.trust_facts import KINDS, LIMITS
 
 IAM_STATEMENT = {
@@ -32,6 +33,7 @@ SCHEMAS = {
     ("ec2", "addresses"): [str],
     ("ec2", "encrypted"): bool,
     ("ec2", "name"): str,
+    ("ec2", "public"): bool,
     ("efs", "name"): str,
     ("ec2", "ebs_default_encryption"): bool,
     ("ec2", "flow_logs"): bool,
@@ -41,6 +43,7 @@ SCHEMAS = {
     ("lambda", "role_policies"): [str],
     ("lambda", "secret_like_names"): [str],
     ("lambda", "policy"): [RESOURCE_STATEMENT],
+    ("lambda", "open_services"): [str],
     ("lambda", "runtime"): {
         "name": str,
         "deprecated": bool,
@@ -89,12 +92,20 @@ SCHEMAS = {
     ("eks", "public_endpoint"): {"public": bool, "cidrs": [str]},
     ("eks", "audit_log"): bool,
     ("sqs", "policy"): [RESOURCE_STATEMENT],
+    ("sqs", "open_services"): [str],
     ("sqs", "encrypted"): bool,
     ("sns", "policy"): [RESOURCE_STATEMENT],
+    ("sns", "open_services"): [str],
     ("apigateway", "open_routes"): [str],
     ("apigateway", "unlogged_stages"): [str],
     ("efs", "encrypted"): bool,
     ("accessanalyzer", "external_analyzer"): bool,
+}
+SCHEMAS |= {
+    (service.identifier, name): fact.shape
+    for service in SERVICES
+    for facts in service.facts.values()
+    for name, fact in facts.items()
 }
 _RECORDER_STATES = {"none", "stopped", "failing", "partial", "all"}
 _PULL_REQUEST_ACCESS = {"none", "open", "unfiltered", "filtered", "approval"}

@@ -153,6 +153,7 @@ def lambda_missing_fact_issue(
         "runtime": "ManagedRuntime (images/unknown runtimes not scanned)",
         "secret_like_names": "FunctionVariables",
         "policy": "GetPolicy",
+        "open_services": "GetPolicy",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -204,6 +205,7 @@ def ec2_missing_fact_issue(
         "flow_logs": "describe_flow_logs",
         "default_rules": "describe_security_groups",
         "remote_admin": "describe_network_acls",
+        "public": "describe_snapshots",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -432,6 +434,9 @@ def finalize_resource_selection(report: Report) -> None:
 _ADDED_LATER = {
     ("s3", "bucket", "tls_only"): "GetBucketPolicy",
     ("s3", "bucket", "public_acl"): "GetBucketAcl",
+    ("lambda", "function", "open_services"): "GetPolicy",
+    ("sqs", "queue", "open_services"): "GetQueueAttributes",
+    ("sns", "topic", "open_services"): "GetTopicAttributes",
     ("cloudtrail", "trail", "kms_encrypted"): "TrailEncryption",
     ("rds", "db-instance", "minor_upgrades"): "DescribeDBInstances",
     ("rds", "db-instance", "zones"): "DescribeDBInstances",

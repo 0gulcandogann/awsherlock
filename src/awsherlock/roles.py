@@ -20,6 +20,7 @@ from awsherlock.escalation import (
 from awsherlock.leads import BROAD_IAM_CHECKS
 from awsherlock.load.models import Measurement
 from awsherlock.load.rules import evaluate
+from awsherlock.services import SERVICES
 from awsherlock.models import Finding, RelationshipType, Resource, Severity
 from awsherlock.trust_facts import (
     ACCOUNT,
@@ -66,6 +67,9 @@ _KINDS = {
     ("codepipeline", "pipeline"): "pipeline",
     ("bedrock", "agent"): "agent",
 }
+for _service in SERVICES:
+    _KINDS |= {(_service.identifier, kind): word for kind, word in _service.kinds.items()}
+    _EXPOSED |= {check.identifier: check.entrance for check in _service.checks if check.entrance}
 _RUNS_ROLES = ("lambda", "ec2", "ecs", "codebuild")
 
 

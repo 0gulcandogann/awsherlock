@@ -147,8 +147,8 @@ creates no roles and attaches no policies.
 ### Choose services
 
 `/scan` reads the seven default services: `iam`, `s3`, `ec2`, `lambda`, `secretsmanager`, `cloudtrail` and
-`kms`, and says which ones it did not read. `/scan all` reads all 22. Name some to read only those:
-`/scan iam,ecs,sqs`. The menu lists them. In CI it is `scan --services all`.
+`kms`, and says which ones it did not read. `/scan all` reads all 25. Name some to read only those:
+`/scan iam,ecs,sqs`. The menu lists them, and [More services](services.md) describes the newer ones. In CI it is `scan --services all`.
 
 ## Reading the results
 
@@ -204,7 +204,7 @@ it shows the account, the model and what is known so far.
 | Type | To |
 | --- | --- |
 | `/demo` | Look around in an example account, without AWS and without cost |
-| `/scan`, `/scan all`, `/scan iam,lambda` | Scan the seven default services, all 22, or those you name, read-only. Without a region it asks for one |
+| `/scan`, `/scan all`, `/scan iam,lambda` | Scan the seven default services, all 25, or those you name, read-only. Without a region it asks for one |
 | `/findings`, `/findings high s3` | List findings, most severe first. Each word is a severity, a service, a region, `global`, a check, or a part of a resource name. What the internet may reach comes first within a severity, and more than five findings of one check share a row: type its number to see them |
 | `/leads` | List related findings worth reviewing together, such as a public function whose role can do nearly everything or could make itself administrator |
 | `/evidence 1`, or `/evidence` for the open lead | [Save its evidence](#hand-a-lead-on) in a new folder |
@@ -917,10 +917,12 @@ effective-permission decisions. No live agent is executed during scanning.
 `AWS_DEFAULT_REGION` or your profile region). It checks internet-wide SSH, RDP,
 and common database ports; IMDSv1; public IPv4/global IPv6 addresses; and EBS
 encryption. IPv4/IPv6 CIDRs, port ranges, and protocol -1 are supported. SSH uses
-TCP; RDP/database checks include TCP/UDP. Database ports: 1433, 1521, 3306, 5432,
-6379, 9042, 9200, 27017. Routing, NACLs, and application exposure are not assessed.
+TCP; RDP/database checks include TCP/UDP. Database ports: 1433, 1434, 1521, 2483, 2484, 3306, 5432, 5439, 5984,
+6379, 7000, 7001, 9042, 9160, 9200, 9300, 11211, 27017, 27018, 50000. Snapshots and images of the account are listed
+only if every AWS account can copy them. Routing, NACLs, and application exposure are not assessed.
 Required reads: `ec2:DescribeSecurityGroups`, `ec2:DescribeInstances`,
-`ec2:DescribeVolumes`, and `iam:GetInstanceProfile` to connect an instance to its role.
+`ec2:DescribeVolumes`, `ec2:DescribeSnapshots`,
+`ec2:DescribeSnapshotAttribute` for those that AWS lists as public, `ec2:DescribeImages`, and `iam:GetInstanceProfile` to connect an instance to its role.
 Missing region or permissions are visible errors.
 If a discovered resource has invalid ingress, metadata, address or encryption
 data, its valid facts remain evaluable while the affected `AWSH-EC2` checks
@@ -1117,7 +1119,9 @@ Run `/scan config,ecr,ecs,eks,sqs,sns,apigateway,efs,accessanalyzer`, or only th
 | AWSH-EKS-002 | Cluster keeps no audit log | MEDIUM |
 | AWSH-SQS-001 | Queue policy allows everybody | HIGH |
 | AWSH-SQS-002 | Messages in the queue are not encrypted | MEDIUM |
+| AWSH-SQS-003 | The policy of the queue lets an AWS service use it without a condition about the source | MEDIUM |
 | AWSH-SNS-001 | Topic policy allows everybody | HIGH |
+| AWSH-SNS-002 | The policy of the topic lets an AWS service use it without a condition about the source | MEDIUM |
 | AWSH-APIGW-001 | API routes answer without authorization | MEDIUM |
 | AWSH-APIGW-002 | API stage keeps no access log | LOW |
 | AWSH-EFS-001 | EFS file system is not encrypted | MEDIUM |
@@ -1173,6 +1177,13 @@ The policy of a function says who outside its role may call it. `AWSH-LAMBDA-005
 without a condition. The statement AWS writes for a function URL has a condition and is not one of these; an open URL is
 `AWSH-LAMBDA-001`. Only the policy of the function itself is read, not those of its versions and aliases.
 
+### Services that act for somebody
+
+A policy of a function, queue or topic can let an AWS service in, such as S3. The service does what any customer of AWS
+asks for, so without a condition about the source somebody else can make it act here, for example with a bucket of their
+own. `AWSH-LAMBDA-006`, `AWSH-SQS-003` and `AWSH-SNS-002` find such statements. `aws:SourceArn`, `aws:SourceAccount`,
+`aws:SourceOwner` and the keys for organizations count as an answer.
+
 ### Check IDs for the remaining services
 
 | Check | Finding trigger | Severity |
@@ -1203,11 +1214,14 @@ without a condition. The statement AWS writes for a function URL has a condition
 | AWSH-EC2-009 | Default security group of a VPC has inbound or outbound rules, as AWS creates it | LOW |
 | AWSH-EC2-010 | Network ACL lets any address reach TCP port 22 or 3389. The lowest rule that fits decides. Default ACLs are left out, because AWS creates them open | LOW |
 | AWSH-EC2-011 | Security group opens a port of an internal service to everybody: FTP, Telnet, RPC, SMB, LDAP, rexec, rlogin, rsh, rsync, NFS, ZooKeeper, Docker, etcd, Kibana, VNC, WinRM, Kubernetes, Hadoop or Kafka. Rules for all ports are left to AWSH-EC2-001 to 003 | HIGH |
+| AWSH-EC2-012 | A snapshot of a volume can be copied by every AWS account | HIGH |
+| AWSH-EC2-013 | A machine image of the account can be started by every AWS account | HIGH |
 | AWSH-LAMBDA-001 | Function URL authentication is NONE | HIGH |
 | AWSH-LAMBDA-002 | Execution role directly has AWS AdministratorAccess or PowerUserAccess | HIGH |
 | AWSH-LAMBDA-003 | Managed runtime is deprecated in the bundled catalogue | MEDIUM |
 | AWSH-LAMBDA-004 | A variable of the function has a name that looks like a secret | HIGH |
 | AWSH-LAMBDA-005 | The function's own policy lets every AWS account call it, without a condition | HIGH |
+| AWSH-LAMBDA-006 | The function's policy lets an AWS service call it without a condition about the source | MEDIUM |
 | AWSH-SECRET-001 | Automatic rotation is disabled | MEDIUM |
 | AWSH-SECRET-002 | Resource policy allows a broad principal without a condition | HIGH |
 | AWSH-SECRET-003 | Custom encryption KMS key is not Enabled | MEDIUM |

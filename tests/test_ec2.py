@@ -112,6 +112,8 @@ def context():
             {"FlowLogs": [{"ResourceId": "vpc-test", "FlowLogStatus": "ACTIVE"}]}
         ],
         "describe_network_acls": [{"NetworkAcls": []}],
+        "describe_snapshots": [{"Snapshots": []}],
+        "describe_images": [{"Images": []}],
     }
     session.client.return_value.get_ebs_encryption_by_default.return_value = {
         "EbsEncryptionByDefault": True
@@ -142,7 +144,7 @@ def test_denied(context):
         "UnauthorizedOperation"
     )
     result = collect_ec2(context)
-    assert len(result.issues) == 5
+    assert len(result.issues) == 7
     assert [item.resource_type for item in result.resources] == ["regional-settings"]
     assert all(issue.message == "AccessDenied" for issue in result.issues)
 

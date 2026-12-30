@@ -26,6 +26,7 @@ from awsherlock.investigation_models import (
 )
 from awsherlock.leads import investigation_leads
 from awsherlock.models import RelationshipType, ResourceRef
+from awsherlock.registry import WHOLE_ACCOUNT
 from awsherlock.snapshot import Snapshot
 
 # Exact existing observed-statement codes and their supporting predicates.
@@ -321,7 +322,7 @@ def build_investigations(
     # historical Evidence Pack projection. Raw messages never leave this boundary.
     rows = []
     for row in report.coverage:
-        region = None if row["service"] in {"iam", "s3"} else snapshot.metadata.region
+        region = None if row["service"] in WHOLE_ACCOUNT else snapshot.metadata.region
         issues = coverage_issue_rows(row["account_id"], region, row["service"], row["issues"])
         rows.append(
             {
