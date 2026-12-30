@@ -23,9 +23,8 @@ PAPER = "#ECEDE7"
 SCRIPT = (
     ("/demo", 3400),
     ("/leads", 2600),
-    ("/cicd", 3600),
-    ("/findings", 900),
-    ("/fix 3", 4200),
+    ("/role example-webhook-role", 5200),
+    ("/fix 1", 4200),
 )
 Cells = list[list[tuple[str, str, str | None, bool]]]
 

@@ -25,6 +25,7 @@ from awsherlock.fixes import Call, Fix
 from awsherlock.load.models import LoadFinding, Measurement
 from awsherlock.load.rules import number as number_text, shown_trend, sparkline, trends
 from awsherlock.models import Finding, Severity
+from awsherlock.roles import RIGHTS, RoleStory, Way
 from awsherlock.scanner import SERVICES
 from awsherlock.workflows.links import RoleLink, is_lead, reached_roles
 from awsherlock.workflows.models import WorkflowFinding, WorkflowReport
@@ -53,6 +54,11 @@ _STYLES = {
 PAGE = 20
 _GAPS = 8  # Shown at once by /coverage, which explains each in several lines.
 WIDE = 124  # From this width on, pages use columns.
+_WAYS = 8  # A role can run a hundred functions.
+_NOT_TRIED = (
+    "● begins outside. This is read from settings and not tried: networks, conditions and "
+    "approvals may still stop somebody."
+)
 
 
 @dataclass(frozen=True)
@@ -106,6 +112,11 @@ class WorkflowItem:
 @dataclass(frozen=True)
 class PathItem:
     path: Path
+
+
+@dataclass(frozen=True)
+class RoleItem:
+    story: RoleStory
 
 
 @dataclass(frozen=True)
@@ -773,6 +784,96 @@ def path_view(item: PathItem) -> RenderableType:
     )
 
 
+def _outside(number: int) -> str:
+    return f"{count(number, 'way')} from outside" if number else "no way from outside"
+
+
+def roles_view(items: list[RoleItem], *, start: int = 0) -> RenderableType:
+    """Roles with the ones first where ways from outside lead to strong rights."""
+    if not items:
+        return section("Roles", Text("There are no roles in this scan.", style=MUTED))
+    table = Table.grid(padding=(0, 2, 0, 0))
+    table.add_column(justify="right", style=MUTED, min_width=3)
+    table.add_column(style=INK, overflow="fold")
+    wide = Table.grid(padding=(0, 3, 0, 0))
+    wide.add_column(justify="right", style=MUTED, width=3)
+    for _ in range(4):
+        wide.add_column(overflow="fold")
+    wide.add_row("", *(Text(name, style=MUTED) for name in ("Role", "Rights", "Outside", "Runs")))
+    for number, item in enumerate(items[start : start + PAGE], start + 1):
+        story = item.story
+        both = story.strong and story.open_ways > 0
+        name = Text(safe(story.name), style=f"bold {INK}")
+        rights = Text(RIGHTS[story.rights].rstrip("."), style=INK if story.strong else MUTED)
+        outside = Text(_outside(story.open_ways), style=ALERT if both else MUTED)
+        runs = Text(count(len(story.workloads), "workload"), style=MUTED)
+        table.add_row(
+            str(number), Text.assemble(name, "\n", rights, "\n", outside, ("  ", MUTED), runs)
+        )
+        wide.add_row(str(number), name, rights, outside, runs)
+    left = len(items) - start - PAGE
+    hint = "Type a number to open one, or /role and a name."
+    if left > 0:
+        hint = f"{left} more. Type /more to continue, or a number to open one."
+    return section("Roles", Wide(table, wide), Text(f"\n{hint}", style=MUTED))
+
+
+def _ways(title: str, ways: Sequence[Way], nothing: str) -> list[RenderableType]:
+    """Who or what acts with a role. A red dot marks what begins outside."""
+    head = Text(f"\n{title}", style=MUTED)
+    if not ways:
+        return [head, Text(nothing, style=INK)]
+    table = Table.grid(padding=(0, 1, 0, 0))
+    table.add_column(width=1)
+    table.add_column(style=INK, overflow="fold")
+    ordered = sorted(ways, key=lambda way: not way.open)
+    for way in ordered[:_WAYS]:
+        mark = Text("●", style=ALERT) if way.open else Text("–", style=MUTED)
+        table.add_row(mark, Text(safe(way.text)))
+    rest = [Text(f"and {len(ways) - _WAYS} more", style=MUTED)] if len(ways) > _WAYS else []
+    return [head, table, *rest]
+
+
+def role_view(story: RoleStory, items: list[FindingItem], *, can_scan: bool) -> RenderableType:
+    """Everything that meets in one role, and what to do about it first."""
+    entrances = story.entrances
+    unknown = "This scan does not have its trust policy. A new scan reads it."
+    urgent = story.strong and story.open_ways > 0
+    parts: list[RenderableType] = [
+        Text(story.advice, style=f"bold {ALERT}" if urgent else INK),
+        split(
+            [
+                *_ways(
+                    "Who can enter",
+                    entrances or (),
+                    unknown if entrances is None else "Nobody: its trust policy lets nobody in.",
+                ),
+                *_ways("What runs as it", story.workloads, "Nothing in this scan."),
+            ],
+            [
+                *_paragraph("What it may do", RIGHTS[story.rights]),
+                *_list("", list(story.abilities))[1:],
+                *_list("How busy", list(story.load)),
+            ],
+        ),
+    ]
+    if items:
+        table = _stacked()
+        for number, item in enumerate(items[:PAGE], 1):
+            body = Text(safe(item.finding.title), style=INK)
+            body.append(f"\n{safe(item.resource)}  {safe(item.finding.id)}", style=MUTED)
+            table.add_row(str(number), label(item.finding.severity), body)
+        parts += [Text("\nFindings", style=MUTED), table]
+        way = Text("\nType a number to open one, or ", style=MUTED)
+        way.append("/fix 1", style=f"bold {PURPLE}").append(" for its commands.")
+        parts.append(way)
+    missing = [entry for entry in story.missing if can_scan or not entry.startswith("/scan")]
+    if missing:
+        parts += _list("Not looked at yet", missing)
+    parts.append(Text(f"\n{_NOT_TRIED}", style=MUTED))
+    return detail("Role", safe(story.name), *parts)
+
+
 def changes_view(changes: list[dict], since: str) -> RenderableType:
     """What a newer scan shows that an older one did not, and the other way round."""
     groups = (
@@ -950,6 +1051,9 @@ def lead_view(item: LeadItem, investigation: dict) -> RenderableType:
         return [entry["text"] for entry in investigation[name]]
 
     resources = ", ".join(entry["resource_id"] for entry in investigation["resources"])
+    role = next(
+        (entry for entry in investigation["resources"] if entry["resource_type"] == "role"), None
+    )
     return detail(
         "Lead",
         safe(investigation["title"]),
@@ -972,7 +1076,16 @@ def lead_view(item: LeadItem, investigation: dict) -> RenderableType:
                 *_list("Unknown", texts("unknown")),
                 *_list("What to do", texts("recommended_actions")),
                 Text.assemble(
-                    ("\n/evidence", f"bold {PURPLE}"), (" saves it for somebody else.", MUTED)
+                    *(
+                        (
+                            (f"\n/role {safe(role['resource_id'])}", f"bold {PURPLE}"),
+                            (" shows who can enter it and what else runs as it.", MUTED),
+                        )
+                        if role
+                        else ()
+                    ),
+                    ("\n/evidence", f"bold {PURPLE}"),
+                    (" saves it for somebody else.", MUTED),
                 ),
             ],
         ),

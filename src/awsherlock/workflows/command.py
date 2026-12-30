@@ -1,4 +1,4 @@
-"""`awsherlock cicd` for CI: the findings in workflow files as JSON."""
+"""`awsherlock cicd` for CI: the findings in workflow files as JSON or SARIF."""
 
 from collections.abc import Sequence
 import json
@@ -12,14 +12,14 @@ from awsherlock.agent.session import AgentError, AgentSession, Scan
 from awsherlock.aws.session import SessionError
 from awsherlock.leads import investigation_leads
 from awsherlock.models import Severity
+from awsherlock.sarif import render_workflow_sarif
 from awsherlock.terminal import note, problem
 from awsherlock.workflows.links import report_to_dict
-from awsherlock.workflows.models import WorkflowReport
+from awsherlock.workflows.models import PIPELINES, WorkflowReport
 from awsherlock.workflows.reader import WorkflowError
 from awsherlock.workflows.rules import scan_repository
 
 AWS_SERVICES = ["iam", "codebuild", "codepipeline"]
-_PIPELINE_SERVICES = {"codebuild", "codepipeline"}
 
 
 def _aws_findings(scans: Sequence[Scan]) -> list:
@@ -27,7 +27,7 @@ def _aws_findings(scans: Sequence[Scan]) -> list:
         finding
         for scan in scans
         for finding in scan.report.findings
-        if finding.service in _PIPELINE_SERVICES
+        if finding.service in PIPELINES
     ]
 
 
@@ -57,6 +57,7 @@ def run_cicd(
     regions: Sequence[str] | None = None,
     expect_account: str | None = None,
     fail_on: str | None = None,
+    output: str = "json",
 ) -> int:
     """Scan workflow files, and AWS too when a profile or region is given."""
     try:
@@ -82,7 +83,10 @@ def run_cicd(
     except OSError:
         problem("Could not read that folder.")
         return 1
-    typer.echo(json.dumps(_document(report, scans), indent=2, sort_keys=True))
+    if output == "sarif":
+        typer.echo(render_workflow_sarif(report, [scan.report for scan in scans]), nl=False)
+    else:
+        typer.echo(json.dumps(_document(report, scans), indent=2, sort_keys=True))
     severities = [finding.severity for finding in report.findings]
     severities += [finding.severity for finding in _aws_findings(scans)]
     order = list(Severity)

@@ -6,7 +6,7 @@ different places meet in the same role.
 
 ![In the demo account, a workflow that runs a pull request's code and a function with a public URL both run as example-webhook-role, which has AdministratorAccess. The function also refused 16,060 requests in 7 days.](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/chain.png)
 
-This is the account of `awsherlock --demo`. Its deploy workflow runs the code of any pull request and
+This is the account of `awsherlock --demo`, and `/role example-webhook-role` shows it on one page. Its deploy workflow runs the code of any pull request and
 enters `example-webhook-role`, which is an administrator. A Lambda function with a public URL runs as the
 same role, and it has started to turn requests away. In a list of findings these are separate lines.
 Together they say that the role is the first thing to fix.
@@ -25,13 +25,14 @@ pipx install awsherlock
 awsherlock --demo
 ```
 
-![The demo account: /demo says where to begin and lists eight findings, /leads joins those that belong together, /cicd shows a workflow that enters an administrator role, and /fix 3 writes the commands that correct it](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/demo.gif)
+![The demo account: /demo says where to begin and lists eight findings, /leads joins those that belong together, /role shows two ways from outside into an administrator role, and /fix 1 writes the commands that correct it](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/demo.gif)
 
 The account is invented. Look around in it with these:
 
 ```text
-/fix
 /leads
+/role example-webhook-role
+/fix 1
 /cicd
 /load
 ```
@@ -51,6 +52,7 @@ not checked.
 | --- | --- |
 | `/scan` | Findings in IAM, S3, EC2, Lambda, Secrets Manager, CloudTrail and KMS. [Fifteen more services](https://github.com/0gulcandogann/awsherlock/blob/main/docs/reference.md#choose-services) on request |
 | `/leads` | Findings on one function, server or build that are worse together with its role |
+| `/role NAME` | Everything that meets in one role: who can enter, what it may do, what runs as it and how busy that is |
 | `/evidence 1` | The evidence of a lead in a folder of its own, with a page to hand on |
 | `/paths` | Users, roles and groups that could make themselves an administrator |
 | `/cicd` | Who can start your GitHub workflows, and the AWS role each one enters |
@@ -70,6 +72,7 @@ finding of high severity or above, and with 1 if something could not be read:
 ```bash
 awsherlock scan --profile production --fail-on high > findings.json
 awsherlock cicd . --fail-on high > pipelines.json
+awsherlock cicd . --output sarif > pipelines.sarif
 ```
 
 ## Fixes you run yourself
@@ -143,6 +146,9 @@ disappear and come back in tests only. It has no leads either, so `/evidence` wa
 demo data. The commands of `/fix` ran on the emulator only. Codex answered real questions about the demo data
 and met a `/goal` there in one round; going on for more rounds was tried with stand-ins. Claude Code answered
 one real question. Kiro is untested.
+
+`/role`, the checks of trust policies and the one for secrets in variables of functions were tried on the emulator
+and the demo data, not on a live account yet.
 
 If you use one of those services, a scan of yours is worth more than another test of ours. Is a result
 wrong or missing? [Tell us](https://github.com/0gulcandogann/awsherlock/issues/new?template=wrong-result.yml),

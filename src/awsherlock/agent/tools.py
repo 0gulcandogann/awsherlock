@@ -209,6 +209,38 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         document["paths"] = document["paths"][:PAGE_SIZE]
         return _json(document)
 
+    def get_role(name: str | None = None) -> str:
+        """Get who can enter a role, what it may do, what runs as it and how busy that is.
+
+        Joins every scan of this session with the workflow files and the load if they are known.
+        "open" marks a way that begins outside. Read from settings, not tried. Needs a scan of iam;
+        add lambda, ec2, ecs and codebuild for what runs as the role.
+
+        Args:
+            name: The name or ARN of the role. Omit it to list the roles, the riskiest first.
+        """
+        from awsherlock.roles import named, role_stories
+
+        report = session.workflows() if session.workflow_root is not None else None
+        stories = role_stories(list(session.scans.values()), report, session.loads.values())
+        if not stories:
+            raise AgentError("No scan has roles yet. Scan iam first.")
+        found = named(stories, name) if name else []
+        if name and not found:
+            raise AgentError("No role has that name. Call get_role without a name to list them.")
+        if len(found) == 1:
+            return _json(found[0].to_dict())
+        rows = [
+            {
+                "role": story.name,
+                "open_ways": story.open_ways,
+                "workloads": len(story.workloads),
+                "rights": story.rights,
+            }
+            for story in found or stories
+        ]
+        return _json({"roles": rows[:PAGE_SIZE], "total": len(rows)})
+
     def get_investigation(scan_id: str, lead_id: str) -> str:
         """Get what is observed, inferred and unknown for one lead, and what to do next.
 
@@ -314,6 +346,7 @@ def build_tools(session: AgentSession) -> list[Callable[..., str]]:
         get_fix,
         list_leads,
         list_paths,
+        get_role,
         get_investigation,
         get_coverage,
         describe_check,

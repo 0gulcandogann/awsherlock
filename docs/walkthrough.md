@@ -11,7 +11,7 @@ Or `pipx install awsherlock`, then `awsherlock`.
 
 Before an audience: make the terminal at least 150 columns wide, choose `/theme dark` or `/theme light`
 for the room, and go through it once. `/new` brings back an empty first page. If you have kept sessions of
-a real account, leave out part 7: the list shows your own questions and profile names.
+a real account, leave out part 8: the list shows your own questions and profile names.
 
 ## 1. A list is not an answer
 
@@ -52,18 +52,26 @@ second way to the same administrator, and it begins outside of AWS. Only the wor
 The function behind the URL refused 16,060 requests in seven days and reached its limit. Whoever corrects
 the role should know that something runs there. In a real account these numbers come from CloudWatch.
 
-## 5. Correct what the three have in common
+## 5. All of it on one page
 
 ```text
-/findings
-/fix 3
+/role example-webhook-role
+```
+
+The scan, the workflow file and the load each knew a part. Here they meet: two ways from outside, an administrator, and
+sixteen thousand refused requests. The red dots begin outside. The first sentence says what helps for every way in.
+
+## 6. Correct what the three have in common
+
+```text
+/fix 1
 /copy
 ```
 
 The commands detach the policy, with a look at what uses the role first and a way back after. `/copy` puts
 them on the clipboard. AWSherlock runs none of them.
 
-## 6. What else is known
+## 7. What else is known
 
 ```text
 /cis
@@ -75,7 +83,7 @@ them on the clipboard. AWSherlock runs none of them.
 `/coverage` says what could not be read, why, and which permission is missing. The report is one HTML file
 that works offline.
 
-## 7. Go on tomorrow
+## 8. Go on tomorrow
 
 ```text
 /keep on

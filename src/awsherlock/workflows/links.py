@@ -4,6 +4,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from awsherlock.agent.session import Scan
+from awsherlock.escalation import (
+    ADMINISTRATOR,
+    NARROW,
+    NEARLY_EVERYTHING,
+    POSSIBLE_ADMINISTRATOR,
+    role_rights,
+)
 from awsherlock.leads import BROAD_IAM_CHECKS
 from awsherlock.workflows.models import RoleUse, WorkflowFinding, WorkflowReport
 
@@ -11,6 +18,11 @@ UNKNOWN = "unknown"  # The file does not name the role.
 NOT_SCANNED = "not scanned"
 BROAD = "broad"
 NO_SIGNAL = "no broad policy found"
+_MAY = {
+    ADMINISTRATOR: "may do everything in the account",
+    NEARLY_EVERYTHING: "may do nearly everything",
+    POSSIBLE_ADMINISTRATOR: "could make itself an administrator",
+}
 
 
 @dataclass(frozen=True)
@@ -18,6 +30,7 @@ class RoleLink:
     use: RoleUse
     state: str
     checks: tuple[str, ...] = ()
+    rights: str = NARROW  # By all its policies together, see escalation.role_rights.
 
     @property
     def role_name(self) -> str:
@@ -28,10 +41,9 @@ class RoleLink:
             return "signs in to an AWS role the file does not name"
         text = f"enters AWS role {self.role_name}"
         if self.state == BROAD:
-            wide = (
-                "AdministratorAccess" if "AWSH-IAM-001" in self.checks else "wildcard permissions"
-            )
-            return f"{text}, which has {wide}"
+            if "AWSH-IAM-001" in self.checks:
+                return f"{text}, which has AdministratorAccess"
+            return f"{text}, which {_MAY.get(self.rights, 'has wildcard permissions')}"
         if self.state == NOT_SCANNED:
             return f"{text}, which is not in an AWS scan yet"
         return f"{text}; no broad policy was found on it"
@@ -41,6 +53,7 @@ class RoleLink:
             **self.use.to_dict(),
             "aws_state": self.state,
             "aws_checks": list(self.checks),
+            "aws_rights": None if self.state in (UNKNOWN, NOT_SCANNED) else self.rights,
             "summary": self.describe(),
         }
 
@@ -48,14 +61,19 @@ class RoleLink:
 def link_roles(report: WorkflowReport, scans: Iterable[Scan] = ()) -> list[RoleLink]:
     """A role ARN must match exactly. Nothing is guessed from names."""
     known: dict[str, set[str]] = {}
+    rights: dict[str, str] = {}
     for scan in scans:
+        rights |= role_rights(scan.snapshot)
         collection = scan.snapshot.services.get("iam")
+        reported: dict[str | None, set[str]] = {}
+        for finding in scan.report.findings:
+            if finding.id in BROAD_IAM_CHECKS:
+                reported.setdefault(finding.resource_arn, set()).add(finding.id)
         for resource in collection.resources if collection else ():
             if resource.resource_type == "role" and resource.resource_arn:
-                known.setdefault(resource.resource_arn, set())
-        for finding in scan.report.findings:
-            if finding.id in BROAD_IAM_CHECKS and finding.resource_arn in known:
-                known[finding.resource_arn].add(finding.id)
+                checks = known.setdefault(resource.resource_arn, set())
+                for arn in (resource.resource_arn, *resource.data.get("attached", ())):
+                    checks |= reported.get(arn, set())
     links = []
     for use in report.roles:
         if use.role_arn is None:
@@ -64,7 +82,9 @@ def link_roles(report: WorkflowReport, scans: Iterable[Scan] = ()) -> list[RoleL
             links.append(RoleLink(use, NOT_SCANNED))
         else:
             checks = tuple(sorted(known[use.role_arn]))
-            links.append(RoleLink(use, BROAD if checks else NO_SIGNAL, checks))
+            strength = rights.get(use.role_arn, NARROW)
+            state = BROAD if checks or strength != NARROW else NO_SIGNAL
+            links.append(RoleLink(use, state, checks, strength))
     return links
 
 

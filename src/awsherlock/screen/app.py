@@ -39,6 +39,7 @@ from awsherlock.aws.profiles import list_profiles
 from awsherlock.aws.sdk import boto3
 from awsherlock.branding import terminal_text
 from awsherlock.load.models import Measurement
+from awsherlock.roles import RIGHTS
 from awsherlock.screen import cards, complete, night, recall, sessions, surroundings, theme, views
 from awsherlock.screen.cards import Rim
 from awsherlock.screen.commands import COMMANDS
@@ -104,6 +105,7 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
             | views.WorkflowItem
             | views.LoadItem
             | views.PathItem
+            | views.RoleItem
             | views.PlanItem
         ] = []
         self.previous: list[Scan] = []  # The scans before the ones on the page.
@@ -158,6 +160,7 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
             "/leads": self.command_leads,
             "/evidence": self.command_evidence,
             "/coverage": self.command_coverage,
+            "/role": self.command_role,
             "/paths": self.command_paths,
             "/cis": self.command_cis,
             "/fix": self.command_fix,
@@ -535,6 +538,8 @@ class HarnessApp(Working, Looking, Keeping, Settings, Asking, App[str]):
             )
             found = [(word, views.count(number, "finding")) for word, number in counts.items()]
             found += [(name, "region") for name in sorted(views.scanned(self.scans)[1])]
+        elif command == "/role" and self.scans:
+            found = [(story.name, RIGHTS[story.rights]) for story in self.stories()]
         elif command == "/coverage":
             partial = {row["service"]: "" for row in self._coverage() if row["issues"]}
             found = list(partial.items())

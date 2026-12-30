@@ -16,6 +16,7 @@ GROUPS = (
                 "/findings",
                 "Findings by severity; add high, a service, a region or a part of a name",
             ),
+            ("/role", "Who can enter a role, what it may do and what runs as it"),
             ("/paths", "How an identity could make itself administrator"),
             ("/cicd", "Who can start your pipelines; add a repository folder"),
             ("/load", "What is growing, near a limit or unable to scale"),

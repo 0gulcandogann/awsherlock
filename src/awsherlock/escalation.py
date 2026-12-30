@@ -270,21 +270,40 @@ def _identities(resources: list[Resource]) -> tuple[list[Resource], dict[int, _P
     return identities, {id(item): _Policies(item, documents) for item in identities}
 
 
-def powerful_roles(snapshot: Snapshot) -> frozenset[str]:
-    """ARNs of roles that may do nearly everything, or could make themselves administrator."""
+# How much a role may do, by all its policies together.
+ADMINISTRATOR = "administrator"
+NEARLY_EVERYTHING = "nearly everything"
+POSSIBLE_ADMINISTRATOR = "possible administrator"
+WILDCARDS = "wildcards"
+NARROW = "narrow"
+
+
+def role_rights(snapshot: Snapshot) -> dict[str, str]:
+    """For the ARN of every role the strongest of the words above that fits."""
     collection = snapshot.services.get("iam")
     if collection is None:
-        return frozenset()
+        return {}
     identities, policies = _identities(collection.resources)
-    roles = [item for item in identities if item.resource_type == "role" and item.resource_arn]
-    wide = {
-        item.resource_arn
-        for item in roles
-        if policies[id(item)].administrator or policies[id(item)].nearly_everything
-    }
-    return frozenset(
-        wide | {path.identity.resource_arn for path in escalation_paths(snapshot).found}
-    )
+    paths = {path.identity.resource_arn for path in escalation_paths(snapshot).found}
+    found = {}
+    for item in identities:
+        if item.resource_type != "role" or item.resource_arn is None:
+            continue
+        own = policies[id(item)]
+        if own.administrator:
+            found[item.resource_arn] = ADMINISTRATOR
+        elif own.nearly_everything:
+            found[item.resource_arn] = NEARLY_EVERYTHING
+        elif item.resource_arn in paths:
+            found[item.resource_arn] = POSSIBLE_ADMINISTRATOR
+        else:
+            found[item.resource_arn] = NARROW
+    return found
+
+
+def powerful_roles(snapshot: Snapshot) -> frozenset[str]:
+    """ARNs of roles that may do nearly everything, or could make themselves administrator."""
+    return frozenset(arn for arn, rights in role_rights(snapshot).items() if rights != NARROW)
 
 
 def escalation_paths(snapshot: Snapshot) -> Paths:

@@ -148,8 +148,10 @@ def walk(command: list[str], env: dict[str, str]) -> Iterator[str]:
     page.see("update-function-url-config", PROMPT)
     page.enter("/cicd")
     page.see("example-webhook-role", PROMPT)
+    page.enter("/role webhook")
+    page.see("ways from outside lead to these rights", PROMPT)
     page.leave()
-    yield "shows a lead and its correction with --demo alone"
+    yield "shows a lead, its correction and its role with --demo alone"
 
     nowhere = {name: text for name, text in env.items() if name != "AWS_DEFAULT_REGION"}
     page = Page([*command, "--demo"], nowhere, cwd=env["HOME"])

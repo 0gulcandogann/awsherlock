@@ -86,6 +86,22 @@ def test_exit_codes(repository, tmp_path):
         assert run(repository, *bad).exit_code == 2
 
 
+def test_sarif_names_the_file_and_the_line(repository, aws):
+    result = run(repository, "--output", "sarif", "--fail-on", "high")
+    assert result.exit_code == 3
+    (part,) = json.loads(result.stdout)["runs"]
+    rules = {rule["id"] for rule in part["tool"]["driver"]["rules"]}
+    assert all(entry["ruleId"] in rules for entry in part["results"])
+    place = part["results"][0]["locations"][0]["physicalLocation"]
+    assert place["artifactLocation"]["uri"] == ".github/workflows/deploy.yml"
+    assert place["region"]["startLine"] > 1 and part["properties"]["incomplete"] is False
+    write(repository, "on: [", "broken.yml")
+    result = run(repository, "--output", "sarif", "--regions", "eu-west-1")
+    (part,) = json.loads(result.stdout)["runs"]
+    assert part["properties"]["incomplete"] and "broken.yml" in str(part["properties"]["notRead"])
+    assert "AWSH-CB-001" in {rule["id"] for rule in part["tool"]["driver"]["rules"]}
+
+
 def test_file_names_cannot_control_the_terminal(tmp_path):
     text = steps("push", "- uses: some/thing@v1").replace("build:", '"b\\e[2Jx":')
     write(tmp_path, text)

@@ -4,6 +4,8 @@ from dataclasses import asdict, dataclass, field
 
 from awsherlock.models import Severity
 
+PIPELINES = frozenset({"codebuild", "codepipeline"})  # Findings of these belong to pipelines too.
+
 
 @dataclass(frozen=True)
 class WorkflowCheck:

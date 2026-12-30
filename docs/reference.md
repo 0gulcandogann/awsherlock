@@ -173,7 +173,7 @@ awsherlock
 
 ![The AWSherlock screen with a list of findings from demo data](https://raw.githubusercontent.com/0gulcandogann/awsherlock/main/docs/assets/screen-findings.png)
 
-`awsherlock --demo` begins in an invented account. `/leads`, `/cicd`, `/load` and `/fix 3` work there without a path,
+`awsherlock --demo` begins in an invented account. `/leads`, `/role`, `/cicd`, `/load` and `/fix 3` work there without a path,
 AWS is not asked, and nothing of it is kept unless you ask a model about it. `/scan` leaves it for your own account.
 
 **Start here** stands above the findings of a scan. It names one thing in one sentence: something critical if there is
@@ -193,6 +193,7 @@ it shows the account, the model and what is known so far.
 | `/leads` | List related findings worth reviewing together, such as a public function whose role can do nearly everything or could make itself administrator |
 | `/evidence 1`, or `/evidence` for the open lead | [Save its evidence](#hand-a-lead-on) in a new folder |
 | `/cis` | Findings by the CIS AWS Foundations Benchmark 5.0.0 |
+| `/role`, or `/role NAME` | Who can enter a role, what it may do, what runs as it and how busy that is |
 | `/paths` | How an IAM identity could make itself an administrator |
 | `/fix 3`, or `/fix` for the open finding | Commands and Terraform that correct it. AWSherlock runs none of them. After `/leads` the number stands for all findings of that lead |
 | `/copy` | Put the commands of the open fix on the clipboard, each on one line |
@@ -303,6 +304,27 @@ For one table a question is enough: `Which roles are too powerful? As a table wi
 
 For all of them, type `/scan iam,s3,ec2,cloudtrail,config,kms,rds,efs,accessanalyzer`. The benchmark has more requirements, and this is
 not a certification.
+
+### Look at one role
+
+A role is where problems from different places meet. `/role` lists the roles, first those where a way from outside
+leads to strong rights. `/role example-webhook-role`, or a part of a name, opens one:
+
+| Part | Where it comes from |
+| --- | --- |
+| Who can enter | The trust policy, and the workflow files of `/cicd` that name the role |
+| What runs as it | Functions, instances, ECS services, builds and pipelines of the scan |
+| What it may do | All its policies together, and the ways of `/paths` |
+| How busy | The measured load of `/load` for what runs as it |
+| Findings | Those of the role, its policies and what runs as it. `/fix 1` corrects the first |
+
+A red dot marks a way that begins outside: a web address without a sign-in, a public address, a build or workflow that
+a pull request can start, or a trust policy that lets everybody in. The first sentence says where to begin. When strong
+rights have several ways in, narrowing the rights helps for all of them.
+
+What was not looked at yet is listed with the command for it. `/scan iam,lambda,ec2,ecs,codebuild`, `/cicd` and
+`/load` give the whole picture. **It is read and not tried:** security groups, networks, conditions and approvals may
+still stop somebody, and permission boundaries and organization policies are not read.
 
 ### Find ways to become administrator
 
@@ -416,6 +438,8 @@ scan it also says what each role can do.
 | AWSH-GHA-004 | Third-party action is not pinned to a commit | MEDIUM |
 | AWSH-GHA-005 | Workflow token has `write-all` permission | MEDIUM |
 
+- **SARIF:** `awsherlock cicd . --output sarif` names the file and line of each finding, so GitHub code scanning can
+  show it in the pull request. Run it in the root of the repository.
 - **What stays unknown:** branch protection, environment approvals, repository visibility
   and job conditions. They are not evaluated, so a finding is a reason to look.
 - A role is linked only when the workflow names its exact ARN. An ARN kept in a GitHub
@@ -583,7 +607,7 @@ An exit code of 1 comes before 3: when something could not be read, a missing fi
 [exit codes](#reading-the-results) and the [versions of the JSON](output-contracts.md).
 
 In SARIF every finding becomes a result with its check ID and a logical AWS resource location. AWS resources
-are no source files, so there is no file and line. `properties.coverage` keeps what was not checked. This is a
+are no source files, so there is no file and line, except in the findings of `cicd`. `properties.coverage` keeps what was not checked. This is a
 conversion, not an integration with GitHub code scanning.
 
 ### Commands of earlier versions
