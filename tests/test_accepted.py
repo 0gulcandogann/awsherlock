@@ -136,12 +136,13 @@ async def test_accept_list_and_take_back(screen):
 async def test_numbers_stay_while_the_list_is_open(screen):
     await screen.enter(f"/open {DEMO}")
     second, third = (screen.app.items[place].finding for place in (1, 2))
+    begun = datetime.now(timezone.utc).date()
     await screen.enter("/accept 2 30d known")
     await screen.enter("/accept 3 known too")
     kept = accepted.entries()
     assert [entry["check_id"] for entry in kept] == [second.id, third.id]
-    days = date.fromisoformat(kept[0]["expires_on"]) - datetime.now(timezone.utc).date()
-    assert days.days == 30
+    day = date.fromisoformat(kept[0]["expires_on"]) - timedelta(days=30)
+    assert begun <= day <= datetime.now(timezone.utc).date()  # Midnight can pass in between.
     await screen.enter("/accept undo 2")
     assert [entry["check_id"] for entry in accepted.entries()] == [third.id]
 
