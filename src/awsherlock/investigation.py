@@ -121,6 +121,7 @@ COVERAGE_OPERATIONS = {
             "LambdaMetadata",
             "ListFunctionUrlConfigs",
             "FunctionVariables",
+            "GetPolicy",
             "ListAttachedRolePolicies",
             "ManagedRuntime (images/unknown runtimes not scanned)",
         }

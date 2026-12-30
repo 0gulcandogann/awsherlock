@@ -53,6 +53,7 @@ _STRENGTH = {
 # What a finding on a workload says about the way in.
 _EXPOSED = {
     "AWSH-LAMBDA-001": "has a web address without a sign-in",
+    "AWSH-LAMBDA-005": "can be called by every AWS account",
     "AWSH-EC2-005": "has a public address",
     "AWSH-ECS-003": "gives its tasks a public address",
     "AWSH-CB-001": "can be started by any pull request",

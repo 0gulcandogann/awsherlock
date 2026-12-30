@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from botocore.exceptions import ClientError
 
-from iam_answers import ACCOUNT_SUMMARY, PASSWORD_POLICY, TRUST
+from iam_answers import ACCOUNT_SUMMARY, NO_POLICY, PASSWORD_POLICY, TRUST
 from awsherlock.aws.context import ScanContext
 from awsherlock.evaluation import evaluate_snapshot
 from awsherlock.leads import investigation_leads
@@ -30,6 +30,9 @@ class Fake:
 
     def get_account_summary(self):
         return ACCOUNT_SUMMARY
+
+    def get_policy(self, **arguments):
+        raise NO_POLICY
 
     def get_ebs_encryption_by_default(self):
         return {"EbsEncryptionByDefault": True}

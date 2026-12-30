@@ -48,6 +48,7 @@ def function(name="fn", *, risky=True):
                 "evaluated_on": "2026-10-07",
             },
             "secret_like_names": [],
+            "policy": [],
         },
     )
 

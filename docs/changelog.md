@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `AWSH-LAMBDA-005` finds functions that every AWS account may call through the function's own policy. A scan of `lambda`
+  now needs `lambda:GetPolicy`, which `SecurityAudit` has.
+- `/paths` and `/role` know permission boundaries, and follow ways over several roles: whoever can enter a role that is an
+  administrator, or could become one, is shown with the role in between.
+- `AWSH-IAM-003` is no finding any more for statements whose actions accept no resource, such as
+  `ecr:GetAuthorizationToken` or `ec2:DescribeInstances`. AWS allows only `*` there, by its own service reference.
+
 ## v0.27.0 — 2026-12-30
 
 - New `/role`: one page for a role with who can enter it, what it may do, what runs as it and how busy that is. It joins

@@ -3,7 +3,7 @@
 [README](../README.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 82 registered checks: 44 default, six opt-in
+evaluation pipeline. There are 83 registered checks: 45 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
 one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks,
 two opt-in CodePipeline checks and 17 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer. A bounded v0.3.0 live pilot exercised empty RDS and
@@ -75,7 +75,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | --- | --- | --- | --- | --- |
 | AWSH-IAM-001 | `attached` contains AWS-managed AdministratorAccess | None | Direct AdministratorAccess attachment / task-specific policy | Direct attachments; group findings are on groups by default. No effective-permission simulation |
 | AWSH-IAM-002 | Allow `statements` contain wildcard (* or ?) actions or NotAction | None | Allow s3:* or NotAction / exact Allow action | Conditions, denies, boundaries and SCPs are not simulated; default managed-policy version and inline policies |
-| AWSH-IAM-003 | Allow `statements` contain wildcard resources or NotResource | None | Allow Resource * or NotResource / exact supported resource ARN | Some actions require wildcard resources; review indicator. Statements that only write logs are skipped |
+| AWSH-IAM-003 | Allow `statements` contain wildcard resources or NotResource | None | Allow Resource * or NotResource / exact supported resource ARN | Statements that only write logs are skipped, and those whose actions accept no resource by the AWS service reference |
 | AWSH-IAM-004 | `console_mfa`: console profile exists and no MFA device | `iam:GetLoginProfile`, `iam:ListMFADevices` | Console user without MFA / registered MFA or no login profile | IAM users only; federated/SSO MFA is not assessed. AWSH-IAM-014 covers the root user |
 | AWSH-IAM-005 | `key_age`: active key older than 90 days | `iam:ListAccessKeys` | Active key age 91 days / age 90 days or inactive | Age at collection; no credential material exported; cannot accelerate real AWS age with a mocked clock |
 | AWSH-IAM-006 | `key_stale`: active key unused over 90 days; never-used key uses creation age | `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed` | Last use 91 days ago or never-used age 91 / last use or never-used age at most 90 | Metadata review indicator; inactive keys skipped, no proof that retirement is safe |
@@ -112,6 +112,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-LAMBDA-003 | `runtime` has deprecated true | Lambda bundle | Runtime deprecated in local catalogue on evaluation date / recognized nondeprecated runtime | Catalogue dated 2026-09-15; compare current AWS schedule independently. Images/unknown runtimes remain incomplete; do not create obsolete runtimes merely for the pilot |
 | AWSH-SECRET-001 | `rotation` is false | Secrets bundle | Rotation disabled / enabled | No rotation execution or secret-value read |
 | AWSH-LAMBDA-004 | `secret_like_names` is not empty | Lambda bundle, and `kms:Decrypt` for variables with a key of your own | Variable `DB_PASSWORD` / `STAGE` or `TOKEN_URL` | Names only; what the variable holds is never kept |
+| AWSH-LAMBDA-005 | Allow `policy` has broad principal and no condition | `lambda:GetPolicy` + Lambda bundle | Principal `*` / an account, a service with its source, the statement of a function URL, or no policy | Policies of versions and aliases are not read |
 | AWSH-SECRET-002 | Allow `policy` has broad principal and no condition | `secretsmanager:GetResourcePolicy` + Secrets bundle | Broad Allow principal / restricted principal or confirmed no policy | Conditions/denies not simulated; never retrieve secret values |
 | AWSH-SECRET-003 | Custom-key `encryption` state is not Enabled | `kms:DescribeKey` + Secrets bundle | Custom key Disabled / Enabled or AWS-managed default | Key state only; no decrypt/permission test |
 

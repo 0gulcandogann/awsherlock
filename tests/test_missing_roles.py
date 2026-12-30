@@ -5,6 +5,7 @@ from unittest.mock import Mock
 from botocore.exceptions import ClientError
 import pytest
 
+from iam_answers import NO_POLICY
 from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.lambda_service import collect_lambda
 from awsherlock.collectors.pipeline_roles import RolePolicies
@@ -34,6 +35,7 @@ def context(code):
 
     session = Mock()
     session.client.return_value.get_paginator.side_effect = paginator
+    session.client.return_value.get_policy.side_effect = NO_POLICY
     return ScanContext(ACCOUNT, f"arn:aws:iam::{ACCOUNT}:root", "aws", None, "us-east-1", session)
 
 

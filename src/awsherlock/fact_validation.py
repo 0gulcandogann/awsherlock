@@ -18,6 +18,7 @@ IAM_STATEMENT = {
 RESOURCE_STATEMENT = {"effect": str, "broad_principal": bool, "conditional": bool, "actions": [str]}
 SCHEMAS = {
     ("iam", "attached"): [str],
+    ("iam", "boundary"): str,
     ("iam", "statements"): [IAM_STATEMENT],
     ("iam", "trust"): [{"kind": str, "who": str, "limit": str, "names": [str]}],
     ("iam", "console_mfa"): {"console": bool, "mfa": bool},
@@ -38,6 +39,7 @@ SCHEMAS = {
     ("lambda", "urls"): [{"arn": str, "auth": str}],
     ("lambda", "role_policies"): [str],
     ("lambda", "secret_like_names"): [str],
+    ("lambda", "policy"): [RESOURCE_STATEMENT],
     ("lambda", "runtime"): {
         "name": str,
         "deprecated": bool,

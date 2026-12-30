@@ -3,6 +3,7 @@ from unittest.mock import Mock
 import json
 import pytest
 import boto3
+from iam_answers import NO_POLICY
 from awsherlock.aws.context import ScanContext
 from awsherlock.collectors.lambda_service import collect_lambda
 from awsherlock.collectors.secrets import collect_secrets
@@ -107,6 +108,7 @@ def context():
     clients["lambda"].get_paginator.side_effect = lambda method: Mock(
         paginate=Mock(return_value=lambda_pages[method])
     )
+    clients["lambda"].get_policy.side_effect = NO_POLICY
     clients["iam"].get_paginator.return_value.paginate.return_value = [{"AttachedPolicies": []}]
     clients["secretsmanager"].get_paginator.return_value.paginate.return_value = [
         {
