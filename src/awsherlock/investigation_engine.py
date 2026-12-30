@@ -35,14 +35,16 @@ OBSERVED_CHECKS = {
     "LAMBDA_BROAD_MANAGED_ROLE_POLICY": frozenset({"AWSH-LAMBDA-002"}),
     "EC2_PUBLIC_ADDRESS": frozenset({"AWSH-EC2-005"}),
     "EC2_IMDSV1_ALLOWED": frozenset({"AWSH-EC2-004"}),
-    "IAM_BROAD_PERMISSION_FINDING": frozenset({"AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003"}),
+    "IAM_BROAD_PERMISSION_FINDING": frozenset(
+        {"AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003", "AWSH-IAM-021"}
+    ),
     "IAM_ROLE_OWNER_MISSING": frozenset({"AWSH-IAM-007"}),
     "IAM_ROLE_STALE_USAGE": frozenset({"AWSH-IAM-009"}),
     "PULL_REQUEST_STARTS_BUILD": frozenset({"AWSH-CB-001"}),
     "BUILD_BROAD_MANAGED_ROLE_POLICY": frozenset({"AWSH-CB-004"}),
     "ECS_PUBLIC_TASK_ADDRESSES": frozenset({"AWSH-ECS-003"}),
     "ECS_BROAD_TASK_ROLE": frozenset(
-        {"AWSH-ECS-004", "AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003"}
+        {"AWSH-ECS-004", "AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003", "AWSH-IAM-021"}
     ),
 }
 RELATIONSHIP_STATEMENTS = frozenset(
@@ -70,6 +72,7 @@ FACTOR_POLICY = (
                 "AWSH-IAM-001",
                 "AWSH-IAM-002",
                 "AWSH-IAM-003",
+                "AWSH-IAM-021",
                 "AWSH-LAMBDA-002",
                 "AWSH-CB-004",
                 "AWSH-ECS-004",

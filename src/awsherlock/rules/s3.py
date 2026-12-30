@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from awsherlock.models import Finding, JSONValue, Resource, Severity
-from awsherlock.rules.settings import TLS_RULES
+from awsherlock.rules.settings import ACL_RULES, TLS_RULES
 from awsherlock.s3_facts import validate_fact
 
 
@@ -206,4 +206,4 @@ S3_RULES = (
     S3LoggingRule(),
     S3BucketPolicyRule(),
 )
-S3_RULES += TLS_RULES
+S3_RULES += TLS_RULES + ACL_RULES

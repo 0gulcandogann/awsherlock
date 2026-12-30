@@ -33,13 +33,13 @@ def test_doctor_needs_no_aws_and_does_not_leak_environment(no_aws, monkeypatch):
 def test_catalog_ids_are_unique_and_match_supported_check_families():
     catalog = check_catalog()
     ids = {entry[0] for entry in catalog}
-    assert len(ids) == len(catalog) == 83
+    assert len(ids) == len(catalog) == 86
     expected = {
         f"AWSH-{prefix}-{number:03}"
         for prefix, count in (
-            ("IAM", 20),
-            ("S3", 6),
-            ("EC2", 10),
+            ("IAM", 21),
+            ("S3", 7),
+            ("EC2", 11),
             ("LAMBDA", 5),
             ("SECRET", 3),
             ("CT", 5),
@@ -165,6 +165,7 @@ def test_s3_description_guidance_matches_actual_findings():
             "logging": None,
             "policy_public": True,
             "tls_only": {"policy": False, "enforced": False},
+            "public_acl": ["READ"],
         },
     )
     for rule in S3_RULES:

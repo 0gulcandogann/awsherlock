@@ -144,6 +144,8 @@ def _read_entry(
                         raise InvalidResponse()
                     statements.extend(policy_statements(policy.get("PolicyDocument")))
             resource.data["statements"] = statements
+            if kind == "policy" and type(entry.get("AttachmentCount")) is int:
+                resource.data["attachments"] = entry["AttachmentCount"]  # Boundaries do not count.
         except AWS_ERRORS as error:
             result.issues.append(CollectionIssue(name, "PolicyNormalization", error_message(error)))
         boundary = entry.get("PermissionsBoundary") if kind in {"role", "user"} else None

@@ -220,6 +220,15 @@ def _bucket_policy(finding: Finding) -> Fix:
     )
 
 
+def _bucket_acl(finding: Finding) -> Fix:
+    """Block Public Access makes the ACL count for nothing, and can be taken back."""
+    bucket = _plain(finding.resource_id)
+    fix = _public_access(replace(finding, evidence={}))
+    look = Call("s3", "GetBucketAcl", {"Bucket": bucket}, finding.region)
+    before = Call("s3", "GetPublicAccessBlock", {"Bucket": bucket}, finding.region)
+    return replace(fix, check=(look, before), undo=())
+
+
 def _tls_only(finding: Finding) -> Fix:
     bucket = _plain(finding.resource_id)
     return Fix(
@@ -892,6 +901,10 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-IAM-001": _administrator,
     "AWSH-IAM-002": _decide(*_NARROW),
     "AWSH-IAM-003": _decide(*_NARROW),
+    "AWSH-IAM-021": _decide(
+        *_NARROW,
+        careful="Whatever uses it loses every permission that only this policy gave.",
+    ),
     "AWSH-IAM-004": _decide(
         "The person has to register a device: IAM console, Security credentials.",
         "Consider IAM Identity Center instead of IAM users for people.",
@@ -929,6 +942,7 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-S3-004": _bucket_logging,
     "AWSH-S3-005": _bucket_policy,
     "AWSH-S3-006": _tls_only,
+    "AWSH-S3-007": _bucket_acl,
     "AWSH-AA-001": _analyzer,
     "AWSH-IAM-017": _decide(
         "Create a group for what this user does, or use one that exists.",
@@ -980,6 +994,7 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
     "AWSH-EC2-001": _open_ports,
     "AWSH-EC2-002": _open_ports,
     "AWSH-EC2-003": _open_ports,
+    "AWSH-EC2-011": _open_ports,
     "AWSH-EC2-004": _imds,
     "AWSH-EC2-005": _public_address,
     "AWSH-EC2-006": _volume,

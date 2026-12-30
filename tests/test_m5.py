@@ -604,8 +604,7 @@ def test_ai_lead_exact_role_join_and_complete_json_are_order_independent():
     assert matches[0]["priority"] == "MEDIUM"
     assert {item["check_id"] for item in matches[0]["findings"]} == {
         "AWSH-IAM-001",
-        "AWSH-IAM-002",
-        "AWSH-IAM-003",
+        "AWSH-IAM-021",
     }
     assert json.dumps(document) == json.dumps(investigation_leads(second))
 

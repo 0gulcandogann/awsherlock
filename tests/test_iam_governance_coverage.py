@@ -79,8 +79,9 @@ def test_denied_managed_policy_join_marks_no_finding_as_incomplete(identity_cont
     assert messages == [
         "AWSH-IAM-002 requires complete identity_policy_context; a related collection issue is recorded separately.",
         "AWSH-IAM-003 requires complete identity_policy_context; a related collection issue is recorded separately.",
+        "AWSH-IAM-021 requires complete identity_policy_context; a related collection issue is recorded separately.",
     ]
-    assert report.coverage[0]["not_scanned"] == 2
+    assert report.coverage[0]["not_scanned"] == 3
     assert any(finding.id == "AWSH-IAM-001" for finding in report.findings)
     assert not any(finding.id in {"AWSH-IAM-002", "AWSH-IAM-003"} for finding in report.findings)
 
@@ -95,11 +96,10 @@ def test_known_policy_findings_survive_incomplete_join(identity_context):
     report = evaluate_snapshot(snapshot_at(context))
     assert {finding.id for finding in report.findings if finding.resource_arn == ROLE} >= {
         "AWSH-IAM-001",
-        "AWSH-IAM-002",
-        "AWSH-IAM-003",
+        "AWSH-IAM-021",
     }
-    assert report.coverage[0]["not_scanned"] == 2
-    assert len(required(report)) == 2
+    assert report.coverage[0]["not_scanned"] == 3
+    assert len(required(report)) == 3
 
 
 def test_old_context_and_selection_stay_conservative(identity_context, tmp_path):
@@ -111,6 +111,7 @@ def test_old_context_and_selection_stay_conservative(identity_context, tmp_path)
     assert [issue["message"] for issue in required(report)] == [
         "AWSH-IAM-002 requires complete identity_policy_context; the fact is absent or incomplete in this snapshot.",
         "AWSH-IAM-003 requires complete identity_policy_context; the fact is absent or incomplete in this snapshot.",
+        "AWSH-IAM-021 requires complete identity_policy_context; the fact is absent or incomplete in this snapshot.",
     ]
     by_check = evaluate_snapshot(read_snapshot(path), selected_checks=["AWSH-IAM-001"])
     assert not required(by_check)

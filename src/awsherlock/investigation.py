@@ -57,6 +57,7 @@ EVIDENCE_FIELDS = {
     "AWSH-IAM-001": {"attached": [str]},
     "AWSH-IAM-002": {"statements": [STATEMENT]},
     "AWSH-IAM-003": {"statements": [STATEMENT]},
+    "AWSH-IAM-021": {"statements": [STATEMENT]},
     "AWSH-IAM-007": {"identity_profile": {"owner": bool, "service_linked": bool}},
     "AWSH-IAM-009": {
         "identity_usage": {"created_days": int, "last_used_days": (int, type(None)), "status": str},

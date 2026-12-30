@@ -19,6 +19,7 @@ RESOURCE_STATEMENT = {"effect": str, "broad_principal": bool, "conditional": boo
 SCHEMAS = {
     ("iam", "attached"): [str],
     ("iam", "boundary"): str,
+    ("iam", "attachments"): int,
     ("iam", "statements"): [IAM_STATEMENT],
     ("iam", "trust"): [{"kind": str, "who": str, "limit": str, "names": [str]}],
     ("iam", "console_mfa"): {"console": bool, "mfa": bool},

@@ -68,6 +68,10 @@ class EC2Rule:
         ]
 
 
+DATABASE_PORTS = (
+    *(1433, 1434, 1521, 2483, 2484, 3306, 5432, 5439, 5984, 6379, 7000, 7001, 9042, 9160, 9200),
+    *(9300, 11211, 27017, 27018, 50000),
+)
 _NARROWER = "Allow only the addresses that need it, or use {instead}."
 EC2_RULES = (
     EC2Rule(
@@ -92,7 +96,7 @@ EC2_RULES = (
         "Security group permits internet-wide database access",
         "Everybody can try to sign in to the databases in this group.",
         "Allow only the security groups of the applications that use the database.",
-        (1433, 1521, 3306, 5432, 6379, 9042, 9200, 27017),
+        DATABASE_PORTS,
     ),
     EC2Rule(
         4,

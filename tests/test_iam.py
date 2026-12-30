@@ -252,7 +252,7 @@ def test_an_inline_policy_list_of_another_kind_is_still_refused(context):
     ],
 )
 def test_policies_only_aws_can_change_are_not_reported(arn, count):
-    wide = {"Statement": {"Effect": "Allow", "Action": "*", "Resource": "*"}}
+    wide = {"Statement": {"Effect": "Allow", "Action": "iam:*", "Resource": "*"}}
     item = resource({"statements": policy_statements(wide)})
     item = replace(item, resource_type="policy", resource_arn=arn)
     assert sum(len(rule.evaluate(item)) for rule in IAM_RULES[1:3]) == count

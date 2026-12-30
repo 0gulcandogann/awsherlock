@@ -387,7 +387,7 @@ _SAME = 5  # More findings of one check share a row.
 _FROM_OUTSIDE = frozenset(
     f"AWSH-{check}"
     for check in (
-        "S3-005 EC2-001 EC2-002 EC2-003 EC2-005 LAMBDA-001 LAMBDA-005 SECRET-002 KMS-002 RDS-001 RDS-003 "
+        "S3-005 S3-007 EC2-001 EC2-002 EC2-003 EC2-005 EC2-011 LAMBDA-001 LAMBDA-005 SECRET-002 KMS-002 RDS-001 RDS-003 "
         "CB-001 ECR-001 ECS-003 EKS-001 SQS-001 SNS-001 APIGW-001 IAM-010"
     ).split()
 )
@@ -839,6 +839,7 @@ def paths_view(
                 (f"{identity.resource_type} ", MUTED),
                 (safe(identity.resource_id), f"bold {INK}"),
                 f" {item.path.method.title}",
+                (f", or {count(len(also), 'other service')}" if (also := item.path.also) else ""),
             )
             table.add_row(str(number), text)
         lines.append(table)
@@ -872,6 +873,7 @@ def path_view(item: PathItem) -> RenderableType:
             [
                 *_list("Its policies allow", list(path.method.actions)),
                 *_list("On", through),
+                *(_list("The same way with", list(path.also)) if path.also else []),
                 Text(f"\n{LIMITS}", style=MUTED),
             ],
         ),

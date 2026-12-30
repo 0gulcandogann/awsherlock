@@ -19,7 +19,7 @@ FACT_CASES = (
         "alice",
         "statements",
         "PolicyNormalization",
-        ("AWSH-IAM-002", "AWSH-IAM-003", "AWSH-IAM-017"),
+        ("AWSH-IAM-002", "AWSH-IAM-003", "AWSH-IAM-017", "AWSH-IAM-021"),
     ),
     ("alice", "console_mfa", "ConsoleMFA", ("AWSH-IAM-004",)),
     ("alice/key-1", "key_age", "ListAccessKeys", ("AWSH-IAM-005",)),
@@ -100,16 +100,17 @@ def test_policy_resource_and_inactive_key_exceptions(iam_context):
     assert [issue["message"] for issue in required(report)] == [
         "AWSH-IAM-002 requires statements; a related collection issue is recorded separately.",
         "AWSH-IAM-003 requires statements; a related collection issue is recorded separately.",
+        "AWSH-IAM-021 requires statements; a related collection issue is recorded separately.",
     ]
-    assert report.coverage[0]["not_scanned"] == 2
+    assert report.coverage[0]["not_scanned"] == 3
 
 
 def test_selection_and_missing_only_keep_coverage_incomplete(iam_context):
     snapshot = capture_snapshot(iam_context, ["iam"])
     resource(snapshot, "alice").data.clear()
     report = evaluate_snapshot(snapshot)
-    assert len(required(report)) == 5
-    assert report.coverage[0]["not_scanned"] == 5
+    assert len(required(report)) == 6
+    assert report.coverage[0]["not_scanned"] == 6
     selected = evaluate_snapshot(snapshot, selected_checks=["AWSH-IAM-005"])
     assert not required(selected)
     excluded = evaluate_snapshot(snapshot, selected_resources=["managed"])

@@ -6,6 +6,7 @@ from importlib.resources import files
 import re
 
 from awsherlock.models import Finding, Resource, Severity
+from awsherlock.rules.fact_rule import FactRule
 from awsherlock.rules.identity import IDENTITY_RULES
 from awsherlock.rules.settings import PASSWORD_RULES
 from awsherlock.rules.trust import TRUST_RULES
@@ -74,6 +75,16 @@ def _needs_the_star(statement: dict) -> bool:
     )
 
 
+def allows_everything(statement: dict) -> bool:
+    """The rights of AdministratorAccess, written by somebody else."""
+    return (
+        statement["effect"] == "Allow"
+        and not (statement["conditional"] or statement["not_actions"] or statement["not_resources"])
+        and any(action in {"*", "*:*"} for action in statement["actions"])
+        and "*" in statement["resources"]
+    )
+
+
 def _too_wide(item: str, key: str) -> bool:
     if "*" not in item and "?" not in item:
         return False
@@ -110,6 +121,7 @@ class IAMRule:
                 statement
                 for statement in value
                 if statement["effect"] == "Allow"
+                and not allows_everything(statement)  # AWSH-IAM-021 says it.
                 and not _only_writes_logs(statement)
                 and not _choice_of_aws(resource.resource_arn or "", self.number, statement)
                 and not (self.number == 3 and _needs_the_star(statement))
@@ -289,5 +301,34 @@ class DirectPolicyRule:
         ]
 
 
+@dataclass(frozen=True)
+class OwnAdministratorRule(FactRule):
+    """Inline policies, and managed ones that somebody has. AWSH-IAM-001 is about the one of AWS."""
+
+    def evaluate(self, resource: Resource) -> list[Finding]:
+        nobody = resource.data.get("attachments") == 0
+        if nobody or _BY_AWS.fullmatch(resource.resource_arn or ""):
+            return []
+        return super().evaluate(resource)
+
+
 DIRECT_RULES = (DirectPolicyRule(),)
-IAM_RULES += IDENTITY_RULES + ROOT_RULES + PASSWORD_RULES + DIRECT_RULES + TRUST_RULES
+OWN_RULES = (
+    OwnAdministratorRule(
+        "iam",
+        "policy",
+        "IAM",
+        21,
+        Severity.HIGH,
+        "statements",
+        "Policy of your own allows everything",
+        "One statement allows every action on every resource, as AdministratorAccess does. "
+        "Permission boundaries and organization policies may still limit who has it.",
+        "Whoever gets hold of an identity with it can do anything in the account.",
+        "Write down what the identity really does and allow only that.",
+        "https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html#grant-least-privilege",
+        lambda statements: [entry for entry in statements if allows_everything(entry)],
+        also=("role", "user", "group"),
+    ),
+)
+IAM_RULES += IDENTITY_RULES + ROOT_RULES + PASSWORD_RULES + DIRECT_RULES + TRUST_RULES + OWN_RULES

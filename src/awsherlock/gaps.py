@@ -69,6 +69,7 @@ _SETTINGS = {
         "logging": "Server access logging",
         "policy_public": "Whether the bucket policy is public",
         "tls_only": "Whether the bucket policy asks for TLS",
+        "public_acl": "Whether the bucket ACL lets everybody in",
     },
     "ec2": {
         "ingress": "Ports open to the internet",
@@ -237,6 +238,7 @@ _READS = {
         "GetBucketLogging": _Read(("s3:GetBucketLogging",), ("logging",)),
         "GetBucketPolicyStatus": _Read(("s3:GetBucketPolicyStatus",), ("policy_public",)),
         "GetBucketPolicy": _Read(("s3:GetBucketPolicy",), ("tls_only",)),
+        "GetBucketAcl": _Read(("s3:GetBucketAcl",), ("public_acl",)),
     },
     "ec2": {
         "EC2Client": _Read(subject="Every EC2 check"),

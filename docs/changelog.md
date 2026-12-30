@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `AWSH-IAM-021` finds policies of your own that allow everything. Until now they were two findings of MEDIUM, although
+  the same policy by AWS is HIGH. A managed policy that nobody has is no finding.
+- `AWSH-S3-007` finds buckets that an ACL opens to everybody. It needs `s3:GetBucketAcl`, which `SecurityAudit` has.
+- `AWSH-EC2-011` finds internal services open to the internet, such as Docker, SMB, Telnet, Kafka and etcd, and
+  `AWSH-EC2-003` knows more databases.
+- `/paths` knows 34 ways instead of 18, among them builds with own commands, layers of functions, start scripts of
+  instances, and roles passed on to Batch, App Runner, SageMaker, Step Functions, EventBridge Scheduler, Systems Manager
+  and Bedrock AgentCore. A role counts only if it trusts the service.
+
 ## v0.28.0 — 2026-12-30
 
 - AWSherlock can sign in with [Cervus](https://github.com/0gulcandogann/cervus), which keeps AWS keys encrypted instead

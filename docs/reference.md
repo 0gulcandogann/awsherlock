@@ -351,17 +351,20 @@ that could make itself an administrator, with the actions that allow it and how 
 - attaching or writing a policy for itself, or rewriting a policy that is attached to it
 - a new key, password or group membership of an administrator, or the trust policy of an
   administrator role
-- starting a function, instance, container, stack, build or Glue job with an administrator role
-- replacing the code of a function, or running commands on an instance, that has such a role
+- passing an administrator role on to a service that the role trusts: Lambda, EC2, ECS, Batch, App Runner,
+  CloudFormation, CodeBuild, Glue, SageMaker, Step Functions, EventBridge Scheduler, Systems Manager or Bedrock AgentCore
+- changing the code or the layers of a function, the commands of a build or the start script of an instance, or getting a
+  shell on an instance or in a container, where such a role is in use
+- taking away its own permission boundary
 - entering an administrator role, or a role from which one of these ways goes on, over as many roles as it takes
 
-Scan `iam`, `lambda` and `ec2` for all of them.
+Scan `iam`, `lambda`, `ec2`, `ecs` and `codebuild` for all of them.
 
 **It reads, it does not try.** Allows with a condition do not count, and any matching deny closes a way.
 A permission boundary counts as a limit. When its policy is not in the scan, the page says so and the way is shown as if
-there were none. A trust policy counts where a role is entered: a condition in it, such as MFA, closes that way.
-Organization policies are not read, and neither is whether a role that is passed on trusts the service, so a way can
-still be closed. Members of a group are not known.
+there were none. A trust policy counts where a role is entered or passed on: a condition in it, such as MFA, closes an
+entrance. Organization policies are not read, so a way can still be closed. A role that is passed on to several services
+is one way, because one correction closes all. Members of a group are not known.
 
 ### Correct findings
 
@@ -724,6 +727,7 @@ are reused. Required read permissions:
 - `s3:GetBucketLogging`
 - `s3:GetBucketPolicyStatus`
 - `s3:GetBucketPolicy`, only for buckets that have a policy
+- `s3:GetBucketAcl`, unless Block Public Access ignores public ACLs
 
 | Check | Finding trigger | Severity |
 | --- | --- | --- |
@@ -733,6 +737,7 @@ are reused. Required read permissions:
 | AWSH-S3-004 | Server access logging destination absent | LOW |
 | AWSH-S3-005 | S3 classifies the bucket policy as public (`IsPublic=true`) | HIGH |
 | AWSH-S3-006 | No statement of the bucket policy refuses all requests without TLS | LOW |
+| AWSH-S3-007 | The bucket ACL names everybody or every AWS account, and no Block Public Access makes it count for nothing | HIGH |
 
 Encryption accepts SSE-S3 (`AES256`), SSE-KMS, and DSSE-KMS, including the AWS-managed
 KMS default without an explicit key ID. A missing configuration finding does not
@@ -1186,6 +1191,7 @@ without a condition. The statement AWS writes for a function URL has a condition
 | AWSH-IAM-018 | A role's trust policy lets in everybody, or GitHub without the owner of the repository | HIGH |
 | AWSH-IAM-019 | A role's trust policy lets in every repository of a GitHub owner | MEDIUM |
 | AWSH-IAM-020 | A role's trust policy lets in another AWS account without any condition, such as an external ID | MEDIUM |
+| AWSH-IAM-021 | An inline policy, or a managed one of your own that somebody has, allows every action on every resource without a condition | HIGH |
 | AWSH-EC2-001 | Security group permits internet-wide SSH | HIGH |
 | AWSH-EC2-002 | Security group permits internet-wide RDP | HIGH |
 | AWSH-EC2-003 | Security group permits internet-wide access to a listed database port | HIGH |
@@ -1196,6 +1202,7 @@ without a condition. The statement AWS writes for a function URL has a condition
 | AWSH-EC2-008 | VPC has no active flow log of its own. Logs of single subnets or interfaces do not count | MEDIUM |
 | AWSH-EC2-009 | Default security group of a VPC has inbound or outbound rules, as AWS creates it | LOW |
 | AWSH-EC2-010 | Network ACL lets any address reach TCP port 22 or 3389. The lowest rule that fits decides. Default ACLs are left out, because AWS creates them open | LOW |
+| AWSH-EC2-011 | Security group opens a port of an internal service to everybody: FTP, Telnet, RPC, SMB, LDAP, rexec, rlogin, rsh, rsync, NFS, ZooKeeper, Docker, etcd, Kibana, VNC, WinRM, Kubernetes, Hadoop or Kafka. Rules for all ports are left to AWSH-EC2-001 to 003 | HIGH |
 | AWSH-LAMBDA-001 | Function URL authentication is NONE | HIGH |
 | AWSH-LAMBDA-002 | Execution role directly has AWS AdministratorAccess or PowerUserAccess | HIGH |
 | AWSH-LAMBDA-003 | Managed runtime is deprecated in the bundled catalogue | MEDIUM |

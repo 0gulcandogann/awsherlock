@@ -41,6 +41,7 @@ def test_invalid_security_group_ingress_preserves_resource_and_all_three_checks(
         "AWSH-EC2-001",
         "AWSH-EC2-002",
         "AWSH-EC2-003",
+        "AWSH-EC2-011",
     ]
     assert all("a related collection issue" in issue["message"] for issue in required(report))
     assert report.coverage[0]["status"] == "PARTIAL"
@@ -110,7 +111,7 @@ def test_old_snapshot_does_not_claim_unrelated_failure(ec2_context, tmp_path):
     path = tmp_path / "old.json"
     write_snapshot(snapshot, path)
     issues = required(evaluate_snapshot(read_snapshot(path)))
-    assert len(issues) == 3
+    assert len(issues) == 4
     assert all("the fact is absent from this snapshot" in issue["message"] for issue in issues)
 
 

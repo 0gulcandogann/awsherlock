@@ -69,6 +69,7 @@ _COLLECTION_OPERATIONS = {
             "GetBucketEncryption",
             "GetBucketLocation",
             "GetBucketLogging",
+            "GetBucketAcl",
             "GetBucketPolicy",
             "GetBucketPolicyStatus",
             "GetBucketVersioning",

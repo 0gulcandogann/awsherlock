@@ -20,7 +20,7 @@ from awsherlock.snapshot import Snapshot
 
 POLICY_VERSION = 1
 STATES = ("NEW", "STILL_OBSERVED", "EVIDENCE_CHANGED", "NO_LONGER_OBSERVED", "UNKNOWN")
-BROAD = ("AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003")
+BROAD = ("AWSH-IAM-001", "AWSH-IAM-002", "AWSH-IAM-003", "AWSH-IAM-021")
 # Each tuple is one required predicate. BROAD is an OR, the others singletons.
 LOCAL_PREDICATES = {
     "LAMBDA-URL-BROAD-ROLE": (("AWSH-LAMBDA-001",), ("AWSH-LAMBDA-002",)),

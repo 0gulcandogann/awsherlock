@@ -9,6 +9,8 @@ PUBLIC_ACCESS_FLAGS = (
     "RestrictPublicBuckets",
 )
 
+ACL_PERMISSIONS = frozenset({"FULL_CONTROL", "READ", "READ_ACP", "WRITE", "WRITE_ACP"})
+
 
 def validate_fact(name: str, value: JSONValue) -> None:
     """None means confirmed absence, never an API error or an omitted fact."""
@@ -38,6 +40,10 @@ def validate_fact(name: str, value: JSONValue) -> None:
             "policy": bool,
             "enforced": bool,
         }
+    elif name == "public_acl":
+        valid = isinstance(value, list) and all(
+            isinstance(entry, str) and entry in ACL_PERMISSIONS for entry in value
+        )
     elif name == "policy_public":
         valid = value is None or type(value) is bool
     if not valid:

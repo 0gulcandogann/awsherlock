@@ -34,7 +34,7 @@ from awsherlock.rules.dynamodb import DYNAMODB_RULES
 from awsherlock.rules.ec2 import EC2_RULES
 from awsherlock.rules.fact_rule import FactRule
 from awsherlock.rules.guardduty import GUARDDUTY_RULES
-from awsherlock.rules.iam import DIRECT_RULES, IAM_RULES, ROOT_RULES
+from awsherlock.rules.iam import DIRECT_RULES, IAM_RULES, OWN_RULES, ROOT_RULES
 from awsherlock.rules.messaging import APIGATEWAY_RULES, SNS_RULES, SQS_RULES
 from awsherlock.rules.pipelines import CODEBUILD_RULES, CODEPIPELINE_RULES
 from awsherlock.rules.rds import RDS_RULES
@@ -42,6 +42,7 @@ from awsherlock.rules.s3 import S3_RULES
 from awsherlock.rules.serverless import LAMBDA_RULES, SECRET_RULES
 from awsherlock.rules.trust import TRUST_RULES
 from awsherlock.rules.settings import (
+    ACL_RULES,
     ANALYZER_RULES,
     CONFIG_RULES,
     EC2_SETTING_RULES,
@@ -212,7 +213,7 @@ def _resource_facts(entries: dict[str, set[str] | frozenset[str]]) -> Mapping[st
 _IAM_CHECKS = _numbered(
     "iam",
     "IAM",
-    IAM_RULES[: -len(ROOT_RULES + PASSWORD_RULES + DIRECT_RULES + TRUST_RULES)],
+    IAM_RULES[: -len(ROOT_RULES + PASSWORD_RULES + DIRECT_RULES + TRUST_RULES + OWN_RULES)],
     (
         Severity.HIGH,
         Severity.MEDIUM,
@@ -248,7 +249,7 @@ _IAM_CHECKS += _written(PASSWORD_RULES) + tuple(
     )
     for rule in DIRECT_RULES
 )
-_IAM_CHECKS += _written(TRUST_RULES)
+_IAM_CHECKS += _written(TRUST_RULES) + _written(OWN_RULES)
 _S3_CHECKS = tuple(
     _check(
         f"AWSH-S3-{index:03}",
@@ -267,14 +268,14 @@ _S3_CHECKS = tuple(
     )
     for index, (rule, severity) in enumerate(
         zip(
-            S3_RULES[: -len(TLS_RULES)],
+            S3_RULES[: -len(TLS_RULES + ACL_RULES)],
             (Severity.MEDIUM, Severity.LOW, Severity.MEDIUM, Severity.LOW, Severity.HIGH),
             strict=True,
         ),
         1,
     )
 )
-_S3_CHECKS += _written(TLS_RULES)
+_S3_CHECKS += _written(TLS_RULES + ACL_RULES)
 _EC2_CHECKS = _numbered(
     "ec2",
     "EC2",
@@ -421,7 +422,7 @@ SERVICE_SPECS = (
                 }
                 | _IDENTITY_COMMON,
                 "group": {"attached", "statements"},
-                "policy": {"statements"},
+                "policy": {"statements", "attachments"},
                 "access_key": {"key_age", "key_stale"},
                 "root_user": {"root_keys", "root_mfa"},
                 "password_policy": {"password_policy"},
@@ -445,6 +446,7 @@ SERVICE_SPECS = (
                     "logging",
                     "policy_public",
                     "tls_only",
+                    "public_acl",
                 }
             }
         ),

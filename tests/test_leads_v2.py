@@ -360,8 +360,7 @@ def test_ec2_multiple_broad_findings_merge_into_one_lead():
     assert len(matches) == 1
     assert {item["check_id"] for item in matches[0]["findings"]} >= {
         "AWSH-IAM-001",
-        "AWSH-IAM-002",
-        "AWSH-IAM-003",
+        "AWSH-IAM-021",
     }
 
 
@@ -446,8 +445,7 @@ def test_stale_role_merges_all_broad_findings_in_v1():
     assert len(matches) == 1
     assert {item["check_id"] for item in matches[0]["findings"]} == {
         "AWSH-IAM-001",
-        "AWSH-IAM-002",
-        "AWSH-IAM-003",
+        "AWSH-IAM-021",
         "AWSH-IAM-009",
     }
     assert not leads(snapshot([role(stale=True, broad_check=None)]), "STALE-BROAD-IAM-ROLE")

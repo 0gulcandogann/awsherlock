@@ -3,7 +3,7 @@
 [README](../README.md) · [Checks and permissions](reference.md#checks-and-permissions)
 
 Updated 2026-10-09 from the collectors, rules, snapshot fact allowlist and
-evaluation pipeline. There are 83 registered checks: 45 default, six opt-in
+evaluation pipeline. There are 86 registered checks: 48 default, six opt-in
 IAM governance checks, three opt-in RDS checks, one opt-in GuardDuty check,
 one opt-in DynamoDB check, two opt-in Bedrock checks, four opt-in CodeBuild checks,
 two opt-in CodePipeline checks and 17 opt-in checks of AWS Config, ECR, ECS, EKS, SQS, SNS, API Gateway, EFS and Access Analyzer. A bounded v0.3.0 live pilot exercised empty RDS and
@@ -68,6 +68,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-S3-004 | `logging` has no destination | `s3:GetBucketLogging` | No destination / configured destination | No delivery verification or alternative logging evaluation |
 | AWSH-S3-005 | `policy_public` is true | `s3:GetBucketPolicyStatus` | IsPublic true / false or confirmed NoSuchBucketPolicy | AWS policy classification; no downloaded policy analysis or effective-access proof |
 | AWSH-S3-006 | `tls_only.enforced` is false | `s3:GetBucketPolicy` | No policy / a Deny for everybody and `s3:*` without `aws:SecureTransport`, on the bucket and its objects | Only two yes-or-no answers about the policy are kept; other ways to force TLS are not recognized |
+| AWSH-S3-007 | `public_acl` is not empty | `s3:GetBucketAcl` + S3 bundle | READ for AllUsers / the owner only, or public ACLs ignored by the bucket or the account | ACLs of single objects are not read |
 
 ## IAM — default configuration
 
@@ -87,6 +88,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-IAM-018 | `trust`: everybody, or GitHub without a named owner | None | `repo:*`, no `sub` condition or principal `*` / `repo:acme/shop:*` | Whether the GitHub owner still exists is not checked; other identity providers are not judged |
 | AWSH-IAM-019 | `trust`: GitHub with a wildcard for the repository | None | `repo:acme/*` / `repo:acme/shop:*` | Who may write to those repositories is not known |
 | AWSH-IAM-020 | `trust`: another account and no condition | None | Account root or role of another account / with `sts:ExternalId` or `aws:PrincipalOrgID` | Whether the account is yours or a vendor's is not known |
+| AWSH-IAM-021 | `statements` allow `*` on `*` without a condition | None | `Action: *` / `s3:*`, with a condition, or a managed policy that nobody has | Boundaries and organization policies are not judged here; `/paths` knows boundaries |
 
 ## EC2 — regional configuration
 
@@ -102,6 +104,7 @@ access requires `sts:AssumeRole` and role trust. Organization discovery uses
 | AWSH-EC2-008 | `flow_logs` is false | `ec2:DescribeVpcs`, `ec2:DescribeFlowLogs` | VPC without an active flow log / with one | Logs of subnets and interfaces do not count; delivery and traffic type are not judged |
 | AWSH-EC2-009 | `default_rules`: any inbound or outbound rule | `ec2:DescribeSecurityGroups` | Default group as AWS creates it / without rules | Whether anything uses the group is not read |
 | AWSH-EC2-010 | `remote_admin`: the lowest rule about TCP 22 or 3389 and any address allows it | `ec2:DescribeNetworkAcls` | Own ACL that allows everything / that refuses the port first | Default ACLs are left out; security groups are not considered |
+| AWSH-EC2-011 | `ingress` for `0.0.0.0/0` or `::/0` covers a listed port | EC2 bundle | TCP 2375 / a private range, HTTPS, or UDP on a TCP service | Routes, network ACLs and what listens there are not known |
 
 ## Lambda and Secrets Manager — regional configuration
 

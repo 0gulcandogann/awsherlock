@@ -100,6 +100,7 @@ def s3_missing_fact_issue(
         "logging": "GetBucketLogging",
         "policy_public": "GetBucketPolicyStatus",
         "tls_only": "GetBucketPolicy",
+        "public_acl": "GetBucketAcl",
     }[fact]
     failed = any(
         issue.operation == operation and issue.resource_id == resource.resource_id
@@ -430,6 +431,7 @@ def finalize_resource_selection(report: Report) -> None:
 # leaves an issue, so without one the scan is from before, and stays as complete as it was.
 _ADDED_LATER = {
     ("s3", "bucket", "tls_only"): "GetBucketPolicy",
+    ("s3", "bucket", "public_acl"): "GetBucketAcl",
     ("cloudtrail", "trail", "kms_encrypted"): "TrailEncryption",
     ("rds", "db-instance", "minor_upgrades"): "DescribeDBInstances",
     ("rds", "db-instance", "zones"): "DescribeDBInstances",
@@ -706,7 +708,7 @@ def evaluate_snapshot(
                     service == "iam"
                     and governance
                     and resource.resource_type in {"role", "user"}
-                    and rule.number in {2, 3}
+                    and rule.number in {2, 3, 21}
                     and resource.data.get("identity_policy_context", {}).get("complete") is not True
                 ):
                     try:

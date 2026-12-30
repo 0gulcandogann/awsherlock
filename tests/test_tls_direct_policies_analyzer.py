@@ -147,7 +147,7 @@ def test_a_policy_removed_in_between(s3_context):  # noqa: F811
 def test_an_unreadable_policy_is_a_gap_and_the_rest_stays(s3_context, answer):  # noqa: F811
     snapshot, report = scan_bucket(s3_context, answer)
     assert report.incomplete and found(report) == []
-    assert len(facts(snapshot, "s3")["test-bucket"]) == 6
+    assert len(facts(snapshot, "s3")["test-bucket"]) == 7
     assert state("2.1.1", report).status is Status.UNKNOWN
     if isinstance(answer, Exception):
         assert any("s3:GetBucketPolicy" in gap.what_to_do for gap in gaps(report))
