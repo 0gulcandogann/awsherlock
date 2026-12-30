@@ -147,8 +147,9 @@ demo data. The commands of `/fix` ran on the emulator only. Codex answered real 
 and met a `/goal` there in one round; going on for more rounds was tried with stand-ins. Claude Code answered
 one real question. Kiro is untested.
 
-`/role`, the checks of trust policies and the one for secrets in variables of functions were tried on the emulator
-and the demo data, not on a live account yet.
+The checks of trust policies and of variables read 27 roles and 18 functions of the live account and agreed with
+the AWS CLI. None had such a mistake there, so what they find was seen on the emulator only. `/role` showed the roles of
+that account; none of them has strong rights.
 
 If you use one of those services, a scan of yours is worth more than another test of ours. Is a result
 wrong or missing? [Tell us](https://github.com/0gulcandogann/awsherlock/issues/new?template=wrong-result.yml),
