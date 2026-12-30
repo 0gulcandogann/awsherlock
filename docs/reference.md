@@ -122,6 +122,22 @@ instances and containers, and IAM Identity Center. If you use Identity Center, s
 `aws sso login --profile production`. Profiles that sign in with `aws login --profile production` work the
 same way.
 
+#### With Cervus
+
+[Cervus](https://github.com/0gulcandogann/cervus) keeps access keys encrypted on your computer and hands out short-lived
+credentials for a role. It is a beta by the author of AWSherlock and has no independent review yet. It runs on Linux, also
+in WSL. There are builds for macOS that nobody has tried so far, and none for Windows. AWSherlock does not install it.
+
+Without any sign-in `/scan` asks which way you want. With Cervus installed you choose a role by its number, or type
+`/profile cervus:audit`. The choice is kept for the next start, unless `AWS_PROFILE` names another profile.
+
+- **No secret passes through AWSherlock.** Cervus gets the terminal to ask for a passphrase, an MFA code or a yes. The
+  AWS SDK then asks Cervus for credentials through the AWS profile `cervus`.
+- **Your shell keeps its role.** AWSherlock opens a Cervus session of its own, which ends with the program.
+- If the AWS profile `cervus` also has access keys, these would win, so AWSherlock stops and says so.
+- A scan needs a role that only reads. If the one you chose has strong rights, the page says that after the scan.
+- In CI there is no Cervus. Use a role of the runner.
+
 The region comes from the profile or `AWS_DEFAULT_REGION`. `/region eu-west-1,us-east-1` chooses others. IAM
 is global, and S3 buckets are read in their own regions. Other regions are not looked at.
 
@@ -209,7 +225,7 @@ it shows the account, the model and what is known so far.
 | `/cicd`, or `/cicd path/to/repo` | Check GitHub Actions files |
 | `/report`, or `/report name.html` | Save the HTML report. Existing files are never replaced. |
 | `/open facts.json` | Read a saved snapshot, without AWS |
-| `/profile`, `/profile production` | List or change AWS profiles |
+| `/profile`, `/profile production` | List or change AWS profiles and roles of Cervus |
 | `/region eu-west-1,us-east-1` | Change regions |
 | `/model` | See which AI plans on this computer are ready, with their models; a number chooses |
 | `/model codex`, `claude`, `kiro`, `bedrock`, `anthropic` or `none` | Choose directly. Add a model name for another model. The choice is kept in `~/.awsherlock/screen.json` |
@@ -317,6 +333,7 @@ leads to strong rights. `/role example-webhook-role`, or a part of a name, opens
 | What it may do | All its policies together, and the ways of `/paths` |
 | How busy | The measured load of `/load` for what runs as it |
 | Findings | Those of the role, its policies and what runs as it. `/fix 1` corrects the first |
+| In Cervus on this computer | How you enter it with [Cervus](#with-cervus), if you use that |
 
 A red dot marks a way that begins outside: a web address without a sign-in, a public address, a build or workflow that
 a pull request can start, or a trust policy that lets everybody in. The first sentence says where to begin. When strong
