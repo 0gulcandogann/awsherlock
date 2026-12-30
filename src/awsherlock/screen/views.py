@@ -599,8 +599,8 @@ def cervus_view(items: list[ProfileItem], *, installed: bool, runs: bool) -> Ren
             "Roles in Cervus",
             _choices([(item.name.removeprefix(cervus.PREFIX), item.about) for item in items]),
             Text(
-                "\nType a number. Cervus asks in this terminal for a passphrase or an MFA code if "
-                "it needs one, and AWSherlock does not see it. A role that only reads is enough.",
+                "\nType a number. If Cervus needs your passphrase or a yes, it asks in this "
+                "terminal, and AWSherlock does not see it. A role that only reads is enough.",
                 style=MUTED,
             ),
         )

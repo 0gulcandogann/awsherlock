@@ -1,7 +1,7 @@
 """Sign in with Cervus, which keeps AWS keys encrypted. No secret comes through here.
 
 Names, ARNs and settings are read from its configuration, which holds no secrets. A role is opened
-by its own program in the terminal, so a passphrase or an MFA code is typed there. The AWS SDK then
+by its own program in the terminal, so a passphrase is typed there. It makes MFA codes itself. The AWS SDK then
 asks that program for credentials through the profile `cervus`, as every AWS tool does.
 See https://github.com/0gulcandogann/cervus.
 """
@@ -61,8 +61,8 @@ class Entry:
             steps = [
                 {
                     "none": "without MFA",
-                    "once": "one MFA code for a while",
-                    "always": "a fresh MFA code each time",
+                    "once": "with MFA, once for a while",
+                    "always": "with MFA each time",
                 }[self.mfa]
             ]
         return ", ".join([*steps, *(["asks before switching"] if self.confirm else [])])
@@ -188,6 +188,14 @@ def _check_profile() -> None:
         )
 
 
+def _let_it_be_read() -> None:
+    """Cervus said why not. Our page would cover that at once."""
+    terminal = sys.__stdin__
+    if terminal is not None and terminal.isatty():
+        print("\nPress Enter to go back to AWSherlock.", flush=True)
+        terminal.readline()
+
+
 def open_role(chosen: Entry) -> None:
     """Switch to a role in a session of our own. The caller gives the terminal away for this.
 
@@ -213,6 +221,8 @@ def open_role(chosen: Entry) -> None:
         ended = subprocess.run(
             [*program, "use", chosen.name], env={**os.environ, **ours}
         ).returncode
+        if ended != 0:
+            _let_it_be_read()
     except OSError:
         raise CervusError("Cervus could not be started.") from None
     finally:

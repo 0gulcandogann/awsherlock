@@ -70,7 +70,9 @@ def used(state):
 def test_roles_and_users_are_read(program):
     found = {entry.name: entry for entry in cervus.entries()}
     assert list(found) == ["audit", "office", "prod", "user:bare", "user:firm", "user:work"]
-    assert found["audit"].how == "one MFA code for a while" and found["audit"].region == "eu-west-1"
+    assert (
+        found["audit"].how == "with MFA, once for a while" and found["audit"].region == "eu-west-1"
+    )
     assert found["prod"].how == "without MFA, asks before switching"
     assert found["prod"].region == "us-east-1" and not found["prod"].has_mfa
     assert found["office"].how == "the sign-in of your company"
@@ -246,7 +248,7 @@ async def test_a_question_opens_the_role_before_the_model_is_asked(screen, progr
 async def test_profiles_lists_both_kinds(screen, program):
     await screen.enter("/profile")
     page = words(screen)
-    assert "production us-east-1" in page and "cervus:audit one MFA code for a while" in page
+    assert "production us-east-1" in page and "cervus:audit with MFA, once for a while" in page
     assert " cervus no region" not in page and "With Cervus" not in page
     await screen.enter("/profile production")
     assert night.setting("profile") is None and used(program) == []
@@ -311,3 +313,14 @@ def test_the_terminal_comes_back_after_an_error():
     with pytest.raises(cervus.CervusError):
         HarnessApp.hand_over(Page(), "words", fail)
     assert seen == ["back"]
+
+
+@pytest.mark.parametrize("ends", [0, 1])
+def test_a_refusal_can_be_read_before_the_page_covers_it(program, monkeypatch, capsys, ends):
+    read = []
+    terminal = SimpleNamespace(isatty=lambda: True, readline=lambda: read.append("line"))
+    monkeypatch.setattr(cervus.sys, "__stdin__", terminal)
+    program.ends = ends
+    with contextlib.suppress(cervus.CervusError):
+        cervus.open_role(cervus.entry("cervus:audit"))
+    assert len(read) == ends and ("Press Enter" in capsys.readouterr().out) is bool(ends)

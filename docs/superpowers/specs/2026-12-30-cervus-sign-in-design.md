@@ -46,19 +46,19 @@ unasked loses trust, and Cervus does not run on Windows.
   `/profile` lists them below the profiles, and `/profile cervus:audit` chooses one.
 - AWSherlock opens a Cervus session of its own, so the role of the person's shell stays as it is. The session ends with
   the program.
-- `cervus use` gets the terminal while it asks for a passphrase, an MFA code or a confirmation, as Claude Code does
-  today. **AWSherlock never sees, asks for or passes on a secret.** Credentials reach the AWS SDK through the profile
+- `cervus use` gets the terminal while it asks for a passphrase or a confirmation, as Claude Code does today. It makes MFA
+  codes itself. **AWSherlock never sees, asks for or passes on a secret.** Credentials reach the AWS SDK through the profile
   `cervus` and its `credential_process`, as in every other AWS program.
 - If the vault locks or the credentials run out, `/scan` says so and offers to open it again.
-- Variables with AWS keys in the environment would win over the profile. They are left out for the scan, and the page
-  says so.
+- AWS keys in the environment do not count, because the SDK is asked for the profile by name. Keys in the AWS files under
+  the name `cervus` would win, so AWSherlock then stops and says so.
 - The role in use is named beside the account. If the scan shows that this role has strong rights, the page recommends
   one that only reads.
 
 ### On the page of a role
 
     In Cervus on this computer
-    –  prod, a fresh MFA code each time, asks before switching
+    –  prod, with MFA each time, asks before switching
     ●  old-prod, without MFA
        cervus role edit old-prod --mfa always --confirm
 

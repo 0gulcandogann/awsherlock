@@ -131,8 +131,8 @@ in WSL. There are builds for macOS that nobody has tried so far, and none for Wi
 Without any sign-in `/scan` asks which way you want. With Cervus installed you choose a role by its number, or type
 `/profile cervus:audit`. The choice is kept for the next start, unless `AWS_PROFILE` names another profile.
 
-- **No secret passes through AWSherlock.** Cervus gets the terminal to ask for a passphrase, an MFA code or a yes. The
-  AWS SDK then asks Cervus for credentials through the AWS profile `cervus`.
+- **No secret passes through AWSherlock.** Cervus gets the terminal to ask for its passphrase or a yes, and it makes MFA
+  codes itself. The AWS SDK then asks Cervus for credentials through the AWS profile `cervus`.
 - **Your shell keeps its role.** AWSherlock opens a Cervus session of its own, which ends with the program.
 - If the AWS profile `cervus` also has access keys, these would win, so AWSherlock stops and says so.
 - A scan needs a role that only reads. If the one you chose has strong rights, the page says that after the scan.
