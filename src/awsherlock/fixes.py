@@ -969,6 +969,14 @@ _WRITERS: dict[str, Callable[[Finding], Fix]] = {
         "delete those too.",
         careful="Change the code first. Without the variable the old code cannot find the value.",
     ),
+    "AWSH-LAMBDA-005": _decide(
+        "Find out who really calls the function. CloudTrail data events show each Invoke.",
+        "Add a permission for exactly those: an account, or a service with its source ARN.",
+        "Then remove the statement whose principal is *, by its statement ID: "
+        "aws lambda remove-permission --function-name NAME --statement-id ID.",
+        look=_one("lambda", "GetPolicy", "FunctionName"),
+        careful="Callers from other accounts that are not named any more are refused.",
+    ),
     "AWSH-EC2-001": _open_ports,
     "AWSH-EC2-002": _open_ports,
     "AWSH-EC2-003": _open_ports,

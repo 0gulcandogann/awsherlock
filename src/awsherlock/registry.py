@@ -292,10 +292,10 @@ _EC2_CHECKS = _numbered(
 _LAMBDA_CHECKS = _numbered(
     "lambda",
     "LAMBDA",
-    LAMBDA_RULES[:-1],
+    LAMBDA_RULES[:3],
     (Severity.HIGH, Severity.HIGH, Severity.MEDIUM),
     "https://docs.aws.amazon.com/lambda/",
-) + _written(LAMBDA_RULES[-1:])
+) + _written(LAMBDA_RULES[3:])
 _SECRET_CHECKS = _numbered(
     "secretsmanager",
     "SECRET",
@@ -410,8 +410,15 @@ SERVICE_SPECS = (
         collector=collect_iam,
         resource_facts=_resource_facts(
             {
-                "user": {"attached", "statements", "console_mfa"} | _IDENTITY_COMMON,
-                "role": {"attached", "statements", "trust", "identity_trust", "identity_usage"}
+                "user": {"attached", "statements", "boundary", "console_mfa"} | _IDENTITY_COMMON,
+                "role": {
+                    "attached",
+                    "statements",
+                    "trust",
+                    "boundary",
+                    "identity_trust",
+                    "identity_usage",
+                }
                 | _IDENTITY_COMMON,
                 "group": {"attached", "statements"},
                 "policy": {"statements"},
@@ -469,7 +476,7 @@ SERVICE_SPECS = (
         default_enabled=True,
         collector=collect_lambda,
         resource_facts=_resource_facts(
-            {"function": {"urls", "runtime", "role_policies", "secret_like_names"}}
+            {"function": {"urls", "runtime", "role_policies", "secret_like_names", "policy"}}
         ),
         evaluators=LAMBDA_RULES,
         checks=_LAMBDA_CHECKS,

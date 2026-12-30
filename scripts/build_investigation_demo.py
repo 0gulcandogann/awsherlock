@@ -50,6 +50,7 @@ def function(name):
                 "evaluated_on": "2026-10-07",
             },
             "secret_like_names": [],
+            "policy": [],
         },
     )
 

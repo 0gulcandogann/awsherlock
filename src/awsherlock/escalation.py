@@ -1,8 +1,8 @@
 """Ways in which an IAM identity could make itself an administrator.
 
-This reads the policies in a saved scan. It is not a simulation: conditions, permission
-boundaries, session policies and organization policies can still stop a path, and trust
-policies are not part of the scan. Only what is allowed without a condition counts.
+This reads the policies in a saved scan, with permission boundaries. It is not a simulation:
+conditions, session policies and organization policies can still stop a path. A trust policy counts
+where an identity enters a role. Only what is allowed without a condition counts.
 """
 
 from collections.abc import Iterable
@@ -98,6 +98,20 @@ _TRUST = _method(
     "can let itself into an administrator role",
     "iam:UpdateAssumeRolePolicy",
     "It writes its own name into the role's trust policy and assumes the role.",
+)
+_ENTER = _method(
+    "ENTER-ADMIN-ROLE",
+    "can enter an administrator role",
+    "sts:AssumeRole",
+    "The role lets it in without a condition, so one call gives it the role's rights.",
+    "Ask for MFA in the role's trust policy, or name only those who need the role.",
+)
+_ENTER_NEXT = _method(
+    "ENTER-ROLE-ON-THE-WAY",
+    "can enter a role that could make itself an administrator",
+    "sts:AssumeRole",
+    "It enters the role and then goes the way of that role.",
+    "Close the way of that role, or name only those who need it in its trust policy.",
 )
 _PASS_ROLE = tuple(
     _method(
@@ -215,16 +229,49 @@ class _Policies:
         self.statements = [_Statement(data) for data in identity.data.get("statements", [])]
         for arn in self.attached:
             self.statements += documents.get(arn, [])
+        # What the identity may do at most. One that was not read is treated as none, and named.
+        self.boundary: list[_Statement] | None = None
+        limit = identity.data.get("boundary")
+        if limit is not None and limit.rpartition("/")[2] != _ADMINISTRATOR:
+            self.boundary = documents.get(limit)
+            if self.boundary is None:
+                self.unread.append(limit)
 
-    def allows(self, action: str, resource: str) -> bool:
-        allowed = False
-        for statement in self.statements:
+    @staticmethod
+    def _answer(statements: list[_Statement], action: str, resource: str) -> bool | None:
+        """True or False if a statement says so, None if none is about it."""
+        allowed = None
+        for statement in statements:
             if not statement.covers(action, resource):
                 continue
             if statement.denies:
                 return False  # A conditional deny counts too, so a path is never overstated.
-            allowed = allowed or not statement.conditional
+            allowed = allowed or not statement.conditional or None
         return allowed
+
+    def within_boundary(self, action: str, resource: str) -> bool:
+        return self.boundary is None or bool(self._answer(self.boundary, action, resource))
+
+    def allows(self, action: str, resource: str) -> bool:
+        return bool(self._answer(self.statements, action, resource)) and self.within_boundary(
+            action, resource
+        )
+
+    def denies(self, action: str, resource: str) -> bool:
+        return self._answer(self.statements, action, resource) is False
+
+    def outgrows_its_boundary(self, arn: str, kind: str) -> bool:
+        """Whether new policies of its own would help it. A boundary limits these as well."""
+        if self.boundary is None:
+            return True
+        everything = all(
+            self.within_boundary(action, "arn:probe")
+            for action in ("iam:AwsherlockProbe", "s3:AwsherlockProbe")
+        )
+        return everything or any(
+            self.allows(f"iam:{verb}{kind.title()}PermissionsBoundary", arn)
+            for verb in ("Delete", "Put")
+        )
 
     def allows_some(self, action: str, place: str) -> bool:
         """Whether it is allowed at all: on everything, or on a new resource of that service."""
@@ -235,8 +282,13 @@ class _Policies:
 
     @property
     def administrator(self) -> bool:
-        if any(arn.rpartition("/")[2] == _ADMINISTRATOR for arn in self.attached):
+        attached = any(arn.rpartition("/")[2] == _ADMINISTRATOR for arn in self.attached)
+        if attached and self.boundary is None:
             return True
+        if attached:
+            return self.within_boundary("iam:AwsherlockProbe", "arn:probe") and (
+                self.within_boundary("s3:AwsherlockProbe", "probe")
+            )
         # Two unrelated names stand for "every action on everything".
         return self.allows("iam:AwsherlockProbe", "arn:probe") and self.allows(
             "s3:AwsherlockProbe", "probe"
@@ -245,9 +297,10 @@ class _Policies:
     @property
     def nearly_everything(self) -> bool:
         """Such as PowerUserAccess: anything but managing identities."""
-        return self.allows("s3:AwsherlockProbe", "probe") and self.allows(
-            "ec2:AwsherlockProbe", "probe"
-        )
+        probes = ("s3:AwsherlockProbe", "ec2:AwsherlockProbe")
+        if any(arn.rpartition("/")[2] == _ADMINISTRATOR for arn in self.attached):
+            return all(self.within_boundary(action, "probe") for action in probes)
+        return all(self.allows(action, "probe") for action in probes)
 
 
 def _running_as(snapshot: Snapshot, roles: set[str | None]) -> dict[str, list[tuple[str, str]]]:
@@ -268,6 +321,63 @@ def _identities(resources: list[Resource]) -> tuple[list[Resource], dict[int, _P
     }
     identities = [item for item in resources if item.resource_type in ("user", "role", "group")]
     return identities, {id(item): _Policies(item, documents) for item in identities}
+
+
+def _lets_in(role: Resource, identity: Resource, own: _Policies) -> bool:
+    """Whether a role of the same account lets this identity enter it, without a condition."""
+    if identity is role or not own.within_boundary("sts:AssumeRole", role.resource_arn):
+        return False
+    for entry in role.data.get("trust", []):
+        if entry["limit"] != "none":
+            continue
+        if entry["kind"] == "own_account" and entry["who"] == identity.resource_arn:
+            # Named itself, so it needs no permission of its own.
+            if not own.denies("sts:AssumeRole", role.resource_arn):
+                return True
+        elif entry["kind"] == "anyone" or (
+            entry["kind"] == "own_account" and ":" not in entry["who"]
+        ):
+            if own.allows("sts:AssumeRole", role.resource_arn):
+                return True
+    return False
+
+
+def _add_entrances(
+    found: list[Path],
+    identities: list[Resource],
+    policies: dict[int, _Policies],
+    admin_arns: set[str | None],
+) -> None:
+    """Ways that begin by entering another role, over as many roles as it takes."""
+    roles = [item for item in identities if item.resource_type == "role" and item.resource_arn]
+    others = [
+        item for item in identities if item.resource_arn and item.resource_arn not in admin_arns
+    ]
+    doors = {
+        item.resource_arn: [role for role in roles if _lets_in(role, item, policies[id(item)])]
+        for item in others
+    }
+    on_the_way = {path.identity.resource_arn for path in found}
+
+    def add(item: Resource, method: Method, behind: list[Resource]) -> None:
+        names = [role.resource_id for role in behind]
+        shown = tuple(names[:_MOST_TARGETS])
+        found.append(Path(item, method, shown, len(names) - len(shown)))
+        on_the_way.add(item.resource_arn)
+
+    for item in others:
+        if behind := [role for role in doors[item.resource_arn] if role.resource_arn in admin_arns]:
+            add(item, _ENTER, behind)
+    # Whoever has a way of its own is told that one. The rest may need several rounds.
+    waiting = [item for item in others if item.resource_arn not in on_the_way]
+    while True:
+        before = set(on_the_way)
+        for item in waiting:
+            behind = [role for role in doors[item.resource_arn] if role.resource_arn in before]
+            if behind and item.resource_arn not in before:
+                add(item, _ENTER_NEXT, behind)
+        if on_the_way == before:
+            return
 
 
 # How much a role may do, by all its policies together.
@@ -345,9 +455,10 @@ def escalation_paths(snapshot: Snapshot) -> Paths:
                 if item.resource_type == kind and item.resource_arn != skip
             ]
 
-        add(_ATTACH[identity.resource_type], me)
-        add(_PUT[identity.resource_type], me)
-        add(_OWN_POLICY, mine)
+        if own.outgrows_its_boundary(identity.resource_arn, identity.resource_type):
+            add(_ATTACH[identity.resource_type], me)
+            add(_PUT[identity.resource_type], me)
+            add(_OWN_POLICY, mine)
         add(_JOIN, named("group"))
         for method in _CREDENTIALS:
             add(method, named("user"))
@@ -357,6 +468,7 @@ def escalation_paths(snapshot: Snapshot) -> Paths:
         add(_CODE, workloads["lambda"])
         for method in _COMMAND:
             add(method, workloads["ec2"])
+    _add_entrances(found, identities, policies, admin_arns)
     unread = sorted({arn for item in identities for arn in policies[id(item)].unread})
     order = {"role": 0, "user": 1, "group": 2}
     found.sort(key=lambda path: (order[path.identity.resource_type], path.identity.resource_id))
@@ -422,6 +534,6 @@ def to_dict(paths: Paths) -> dict:
 
 
 LIMITS = (
-    "Read from policies, not tried. Permission boundaries, conditions, organization policies and "
-    "trust policies may still stop a path. Group members are not part of a scan."
+    "Read from policies, not tried. Conditions and organization policies may still stop a path, "
+    "and a role that is passed on has to trust the service. Group members are not part of a scan."
 )

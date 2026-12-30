@@ -104,6 +104,20 @@ LAMBDA_RULES = (
         "https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html",
         lambda value: value,
     ),
+    FactRule(
+        "lambda",
+        "function",
+        "LAMBDA",
+        5,
+        Severity.HIGH,
+        "policy",
+        "Function policy lets everybody call the function",
+        "The function's own policy allows every AWS account, without a condition.",
+        "Anybody with an AWS account can run the function with its role, and you pay for it.",
+        "Name the accounts or services that call it, and remove the public permission.",
+        "https://docs.aws.amazon.com/lambda/latest/dg/access-control-resource-based.html",
+        broad_statements,
+    ),
 )
 SECRET_RULES = (
     ServerlessRule(

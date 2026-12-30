@@ -146,6 +146,9 @@ def _read_entry(
             resource.data["statements"] = statements
         except AWS_ERRORS as error:
             result.issues.append(CollectionIssue(name, "PolicyNormalization", error_message(error)))
+        boundary = entry.get("PermissionsBoundary") if kind in {"role", "user"} else None
+        if isinstance(boundary, dict):  # Most have none, and then there is no such fact.
+            resource.data["boundary"] = text_field(boundary.get("PermissionsBoundaryArn"))
         if kind == "role":
             collect_fact(
                 result,
