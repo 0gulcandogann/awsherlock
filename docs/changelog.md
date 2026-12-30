@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.28.0 — 2026-12-30
 
 - AWSherlock can sign in with [Cervus](https://github.com/0gulcandogann/cervus), which keeps AWS keys encrypted instead
   of in a plain file. Without a sign-in, `/scan` asks which way you want, and goes on by itself after your choice.
